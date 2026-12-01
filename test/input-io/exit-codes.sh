@@ -20,9 +20,12 @@ plate bc-null;    sed -i '1s/302/303/; 2s/.*/ 750.0,, 273.15,/' "$WORK/bc-null/I
 plate bc-text;    sed -i '1s/302/303/; 2s/.*/ 750.0, 0.0, abc,/' "$WORK/bc-text/INPUT/bc.txt"; go bc-text 'bc.txt line 2 \(record 1, type 303\)'
 plate bc-count;  head -n -2 "$WORK/bc-count/INPUT/bc.txt" > "$WORK/bc-count/INPUT/bc.new"; mv "$WORK/bc-count/INPUT/bc.new" "$WORK/bc-count/INPUT/bc.txt"; go bc-count 'Boundary conditions number'
 plate bc-missing; rm "$WORK/bc-missing/INPUT/bc.txt"; go bc-missing 'Boundary condition file not found'
-# a code that FUSS does not know is read without a data line: its data line is read as the next record, and the stop names it
-# (the stop is the line of record 2 under ifx, the record count under gfortran, whose list-directed read of the count fails first)
-plate bc-code;    sed -i '1s/302$/399/' "$WORK/bc-code/INPUT/bc.txt"; go bc-code 'record 1 has code 399, not one of'
+# a code that is not one of FUSS's stops the run at the check of the file, at its record, before its data line could be
+# read as the next record
+plate bc-code;    sed -i '1s/302$/399/' "$WORK/bc-code/INPUT/bc.txt"; go bc-code 'bc.txt line 1 \(record 1\): code 399 is not a boundary code of FUSS'
+# a record line with five values: the line, not the count of the file
+plate bc-header-short; sed -i '3s/ *302$//' "$WORK/bc-header-short/INPUT/bc.txt"
+go bc-header-short 'bc.txt line 3 \(record 2\): the line is not block, i, j, k, face and type'
 
 # bc.txt: a block number, a face or a cell index outside the block, in the record itself (nominal, 2 blocks of 100 x 10 x 1 cells:
 # line 21 is the header of record 11, a connection of block 1 face 2, line 22 its partner), in the partner of a connection (101),
@@ -51,6 +54,13 @@ chim bc-donor-index;  sed -i '23s/^ *2 *1 *1 /       2       1      99 /' "$WORK
 go bc-donor-index 'bc.txt line 23 \(record 11, type 102\): donor 1, cell index jD of block 2 = 99 is outside the admissible range 1 to 7'
 chim bc-donor-late;   sed -i '24s/^ *2 *2 *1 /       2     101       1 /' "$WORK/bc-donor-late/INPUT/bc.txt"
 go bc-donor-late 'bc.txt line 24 \(record 11, type 102\): donor 2, cell index iD of block 2 = 101 is outside the admissible range 1 to 100'
+
+# a cut-overlap record (105, 106), which this version does not read: record 11 of the chimera deck recoded, its data
+# lines (those of a 102) left as they are
+chim bc-cut;         sed -i '21s/ 102$/ 105/' "$WORK/bc-cut/INPUT/bc.txt"
+go bc-cut '\[ERROR\] FUSS: boundary code 105/106 \(cut-overlap\) is not supported by this version'
+chim bc-cut-106;     sed -i '21s/ 102$/ 106/' "$WORK/bc-cut-106/INPUT/bc.txt"
+go bc-cut-106 '\[ERROR\] FUSS: boundary code 105/106 \(cut-overlap\) is not supported by this version'
 
 # time tables of a wall temperature (302): decreasing times, a missing file, an empty file, a row that is not a number
 tt() {  # tt <name> <file content or -> <regex>
