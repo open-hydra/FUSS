@@ -86,6 +86,8 @@ contains
     integer              :: ios
     integer              :: di(5), ti, unitfile, n_proof
     integer              :: c, ci, cii
+    integer              :: nline                   ! lines of the file read so far (Next_Line)
+    character(len=:), allocatable :: pline          ! a line of the file, read whole
 
     ios = 0
     rec_other = 0
@@ -93,28 +95,64 @@ contains
     ! Open file
     if (level == 1) then
       open(newunit=unitfile,file='INPUT/'//trim(FUSS_phase_prefix)//'bc.txt',status='old',iostat=ios,action='read')
+      bc_name = trim(FUSS_phase_prefix)//'bc.txt'
     else
       open(newunit=unitfile,file='INPUT/'//trim(FUSS_phase_prefix)//'bc'//trim(str(.true.,level))//'.txt',status='old',iostat=ios,action='read')
+      bc_name = trim(FUSS_phase_prefix)//'bc'//trim(str(.true.,level))//'.txt'
     endif
     if (ios/=0) then
       obj_io_bc%error_message = '[ERROR] Boundary condition file not found for grid '//trim(str(.true.,level))
       return
     endif
 
-    ! Check BC file consistency
-    ios = 0; n_proof = -1
+    ! Check BC file consistency: the lines are read whole (Next_Line), so that a stop can name the line of the file. A
+    ! record whose code is not one of the documented ones stops the run here: with its data lines read as records, the
+    ! count of the file would be wrong, or its lines taken for those of other records
+    ios = 0; n_proof = -1; nline = 0
     do while (ios==0)
-      read( unitfile,*,iostat=ios ) di(1), di(2), di(3), di(4), di(5), ti
-      if ( ios == 0 ) call Note_Code ( n_proof + 2, ti )
-      select case(ti)
-      case(101,201,301,302,303,304,305,103)
-        read( unitfile,*,iostat=ios )
-      case(102,104)
-        read( unitfile,*,iostat=ios ) ci, cii
-        do c = 1, ci+cii
-          read( unitfile,*,iostat=ios )
-        enddo
-      end select
+      call Next_Line ( unitfile, pline, ios, nline )
+      if ( ios == 0 ) then
+        read( pline,*,iostat=ios ) di(1), di(2), di(3), di(4), di(5), ti
+        if ( ios /= 0 ) then
+          ! a line where a record line is due that is not one: fewer than six values, or one that is not an integer
+          obj_io_bc%error_message = '[ERROR] '//trim(bc_name)//' line '//trim(str(.true.,nline))//' (record '// &
+            trim(str(.true.,n_proof + 2))//'): the line is not block, i, j, k, face and type: "'// &
+            trim(pline(1:min(len(pline),200)))//'"'
+          close(unitfile)
+          ios = 1
+          return
+        end if
+      end if
+      if ( ios == 0 ) then
+        call Note_Code ( n_proof + 2, ti )
+        select case(ti)
+        case(0, 101, 102, 103, 104, 200, 201, 300, 301, 302, 303, 304, 305)
+        case(105, 106)
+          obj_io_bc%error_message = '[ERROR] FUSS: boundary code 105/106 (cut-overlap) is not supported by this version'
+          close(unitfile)
+          ios = 1
+          return
+        case default
+          obj_io_bc%error_message = '[ERROR] '//trim(bc_name)//' line '//trim(str(.true.,nline))//' (record '// &
+            trim(str(.true.,n_proof + 2))//'): code '//trim(str(.true.,ti))// &
+            ' is not a boundary code of FUSS (0 101-104 200 201 300-305)'
+          close(unitfile)
+          ios = 1
+          return
+        end select
+      end if
+      if ( ios == 0 ) then
+        select case(ti)
+        case(101,201,301,302,303,304,305,103)
+          call Next_Line ( unitfile, pline, ios, nline )
+        case(102,104)
+          call Next_Line ( unitfile, pline, ios, nline )
+          if ( ios == 0 ) read( pline,*,iostat=ios ) ci, cii
+          do c = 1, ci+cii
+            if ( ios == 0 ) call Next_Line ( unitfile, pline, ios, nline )
+          enddo
+        end select
+      end if
       n_proof = n_proof + 1
     enddo
 
@@ -372,7 +410,25 @@ contains
           call Need_I ( i, bc(i)%type, nline, [ bc(i)%bs, bc(i)%is, bc(i)%js, bc(i)%ks, bc(i)%fs, &
                                                 bc(i)%d11, bc(i)%d12, bc(i)%d21, bc(i)%d22 ], 'bs is js ks fs d11 d12 d21 d22' )
           bc(i)%ext_flux = 0.0
-      
+
+        case(0, 200)
+          ! no data line
+
+        ! Check_BC stops the run on the other codes before this reading; the stops here keep a data line of such a
+        ! record from being read as the next record
+        case(105, 106)
+          block
+            use FUSS_Mod_MPI, only: mpi_stop_all
+            call mpi_stop_all ( '[ERROR] FUSS: boundary code 105/106 (cut-overlap) is not supported by this version' )
+          end block
+        case default
+          block
+            use FUSS_Mod_MPI, only: mpi_stop_all
+            call mpi_stop_all ( '[ERROR] '//trim(bc_name)//' line '//trim(str(.true.,nline))//' (record '// &
+              trim(str(.true.,i))//'): code '//trim(str(.true.,bc(i)%type))// &
+              ' is not a boundary code of FUSS (0 101-104 200 201 300-305)' )
+          end block
+
       end select
       
     enddo
@@ -484,9 +540,9 @@ contains
 
 
   !─────────────────────────────────────────────────────────────────────────────
-  ! Note_Code: remember record n when its code ti is the first of the file outside the codes of the documentation. Such a
-  ! code is read without a data line and acts as 0 (FUSS does not reject it), so a data line written after it is read as
-  ! the next record: Code_Hint adds that to the message of the error it causes.
+  ! Note_Code: remember record n when its code ti is the first of the file outside the codes of the documentation, for
+  ! Code_Hint, which adds it to the message of an error at a later record. Check_BC stops the run at such a record: read
+  ! without a data line, a data line written after it would be read as the next record.
   subroutine Note_Code ( n, ti )
     implicit none
     integer, intent(in) :: n, ti

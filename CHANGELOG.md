@@ -8,6 +8,18 @@ input or a build.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking.** A boundary code outside the documented ones stops the run at set-up, with the file, the line, the
+  record and the code (`0`, `101`-`104`, `200`, `201`, `300`-`305` are read); it was read without a data line and
+  acted as `0`. The cut-overlap codes `105` and `106` stop with
+  `[ERROR] FUSS: boundary code 105/106 (cut-overlap) is not supported by this version` (`ExitCodes`, cases `bc-cut`,
+  `bc-cut-106`). Two such codes can come from ATLAS's BCB into a solid's file, and FUSS ran both as an adiabatic
+  face: `100`, the code of a face declared connection or chimera before its search, left on a facelet that found no
+  donor (with `BC-chimera = true` ATLAS only warns), and `400`, a face declared `extrapolation`. A deck holding
+  either now stops at that record: declare the face with a documented type (`null`, code `0`, for the old adiabatic
+  face) and run BCB again.
+
 ## [1.1.1] - 2026-12-09
 
 ### Changed
