@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `Shared_Step_Begin`, `_Stage`, `_End` (`FUSS_Mod_Explicit`): a coupler takes a time-accurate step stage by stage,
+  between another solver's stages.
+
 ### Breaking
 
 - **`vnn` follows MOSE's convention**, without the factor 2 FUSS carried: the stability limits are 0.5 (euler, RK2)
