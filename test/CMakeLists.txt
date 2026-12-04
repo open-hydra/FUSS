@@ -154,6 +154,14 @@ add_test(NAME TableReader COMMAND table_reader_check
          ${CMAKE_CURRENT_SOURCE_DIR}/steady-state/multilayer_Slab/INPUT/properties.dat 4)
 set_tests_properties(TableReader PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
 
+# The step a coupler drives stage by stage (SharedStep): Shared_Step_Begin, _Stage and _End take Explicit_Step's step, bit
+# for bit, at its stage times and with its end-of-step controls, for euler, RK2 and RK3, in a copy of oscillating_Rod (a
+# wall temperature that follows a time table)
+add_fortran_executable(shared_step_check unit/shared_step_check.f90)
+fuss_register(SharedStep 120 "fast;numerics;unit"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+              ${CMAKE_CURRENT_SOURCE_DIR}/transient/oscillating_Rod ${_WORK}/SharedStep)
+
 # ===========================================================================
 #  Smoke runs of the cases without a verifier
 # ===========================================================================

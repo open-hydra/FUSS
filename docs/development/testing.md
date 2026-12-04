@@ -32,7 +32,7 @@ by hand. The setup of each verification case is in the `README.md` of its folder
 | `verification/convergence-order` | Observed order of accuracy on non-smooth meshes; FAS against single grid | `run.sh` |
 | `mesh-checks` | Set-up checks: thin blocks, wedges, folded cells, turned ghost layers | `run.sh`, `thin-blocks.sh` |
 | `input-io` | Input errors, runtime input, restart, decomposition maps | scripts |
-| `unit/*` | Cell volume, rounding order, table reader | unit programs |
+| `unit/*` | Cell volume, rounding order, table reader, the step a coupler drives stage by stage | unit programs |
 
 A case directory holds `input.ini`, `MESH/mesh.tec`, `INPUT/` and `FUSS.sh`. A `verify.py` reads the
 run's `OUTPUT/`, prints `Result: PASS` or `FAIL`, and exits with 1 on failure. The studies keep their
