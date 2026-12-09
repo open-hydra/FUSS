@@ -42,7 +42,7 @@ These are the conventions the current sources follow:
 - Sources are preprocessed (`-cpp`): MPI code sits in `#ifdef USE_MPI`; OpenMP is used only through `!$omp` directives.
 - **OpenMP.** `Explicit_Step` opens one `!$omp parallel` region around the Runge–Kutta stages. The routines it calls (`Fill_Ghost_Cell`, `Fluxes`, `BC_Fluxes`, `RK_Newstate`) contain orphaned `!$omp do` loops, and MPI calls go in `!$omp single`. A new loop on that path follows the same pattern.
 - **MPI.** Every loop over blocks skips the blocks of other ranks with `is_local_block(b)` (`Mod_MPI`). Global quantities use the reductions of `Mod_MPI`; output is gathered on rank 0. Results must not depend on the number of ranks: the `needs-mpi` tests compare the files of 1 process and 2 ranks.
-- **Input keys.** A key is declared once with `reg%add(section, key, variable, default, description, allowed, required)` in `config/Register_*.f90`. After adding or changing one, regenerate the parameter table from the repository root with `bin/DocGen` (it writes `docs/user/registry.md`).
+- **Input keys.** A key is declared once with `reg%add(section, key, variable, default, description, allowed, required)` in `config/Register_*.f90`. After adding or changing one, regenerate the parameter table from the repository root with `bin/DocGen` (it writes `docs/user/reference/registry.md`).
 - Comments in English.
 
 ---
@@ -74,7 +74,7 @@ flowchart TD
     - `Fill_Ghost_Cell` in `src/lib/numerics/space/Lib_Ghost.f90` (`Ghost_Wall`: ghosts $2T_w - T$; time tables of 301/302 are evaluated there);
     - `Extract_Properties_From_BC` in `src/lib/io/IO_Wall.f90` (`Tw` and `qw` in `wall.tec`).
 5. **Test.** Add a case with an exact or reference solution and register it in `test/CMakeLists.txt` (see [Testing](testing.md#adding-a-case)). A linear temperature field is reproduced exactly by the wall treatment; `test/steady-state/skewed_Plate` checks this for 301, 302, 303 and 305 on a sheared mesh and is a starting point.
-6. **Documentation**: [Boundary Conditions](../user/boundary-conditions.md), [Governing Equations](../theory/governing-equations.md), and a V&V page.
+6. **Documentation**: [Boundary Conditions](../user/boundary-conditions.md), [Governing Equations](../theory/physics/governing-equations.md), and a V&V page.
 
 ATLAS writes `bc.txt` from the wall sections of `input.ini` (`builder_300.f90` in the ATLAS repository); until it knows the new code, the test case writes `bc.txt` by script.
 
@@ -90,7 +90,7 @@ No code change is needed. Materials are tables in `INPUT/properties.dat`, one Te
 - Energy must be $h = \int \rho c_p\, dT$: FUSS warns when it departs from it by more than 1 %.
 - The range must contain every temperature reached in the run.
 
-ATLAS builds the tables from the `[GPB-*]` sections. See [Material Properties](../theory/thermo.md).
+ATLAS builds the tables from the `[GPB-*]` sections. See [Material Properties](../theory/physics/materials/index.md).
 
 ---
 
@@ -113,5 +113,5 @@ Write links relative to the page: a link that starts with `/` would leave the pu
 - [ ] Builds without and with `--use-openmp --use-mpi`.
 - [ ] `ctest --test-dir build -L fast` passes; with MPI, `ctest --test-dir build -L needs-mpi` too.
 - [ ] New behaviour has a test case registered in `test/CMakeLists.txt`.
-- [ ] `docs/user/registry.md` regenerated with `bin/DocGen` if input keys changed.
+- [ ] `docs/user/reference/registry.md` regenerated with `bin/DocGen` if input keys changed.
 - [ ] Documentation updated; `zensical build --strict` passes.

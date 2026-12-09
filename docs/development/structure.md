@@ -15,7 +15,7 @@ FUSS/
 ├── src/
 │   ├── app/
 │   │   ├── main.f90      # solver executable (bin/FUSS)
-│   │   └── docgen.f90    # writes docs/user/registry.md (bin/DocGen)
+│   │   └── docgen.f90    # writes docs/user/reference/registry.md (bin/DocGen)
 │   └── lib/              # FUSS library (FUSSL), see below
 ├── lib/
 │   ├── ORION/            # a release checked out by the configuration (not tracked): Tecplot/VTK I/O, bundles TecIO
@@ -240,7 +240,7 @@ flowchart LR
     G --> F
 ```
 
-See [Spatial Discretisation](../theory/numerics.md) for the formulas.
+See [Spatial Discretisation](../theory/numerics/spatial/index.md) for the formulas.
 
 ---
 

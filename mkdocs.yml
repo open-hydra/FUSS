@@ -19,6 +19,7 @@ validation:
     absolute_links: warn
     unrecognized_links: warn
     anchors: warn
+    anchors: warn
 
 theme:
   name: material
@@ -103,19 +104,53 @@ nav:
 
   - User Guide:
     - user/index.md
-    - Using FUSS: user/using.md
-    - Input File: user/input.md
-    - Input Parameters: user/registry.md
-    - Initial Conditions: user/initial-conditions.md
-    - Boundary Conditions: user/boundary-conditions.md
-    - Parallel Execution: user/parallel.md
+    - Prepare a Case:
+      - Case Directory: user/case-directory.md
+      - Materials: user/materials.md
+      - Initial Conditions: user/initial-conditions.md
+      - Boundary Conditions:
+        - Overview: user/boundary-conditions.md
+        - Walls & Time Tables: user/boundaries/walls.md
+        - Periodic Faces: user/boundaries/periodic.md
+    - Configure:
+      - Input File Basics: user/input.md
+      - Runtime Changes: user/configure/runtime-changes.md
+      - Output & Probes: user/configure/output.md
+    - Run:
+      - Run a Case: user/run-a-case.md
+      - Parallel Execution: user/parallel.md
+      - The Log: user/log.md
+      - Restart: user/restart.md
+    - Advanced Setup:
+      - Multigrid and FAS: user/advanced/multigrid.md
+    - Reference:
+      - Parameter Registry: user/reference/registry.md
+      - Boundary-Condition Records: user/reference/boundary-conditions.md
 
   - Theoretical Guide:
     - theory/index.md
-    - Governing Equations: theory/governing-equations.md
-    - Spatial Discretization: theory/numerics.md
-    - Time Integration: theory/time-integration.md
-    - Material Properties: theory/thermo.md
+    - Physics:
+      - The Heat Equation: theory/physics/governing-equations.md
+      - Boundary Conditions: theory/physics/boundary-conditions.md
+      - Material Properties:
+        - Properties and Interpolation: theory/physics/materials/index.md
+        - The Property Table: theory/physics/materials/property-table.md
+        - Several Materials and Heat Sources: theory/physics/materials/multi-material.md
+    - Numerics:
+      - Spatial Discretisation:
+        - Finite Volumes: theory/numerics/spatial/index.md
+        - Diffusive Flux: theory/numerics/spatial/diffusive-flux.md
+        - Face Conductivity: theory/numerics/spatial/face-conductivity.md
+        - Boundary Faces: theory/numerics/spatial/boundary-faces.md
+        - Ghost Cells: theory/numerics/spatial/ghost-cells.md
+        - Grid Metrics: theory/numerics/spatial/metrics.md
+      - Time Integration:
+        - Time Schemes: theory/numerics/time/index.md
+        - The Time Step: theory/numerics/time/time-step.md
+        - Residual Smoothing: theory/numerics/time/residual-smoothing.md
+        - Multigrid:
+          - Grid Sequencing: theory/numerics/time/multigrid/index.md
+          - The FAS Cycle: theory/numerics/time/multigrid/fas-cycle.md
 
   - Verification & Validation:
     - vv/index.md
@@ -130,12 +165,17 @@ nav:
     - 2D Transient Multi-Material Plate: vv/2D-transient-multimat-plate.md
     - 2D Transient Variable-cp Plate: vv/2D-transient-variable-cp-plate.md
     - Residual Convergence Analysis: vv/residual-convergence.md
-    - Multigrid Cycles (FAS): vv/fas-cycles.md
+    - Multigrid Cycles (FAS):
+      - Six Configurations: vv/fas/index.md
+      - Two-Level Plate: vv/fas/two-level-plate.md
+      - Mesh Independence: vv/fas/mesh-independence.md
+      - Difficult Meshes: vv/fas/difficult-meshes.md
     - Parallel Scaling: vv/parallel-scaling.md
 
   - Developer Guide:
     - development/index.md
     - Code Structure: development/structure.md
+    - Using FUSS as a Library: development/library.md
     - Testing: development/testing.md
     - Contributing: development/contributing.md
     - Versioning: development/versioning.md

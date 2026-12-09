@@ -1,5 +1,5 @@
 !> Unit check of the order of rounding that a VOLATILE variable keeps, on which the geometry of the cells relies
-!> (Compute_Metric_Tensor; docs/theory/numerics.md, Grid Metrics).
+!> (Compute_Metric_Tensor; docs/theory/numerics/spatial/metrics.md).
 !>
 !> The release builds of FUSS (ifx: -fp-model fast is its default; gfortran with -ffast-math: -fassociative-math) let the
 !> compiler evaluate a floating-point expression as a mathematically equivalent one, also across statements: with

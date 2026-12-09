@@ -1,6 +1,6 @@
 # Convergence figure: none / IRS / V / W / V + IRS / W + IRS on four cases
 
-The runs and the two figures of [Multigrid Cycles (FAS)](../../../docs/vv/fas-cycles.md)
+The runs and the two figures of [Multigrid Cycles (FAS)](../../../docs/vv/fas/index.md)
 (`docs/vv/images/fas-cycles-convergence-{iterations,time}.png`). Nothing here is a CTest: the
 single-grid liner runs take about 40 and 30 minutes.
 

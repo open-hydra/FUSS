@@ -6,7 +6,7 @@ implicit residual smoothing (IRS), grid sequencing on two levels, and both. None
 converged field.
 
 Setup and run: `test/numerics-features/residual_convergence/README.md`. The FAS cycles are compared
-on the same plate in [Multigrid Cycles (FAS)](fas-cycles.md).
+on the same plate in [Multigrid Cycles (FAS)](fas/index.md).
 
 ---
 
