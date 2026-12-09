@@ -46,7 +46,7 @@
 - **Transient runs**: with `sol-overwrite = false` a numbered file (`field1.tec`, `field2.tec`, …) is
   written every `sol-diter` iterations or `sol-dtime` seconds.
 - **Probes**: the temperature at a cell, every `dtime` seconds, independent of the field writes. See
-  [Probes](output.md#probes).
+  [Probes](#probes).
 
 ## Probes
 

@@ -1,6 +1,6 @@
 # Restart
 
-Set `newrun = false` in `[FUSS-Parameters]`: FUSS restarts from `OUTPUT/field.*` (or, when it is missing, from the last `OUTPUT/field<n>.*`) in `sol-format`. The thresholds (`res-threshold`, `time-threshold`, `iter-threshold`) can be changed before restarting. What is read back is described in [Initial Conditions](restart.md#restarting-from-a-solution): a run split in two and restarted writes the files of the run in one go.
+Set `newrun = false` in `[FUSS-Parameters]`: FUSS restarts from `OUTPUT/field.*` (or, when it is missing, from the last `OUTPUT/field<n>.*`) in `sol-format`. The thresholds (`res-threshold`, `time-threshold`, `iter-threshold`) can be changed before restarting. What is read back is described [below](#restarting-from-a-solution): a run split in two and restarted writes the files of the run in one go.
 
 ---
 

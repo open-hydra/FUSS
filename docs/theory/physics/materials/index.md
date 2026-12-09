@@ -20,7 +20,7 @@ $$
 \alpha(T) = \frac{k(T)}{\rho(T)\,c_p(T)} \quad \text{[m²/s]}
 $$
 
-The time step of each cell uses $\alpha$ at the cell temperature; time-accurate runs advance all cells with the smallest of these steps (see [Time Integration](../../numerics/time/time-step.md#diffusive-stability-condition-vnn)).
+The time step of each cell uses $\alpha$ at the cell temperature; time-accurate runs advance all cells with the smallest of these steps (see [The Time Step](../../numerics/time/time-step.md#diffusive-stability-condition-vnn)).
 
 ---
 
@@ -60,7 +60,7 @@ $$
 h(T) = \int^{T} \rho(T')\,c_p(T')\,\mathrm{d}T',
 $$
 
-up to an additive constant, which plays no role.  With `integration-variables = cons` (the default) every Runge–Kutta stage advances $h$ and recovers $T$ by inverting the table; with `prim` the stage advances $T$ dividing by $\mathrm{d}h/\mathrm{d}T = \rho\,c_p$, the same equation (see [Governing Equations](../governing-equations.md#state-vector)).  When it loads the table FUSS compares each increment $h(T+1) - h(T)$ with the mean of $\rho\,c_p$ at $T$ and $T+1$ and warns if they differ by more than 1 % anywhere: a column holding $\rho\,c_p\,T$ for a temperature-dependent material would give the conservative path the heat capacity $\rho\,c_p + T\,\mathrm{d}(\rho\,c_p)/\mathrm{d}T$.  For constant properties the column reduces to $h(T) = \rho\,c_p\,T$, as in the single-material test cases, whose first row reads
+up to an additive constant, which plays no role.  With `integration-variables = cons` (the default) every Runge–Kutta stage advances $h$ and recovers $T$ by inverting the table; with `prim` the stage advances $T$ dividing by $\mathrm{d}h/\mathrm{d}T = \rho\,c_p$, the same equation (see [The Heat Equation](../governing-equations.md#state-vector)).  When it loads the table FUSS compares each increment $h(T+1) - h(T)$ with the mean of $\rho\,c_p$ at $T$ and $T+1$ and warns if they differ by more than 1 % anywhere: a column holding $\rho\,c_p\,T$ for a temperature-dependent material would give the conservative path the heat capacity $\rho\,c_p + T\,\mathrm{d}(\rho\,c_p)/\mathrm{d}T$.  For constant properties the column reduces to $h(T) = \rho\,c_p\,T$, as in the single-material test cases, whose first row reads
 
 $$
 h = 7850\;\text{kg/m}^3 \times 460\;\text{J/(kg·K)} \times 1\;\text{K} = 3\,611\,000\;\text{J/m}^3

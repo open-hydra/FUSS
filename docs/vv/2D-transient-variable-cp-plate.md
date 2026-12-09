@@ -1,6 +1,6 @@
 # 2-D Variable-c<sub>p</sub> Plate
 
-An adiabatic plate is heated uniformly, and its specific heat grows linearly with temperature. The test checks the heat capacity of the time update with temperature-dependent $\rho\,c_p$, on both paths (`prim` and `cons`, see [Governing Equations](../theory/physics/governing-equations.md#state-vector)).
+An adiabatic plate is heated uniformly, and its specific heat grows linearly with temperature. The test checks the heat capacity of the time update with temperature-dependent $\rho\,c_p$, on both paths (`prim` and `cons`, see [The Heat Equation](../theory/physics/governing-equations.md#state-vector)).
 
 Setup and run: `test/transient/variable_cp_Plate/README.md`.
 

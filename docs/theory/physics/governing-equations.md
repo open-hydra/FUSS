@@ -23,7 +23,7 @@ where
 | $k(T)$ | Thermal conductivity | W/(m·K) |
 | $\dot{q}_\text{vol}$ | Volumetric heat generation rate | W/m³ |
 
-All three material properties — $k$, $\rho$, and $c_p$ — can depend on temperature.  When they do, the equation is **non-linear**: the diffusivity $\alpha(T) = k(T)/[\rho(T)\,c_p(T)]$ changes with the local solution, and $\nabla\!\cdot\!(k(T)\,\nabla T)$ contains the term $\mathrm{d}k/\mathrm{d}T\,\lvert\nabla T\rvert^2$.  The explicit time step of each cell uses the $\alpha$ of its current temperature (see [Time Integration](../numerics/time/time-step.md#diffusive-stability-condition-vnn)).
+All three material properties — $k$, $\rho$, and $c_p$ — can depend on temperature.  When they do, the equation is **non-linear**: the diffusivity $\alpha(T) = k(T)/[\rho(T)\,c_p(T)]$ changes with the local solution, and $\nabla\!\cdot\!(k(T)\,\nabla T)$ contains the term $\mathrm{d}k/\mathrm{d}T\,\lvert\nabla T\rvert^2$.  The explicit time step of each cell uses the $\alpha$ of its current temperature (see [The Time Step](../numerics/time/time-step.md#diffusive-stability-condition-vnn)).
 
 Properties are tabulated per material against temperature and interpolated linearly (see [Material Properties](materials/index.md)).  $\dot q_\text{vol}$ is given per cell in `INPUT/st.*` (zero without that file); FUSS itself keeps it constant.
 
@@ -31,7 +31,7 @@ Properties are tabulated per material against temperature and interpolated linea
 
 ## Steady-State Limit
 
-When `time-accurate = false`, FUSS marches the transient equation to convergence with a local time step per cell, optionally accelerated by implicit residual smoothing and grid sequencing (see [Time Integration](../numerics/time/index.md)).  The converged solution satisfies the steady-state heat equation
+When `time-accurate = false`, FUSS marches the transient equation to convergence with a local time step per cell, optionally accelerated by implicit residual smoothing and grid sequencing (see [Time Schemes](../numerics/time/index.md)).  The converged solution satisfies the steady-state heat equation
 
 $$
 \nabla\!\cdot\!\bigl(k\,\nabla T\bigr) + \dot{q}_\text{vol} = 0
@@ -55,7 +55,7 @@ $$
 \mathbf{P} = [T]
 $$
 
-Each cell also carries a material index, read with $T$ from the initial-condition file, and $\dot q_\text{vol}$ (see [Material Properties](materials/multi-material.md#volumetric-heat-generation)).  There is no velocity, pressure, or species field.  The key `integration-variables` selects what the Runge–Kutta stages advance; both options integrate the same equation:
+Each cell also carries a material index, read with $T$ from the initial-condition file, and $\dot q_\text{vol}$ (see [Several Materials and Heat Sources](materials/multi-material.md#volumetric-heat-generation)).  There is no velocity, pressure, or species field.  The key `integration-variables` selects what the Runge–Kutta stages advance; both options integrate the same equation:
 
 | `integration-variables` | Advanced quantity | Update of a stage |
 |---|---|---|

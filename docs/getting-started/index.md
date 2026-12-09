@@ -51,7 +51,7 @@ $$
 = \nabla\!\cdot\!\bigl(k(T)\,\nabla T\bigr) + \dot{q}_\text{vol}
 $$
 
-$T$ is the temperature, $\rho$ the density, $c_p$ the specific heat, $k$ the conductivity and $\dot{q}_\text{vol}$ a volumetric source (W/m³). With `integration-variables = cons` (default) FUSS advances the volumetric enthalpy $h(T) = \int \rho c_p\, dT$ and recovers $T$ from it; with `prim` it advances $T$. See [Governing Equations](../theory/physics/governing-equations.md).
+$T$ is the temperature, $\rho$ the density, $c_p$ the specific heat, $k$ the conductivity and $\dot{q}_\text{vol}$ a volumetric source (W/m³). With `integration-variables = cons` (default) FUSS advances the volumetric enthalpy $h(T) = \int \rho c_p\, dT$ and recovers $T$ from it; with `prim` it advances $T$. See [The Heat Equation](../theory/physics/governing-equations.md).
 
 ---
 
@@ -99,7 +99,7 @@ $\dot{q}_\text{vol}$ is a cell field read from `INPUT/st.tec` when that file exi
 | Face conductivity | $k$ at the mean of the two cell temperatures; between two materials inside a block the two half cells are in series; at block connections the interface temperature follows from heat-flux continuity, each side with its own conductivity |
 | Walls | Ghost cells $2T_w - T$; boundary flux from the wall model |
 
-See [Spatial Discretisation](../theory/numerics/spatial/index.md).
+See [Finite Volumes](../theory/numerics/spatial/index.md).
 
 ### Time
 
@@ -110,7 +110,7 @@ See [Spatial Discretisation](../theory/numerics/spatial/index.md).
 | Implicit residual smoothing | `irs-beta`: two Jacobi sweeps per direction |
 | Multigrid | Grid sequencing: coarsest level first, prolongation to the next finer level; FAS V and W cycles (`cycle = v` or `w`) on the levels below the running one |
 
-See [Time Integration](../theory/numerics/time/index.md).
+See [Time Schemes](../theory/numerics/time/index.md).
 
 ### Parallel computing
 

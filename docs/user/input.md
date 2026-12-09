@@ -34,7 +34,7 @@ irs-beta = 0.5
 | `[FUSS-Numerics]` | Time scheme, VNN, IRS, integration variables | [registry](reference/registry.md#fuss-numerics) |
 | `[FUSS-Multigrid]` | Grid levels and iterations per level | [registry](reference/registry.md#fuss-multigrid) |
 | `[FUSS-IO]` | Formats and frequencies of the output | [registry](reference/registry.md#fuss-io) |
-| `[FUSS-Probes]` and one section per probe | Probes | [registry](reference/registry.md#fuss-probes), [Running FUSS](configure/output.md#probes) |
+| `[FUSS-Probes]` and one section per probe | Probes | [registry](reference/registry.md#fuss-probes), [Output and Probes](configure/output.md#probes) |
 
 The [Parameter Registry](reference/registry.md) lists every key with its default and allowed values. It is generated from the source by `bin/DocGen` (`src/app/docgen.f90`): do not edit it by hand. Keys that come in numbered series appear there once as examples: `probe<n>` with its section (`probe-placeholder`), and `level<m>-iter` for two levels.
 
@@ -44,7 +44,7 @@ The other sections of the test-case files are not read by FUSS; they are the inp
 
 | Section | Pre-processor | Described in |
 |---------|---------------|--------------|
-| `[GRIB-meshgen]`, `[GRIB-Block<n>]` | GRIB (mesh) | [Running FUSS](case-directory.md#mesh) |
+| `[GRIB-meshgen]`, `[GRIB-Block<n>]` | GRIB (mesh) | [The Case Directory](case-directory.md#mesh) |
 | `[GPB-Phase1]` | ATLAS GPB (`phase.txt`, `properties.dat`) | [Materials](materials.md) |
 | `[ICB-Block<n>]` | ATLAS ICB (`ic.tec`) | [Initial Conditions](initial-conditions.md#initial-field-inputic) |
 | `[STB-Block<n>]` | ATLAS STB (`st.tec`) | [Initial Conditions](initial-conditions.md#heat-source-inputst) |

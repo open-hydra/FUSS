@@ -9,7 +9,7 @@ cells, and the grid metrics.
 ## Finite Volume Framework
 
 All variables are stored at **cell centres**. The semi-discrete update of cell $P$ (derived in
-[Governing Equations](../../physics/governing-equations.md)) is
+[The Heat Equation](../../physics/governing-equations.md)) is
 
 $$
 \rho_P\,c_{p,P}\,\frac{\mathrm{d}T_P}{\mathrm{d}t}
@@ -21,7 +21,7 @@ where $Q_f = \bigl(k\,\nabla T\!\cdot\!\hat{\mathbf{n}}_\text{out}\bigr)_f$ is t
 the cell through face $f$ and $A_f$ the face area. The code accumulates the residual
 $R_P = -\sum_f Q_f\,A_f$, the heat leaving the cell. A forward-Euler stage adds
 $\Delta t_P\,(-R_P/V_P + \dot q_{\text{vol},P})$ to $h_P$, or that divided by $\rho_P\,c_{p,P}$ to
-$T_P$ (see [Time Integration](../time/index.md)).
+$T_P$ (see [Time Schemes](../time/index.md)).
 
 Each stage computes the fluxes in three steps: ghost-cell fill, interior faces of each block,
 boundary faces. On a 2-D grid (one cell in $k$) the gradient component along $k$ is dropped, and
@@ -55,7 +55,7 @@ $$
 \;+\;\dot{q}_{\text{vol},i}
 $$
 
-where $V_i$ is the cell volume, $f$ runs over the (up to six) faces of the hexahedral cell, $A_f$ is the face area, $\hat{\mathbf{n}}$ is the outward unit normal, and $k_f$ is the face conductivity.  How $\nabla T$ and $k_f$ are evaluated at interior, block-connection and boundary faces is described in [Spatial Discretisation](index.md).
+where $V_i$ is the cell volume, $f$ runs over the (up to six) faces of the hexahedral cell, $A_f$ is the face area, $\hat{\mathbf{n}}$ is the outward unit normal, and $k_f$ is the face conductivity.  How $\nabla T$ and $k_f$ are evaluated at interior, block-connection and boundary faces is described in [Diffusive Flux](diffusive-flux.md), [Face Conductivity](face-conductivity.md) and [Boundary Faces](boundary-faces.md).
 
 ---
 

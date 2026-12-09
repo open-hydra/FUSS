@@ -35,7 +35,7 @@ $$
 This is the `prim` form. With `integration-variables = cons` (the default) the stages advance the
 volumetric enthalpy $h_i$ with the bracket alone, and $T_i$ is recovered from the $h(T)$ table after
 each stage. Since $\mathrm{d}h/\mathrm{d}T = \rho\,c_p$, both forms integrate the same equation (see
-[Governing Equations](../../physics/governing-equations.md#state-vector)).
+[The Heat Equation](../../physics/governing-equations.md#state-vector)).
 
 - The schemes are first, second and third order in time. The RK stages are convex combinations of
   forward-Euler steps (SSP).

@@ -74,7 +74,7 @@ flowchart TD
     - `Fill_Ghost_Cell` in `src/lib/numerics/space/Lib_Ghost.f90` (`Ghost_Wall`: ghosts $2T_w - T$; time tables of 301/302 are evaluated there);
     - `Extract_Properties_From_BC` in `src/lib/io/IO_Wall.f90` (`Tw` and `qw` in `wall.tec`).
 5. **Test.** Add a case with an exact or reference solution and register it in `test/CMakeLists.txt` (see [Testing](testing.md#adding-a-case)). A linear temperature field is reproduced exactly by the wall treatment; `test/steady-state/skewed_Plate` checks this for 301, 302, 303 and 305 on a sheared mesh and is a starting point.
-6. **Documentation**: [Boundary Conditions](../user/boundary-conditions.md), [Governing Equations](../theory/physics/governing-equations.md), and a V&V page.
+6. **Documentation**: [Boundary Conditions](../user/boundary-conditions.md), [The Heat Equation](../theory/physics/governing-equations.md), and a V&V page.
 
 ATLAS writes `bc.txt` from the wall sections of `input.ini` (`builder_300.f90` in the ATLAS repository); until it knows the new code, the test case writes `bc.txt` by script.
 

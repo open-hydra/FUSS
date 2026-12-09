@@ -240,7 +240,7 @@ flowchart LR
     G --> F
 ```
 
-See [Spatial Discretisation](../theory/numerics/spatial/index.md) for the formulas.
+See [Finite Volumes](../theory/numerics/spatial/index.md) for the formulas.
 
 ---
 

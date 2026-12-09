@@ -232,7 +232,7 @@ The run ends with a timing summary (iterations, solver time, time per iteration,
 | `OUTPUT/residual-history.dat` | Iteration, time (−1 in steady runs), residual |
 | `OUTPUT/diagnostic.tec` | Cell residual `E` and local time step `dt` |
 
-See [Running FUSS](../user/run-a-case.md) for all output options.
+See [Run a Case](../user/run-a-case.md) for all output options.
 
 ---
 

@@ -22,7 +22,7 @@ The `material` keyword must match one of the names declared in `[GPB-Phase1]`.  
 
 ## Multi-Material Interface Treatment
 
-At a block connection between two materials each side keeps its own conductivity, $k_P(T_P)$ and $k_N(T_N)$, over its half cell, and the interface temperature follows from the continuity of the heat flux.  In one dimension the flux is that of two resistances in series, $(T_N - T_P)/\bigl(\Delta x_P/(2k_P) + \Delta x_N/(2k_N)\bigr)$, the harmonic mean of $k_P$ and $k_N$ for equal cell sizes.  Since $k$ depends on $T$, the interface conductances change as the solution evolves.  The discretisation is given in [Spatial Discretisation](../../numerics/spatial/face-conductivity.md#block-connections-101-and-chimera-faces-102); the [multi-material plate](../../../vv/2D-transient-multimat-plate.md) tests it.
+At a block connection between two materials each side keeps its own conductivity, $k_P(T_P)$ and $k_N(T_N)$, over its half cell, and the interface temperature follows from the continuity of the heat flux.  In one dimension the flux is that of two resistances in series, $(T_N - T_P)/\bigl(\Delta x_P/(2k_P) + \Delta x_N/(2k_N)\bigr)$, the harmonic mean of $k_P$ and $k_N$ for equal cell sizes.  Since $k$ depends on $T$, the interface conductances change as the solution evolves.  The discretisation is given in [Face Conductivity](../../numerics/spatial/face-conductivity.md#block-connections-101-and-chimera-faces-102); the [multi-material plate](../../../vv/2D-transient-multimat-plate.md) tests it.
 
 ---
 

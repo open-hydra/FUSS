@@ -14,7 +14,7 @@ $$
 
 Each cell stores $M = A^{-T}$. Its rows are $\nabla\xi$, $\nabla\eta$, $\nabla\zeta$: it maps index
 differences of $T$ to the Cartesian gradient. The time step uses the cell metric (see
-[Time Integration](../time/time-step.md#diffusive-stability-condition-vnn)); the faces use the metric
+[The Time Step](../time/time-step.md#diffusive-stability-condition-vnn)); the faces use the metric
 of [Diffusive Flux at Interior Faces](diffusive-flux.md).
 
 ## Face areas and cell volumes
