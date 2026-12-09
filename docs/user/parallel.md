@@ -42,7 +42,7 @@ A block is never split. With more ranks than blocks the extra ranks have no work
 - Output goes through rank 0, which gathers the fields and the wall values and writes the files.
 - MPI runs in `MPI_THREAD_FUNNELED` mode: only the primary thread of a rank calls MPI. The other threads pack, unpack and apply boundary conditions between the calls.
 
-**Stops.** Every rank stops together, with `[RANK r] STOP: <message>` and exit code 1, after flushing its output (see [Running FUSS](using.md#exit-codes)).
+**Stops.** Every rank stops together, with `[RANK r] STOP: <message>` and exit code 1, after flushing its output (see [Run a Case](run-a-case.md#exit-codes)).
 
 **Reproducibility.** **The results do not depend on the number of threads, of ranks, or on the split of the blocks over the ranks**: the layouts tested write identical files, bit for bit. The residual is summed in a fixed order. The CTest label `needs-mpi` checks this on the chimera and multigrid cases with 2 ranks, and on a box of four blocks with a chimera pair at 1×1, 1×4, 2×1, 4×1 and 2×2 ranks × threads (see [Testing](../development/testing.md)).
 

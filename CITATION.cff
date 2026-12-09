@@ -14,19 +14,21 @@ abstract: >-
   mixed thermal boundary conditions, including prescribed temperature,
   heat flux, convection, and radiation. Its numerical capabilities include
   explicit time integration, implicit residual smoothing, local time
-  stepping, grid sequencing, and multigrid acceleration. Parallel execution
+  stepping, grid sequencing, and multigrid acceleration; a coupler can
+  take its time-accurate step stage by stage, as in hydra. Parallel execution
   is supported through OpenMP and MPI, with output in Tecplot and VTK formats.
 
 authors:
   - family-names: "Barbato"
     given-names: "Vincenzo"
+    affiliation: "Sapienza University of Rome"
 
-version: "1.0.0"
-date-released: "2026-11-16"
+version: "1.1.1"
+date-released: "2026-12-09"
 
 doi: "10.5281/zenodo.20395702"
 
-license: "GPL-3.0"
+license: "GPL-3.0-only"
 
 repository-code: "https://github.com/open-hydra/FUSS"
 url: "https://open-hydra.github.io/FUSS/"

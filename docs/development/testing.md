@@ -38,7 +38,7 @@ A case directory holds `input.ini`, `MESH/mesh.tec`, `INPUT/` and `FUSS.sh`. A `
 run's `OUTPUT/`, prints `Result: PASS` or `FAIL`, and exits with 1 on failure. The studies keep their
 data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](../vv/index.md).
 `numerics-features/convergence_figure/` is not a case: it runs and plots the comparison of
-[Multigrid Cycles (FAS)](../vv/fas-cycles.md).
+[Multigrid Cycles (FAS)](../vv/fas/index.md).
 
 ---
 
@@ -130,7 +130,7 @@ iterations: the fields agree to 10⁻¹² relative, and both orders of the recor
 ### `VnnStability`
 
 `vnn_stability/run.sh`. The stability limit of the time step (see
-[VNN](../theory/time-integration.md#diffusive-stability-condition-vnn)), on 16³ cells with walls at
+[VNN](../theory/numerics/time/time-step.md#diffusive-stability-condition-vnn)), on 16³ cells with walls at
 1000 K and a random ±50 K start, which holds the highest modes. Serial, no IRS, 500 iterations, on
 Cartesian and on rhombohedral cells (edges 115° apart).
 

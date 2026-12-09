@@ -1,6 +1,6 @@
 # Installation
 
-FUSS is built with CMake, either through the `install.sh` script or by calling CMake directly. A build produces the static library `libFUSSL.a` and two executables in `bin/`: `FUSS` (the solver) and `DocGen` (writes the [input parameter table](../user/registry.md)).
+FUSS is built with CMake, either through the `install.sh` script or by calling CMake directly. A build produces the static library `libFUSSL.a` and two executables in `bin/`: `FUSS` (the solver) and `DocGen` (writes the [input parameter table](../user/reference/registry.md)).
 
 ## Prerequisites
 
@@ -82,7 +82,7 @@ Rebuilds without deleting `build/`, with the configuration stored in `CMakePrese
 | File | Content |
 |------|---------|
 | `bin/FUSS` | Solver |
-| `bin/DocGen` | Writes `docs/user/registry.md` (run it from the repository root) |
+| `bin/DocGen` | Writes `docs/user/reference/registry.md` (run it from the repository root) |
 | `build/src/lib/libFUSSL.a` | FUSS library |
 | `build/modules/` | Fortran module files |
 

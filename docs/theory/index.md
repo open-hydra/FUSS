@@ -1,54 +1,42 @@
 # Theoretical Guide
 
-This section describes the physical model and the numerical methods implemented in FUSS: the heat-conduction equation and its boundary conditions, the finite-volume spatial discretisation, the explicit time integration and its stability limit, and the tabulated material properties.
+The equations FUSS solves and how it solves them. **Physics** describes the heat equation in solids, its boundary
+conditions and the tabulated material properties; **Numerics** the cell-centred finite-volume method on multi-block
+grids and the explicit time integration.
 
 <div class="grid cards" markdown>
 
--   :material-math-integral:{ .lg .middle } __Governing Equations__
+-   :material-atom:{ .lg .middle } __Physics__
 
     ---
 
-    Transient heat equation in integral form, enthalpy and integration variables, steady-state limit, boundary-condition types and sign convention
+    The heat equation and its steady limit, the boundary conditions, the material properties, several materials and
+    heat sources
 
-    [:octicons-arrow-right-24: Governing equations](governing-equations.md)
+    [:octicons-arrow-right-24: Physics](physics/governing-equations.md)
 
--   :material-grid:{ .lg .middle } __Spatial Discretisation__
-
-    ---
-
-    Cell-centred finite volumes, face gradient and face metric, block connections, wall boundary conditions and ghost cells, grid metrics
-
-    [:octicons-arrow-right-24: Spatial discretisation](numerics.md)
-
--   :material-timer-outline:{ .lg .middle } __Time Integration__
+-   :material-grid:{ .lg .middle } __Numerics__
 
     ---
 
-    Explicit Euler, RK2 and SSP RK3, VNN time-step limit, steady-state and time-accurate modes, implicit residual smoothing, grid sequencing
+    Finite volumes, the diffusive flux and face conductivity, boundary faces and ghost cells, metrics, time schemes,
+    the time step, residual smoothing, multigrid
 
-    [:octicons-arrow-right-24: Time integration](time-integration.md)
-
--   :material-thermometer:{ .lg .middle } __Material Properties__
-
-    ---
-
-    Property table per material, linear interpolation, enthalpy column, admissible temperature range, materials per block
-
-    [:octicons-arrow-right-24: Material properties](thermo.md)
+    [:octicons-arrow-right-24: Numerics](numerics/spatial/index.md)
 
 </div>
 
----
-
 ## Overview
 
-FUSS advances the transient heat equation in conservative form on structured multi-block grids using a cell-centred finite volume method. The numerical pipeline can be summarised as follows:
+FUSS advances the heat equation in conservative form on structured multi-block grids with a cell-centred
+finite-volume method:
 
-| Stage | Method | Page |
+| Stage | Method | Pages |
 |-------|--------|------|
-| **Governing equation** | Transient (or steady-state) heat diffusion in solids | [Governing Equations](governing-equations.md) |
-| **Spatial discretisation** | Cell-centred FVM, central differences with metric terms; wall flux $q_\text{in} = G\,(T_w - T) + C$ | [Spatial Discretisation](numerics.md) |
-| **Time marching** | Explicit Euler (default), RK2 or SSP RK3 with VNN-limited local or global time step; IRS, grid sequencing | [Time Integration](time-integration.md) |
-| **Material model** | Tabulated, temperature-dependent $k$, $\rho$, $c_p$ and enthalpy per material | [Material Properties](thermo.md) |
+| **Governing equation** | Transient (or steady-state) heat diffusion in solids | [The Heat Equation](physics/governing-equations.md), [Boundary Conditions](physics/boundary-conditions.md) |
+| **Material model** | Tabulated, temperature-dependent $k$, $\rho$, $c_p$ and enthalpy per material | [Material Properties](physics/materials/index.md), [The Property Table](physics/materials/property-table.md), [Several Materials](physics/materials/multi-material.md) |
+| **Spatial discretisation** | Cell-centred FVM, central differences with metric terms; wall flux $q_\text{in} = G\,(T_w - T) + C$ | [Finite Volumes](numerics/spatial/index.md), [Diffusive Flux](numerics/spatial/diffusive-flux.md), [Face Conductivity](numerics/spatial/face-conductivity.md), [Boundary Faces](numerics/spatial/boundary-faces.md), [Ghost Cells](numerics/spatial/ghost-cells.md), [Grid Metrics](numerics/spatial/metrics.md) |
+| **Time marching** | Explicit Euler (default), RK2 or SSP RK3 with VNN-limited local or global time step; IRS, multigrid | [Time Schemes](numerics/time/index.md), [The Time Step](numerics/time/time-step.md), [Residual Smoothing](numerics/time/residual-smoothing.md), [Multigrid](numerics/time/multigrid/index.md), [The FAS Cycle](numerics/time/multigrid/fas-cycle.md) |
 
-The single unknown is the **temperature** $T$; each cell also carries a material index and a volumetric heat source. There are no velocity, pressure, or species fields.
+The single unknown is the **temperature** $T$; each cell also carries a material index and a volumetric heat source.
+There are no velocity, pressure, or species fields.

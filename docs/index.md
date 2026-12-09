@@ -41,12 +41,12 @@ seconds and checks itself.</p>
 
 <div class="fuss-tools" markdown>
 
-[:material-thermometer: <b>Solid heat conduction</b> <i>Steady or time-accurate, with a volumetric source; k, ρ and c<sub>p</sub> tabulated against temperature per material.</i>](theory/governing-equations.md){ .fuss-tool }
-[:material-grid: <b>Cell-centred finite volume</b> <i>Multi-block structured grids; heat-flux continuity at block connections and between materials.</i>](theory/numerics.md){ .fuss-tool }
+[:material-thermometer: <b>Solid heat conduction</b> <i>Steady or time-accurate, with a volumetric source; k, ρ and c<sub>p</sub> tabulated against temperature per material.</i>](theory/physics/governing-equations.md){ .fuss-tool }
+[:material-grid: <b>Cell-centred finite volume</b> <i>Multi-block structured grids; heat-flux continuity at block connections and between materials.</i>](theory/numerics/spatial/index.md){ .fuss-tool }
 [:material-wall: <b>Boundary conditions</b> <i>Flux or temperature (constant or in time), convection, radiation, symmetry, chimera blocks and coupling to the gas.</i>](user/boundary-conditions.md){ .fuss-tool }
-[:material-timer-sand: <b>Accelerated time marching</b> <i>Euler, RK2 and SSP RK3; local time step, residual smoothing and FAS multigrid for steady runs.</i>](theory/time-integration.md){ .fuss-tool }
+[:material-timer-sand: <b>Accelerated time marching</b> <i>Euler, RK2 and SSP RK3; local time step, residual smoothing and FAS multigrid for steady runs.</i>](theory/numerics/time/index.md){ .fuss-tool }
 [:material-chip: <b>Parallel runs</b> <i>OpenMP inside the blocks, MPI over whole blocks; one process and N ranks write identical files.</i>](user/parallel.md){ .fuss-tool }
-[:material-file-chart: <b>Flexible I/O</b> <i>Tecplot ASCII and binary, VTK, wall temperature and heat-flux files, point probes and restart.</i>](user/using.md){ .fuss-tool }
+[:material-file-chart: <b>Flexible I/O</b> <i>Tecplot ASCII and binary, VTK, wall temperature and heat-flux files, point probes and restart.</i>](user/run-a-case.md){ .fuss-tool }
 
 </div>
 
@@ -116,7 +116,7 @@ simulation. FUSS is its solver of heat conduction in solids.</p>
 
 [Quick Start](getting-started/quick-start.md)
 [User Guide](user/index.md)
-[Input Parameters](user/registry.md)
+[Input Parameters](user/reference/registry.md)
 [Theory](theory/index.md)
 [Verification](vv/index.md)
 [Developer Guide](development/index.md)

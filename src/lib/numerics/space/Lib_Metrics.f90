@@ -447,7 +447,7 @@ contains
         + A(1,3)*A(2,1)*A(3,2) - A(1,3)*A(2,2)*A(3,1)
 
     ! Volume of the cell: the integral of det J of the trilinear map of its nodes, whose faces are the bilinear faces of
-    ! Compute_Norm_Area, shared with the cells next door (docs/theory/numerics.md, Grid Metrics):
+    ! Compute_Norm_Area, shared with the cells next door (docs/theory/numerics/spatial/metrics.md):
     !   V = 1/6 sum_d e_d . (S_d- + S_d+),
     ! e_d the mean edge of direction d and S_d-, S_d+ the area vectors, (diagonal x diagonal)/2, of the two faces of
     ! direction d, both along +d. It is exact on every cell, twisted faces included, and the volumes of the cells sum to the
@@ -609,7 +609,7 @@ contains
     if ( mod(Fm,2) == 1 ) x(d) = x(d) - 1
     if ( blk % dir(d) % f(x(1),x(2),x(3)) % a == 0d0 ) d1 = 0d0
     ! Behind a face that is not a chimera face no flux reads the metric of the first layer: no check of its sign
-    ! either, as for the second layer (docs/theory/numerics.md, Ghost Cells)
+    ! either, as for the second layer (docs/theory/numerics/spatial/ghost-cells.md)
     if ( .not. chimera ) d1 = 0d0
 
     select case (Fm)

@@ -40,7 +40,7 @@ FUSS is the solid heat-conduction solver of [**hydra**](https://github.com/open-
 | **FUSS** | Heat conduction in solids (this package) |
 
 !!! info "Using FUSS without ATLAS"
-    FUSS reads the `[FUSS-*]` sections of `input.ini` and the files in `INPUT/`. The other sections of the bundled `input.ini` files (`[GRIB-*]`, `[GPB-*]`, `[ICB-*]`, `[BCB-*]`, `[STB-*]`) are read by the pre-processing tools, not by FUSS. Every test case ships its `INPUT/` files, and they can be written by hand or by script in the formats of the [User Guide](../user/using.md).
+    FUSS reads the `[FUSS-*]` sections of `input.ini` and the files in `INPUT/`. The other sections of the bundled `input.ini` files (`[GRIB-*]`, `[GPB-*]`, `[ICB-*]`, `[BCB-*]`, `[STB-*]`) are read by the pre-processing tools, not by FUSS. Every test case ships its `INPUT/` files, and they can be written by hand or by script in the formats of the [User Guide](../user/run-a-case.md).
 
 ---
 
@@ -51,7 +51,7 @@ $$
 = \nabla\!\cdot\!\bigl(k(T)\,\nabla T\bigr) + \dot{q}_\text{vol}
 $$
 
-$T$ is the temperature, $\rho$ the density, $c_p$ the specific heat, $k$ the conductivity and $\dot{q}_\text{vol}$ a volumetric source (W/m³). With `integration-variables = cons` (default) FUSS advances the volumetric enthalpy $h(T) = \int \rho c_p\, dT$ and recovers $T$ from it; with `prim` it advances $T$. See [Governing Equations](../theory/governing-equations.md).
+$T$ is the temperature, $\rho$ the density, $c_p$ the specific heat, $k$ the conductivity and $\dot{q}_\text{vol}$ a volumetric source (W/m³). With `integration-variables = cons` (default) FUSS advances the volumetric enthalpy $h(T) = \int \rho c_p\, dT$ and recovers $T$ from it; with `prim` it advances $T$. See [The Heat Equation](../theory/physics/governing-equations.md).
 
 ---
 
@@ -59,7 +59,7 @@ $T$ is the temperature, $\rho$ the density, $c_p$ the specific heat, $k$ the con
 
 ### Materials
 
-Each material is a table in `INPUT/properties.dat` with the columns Temperature, Cp, Density, Conductivity and Energy ($h$), in 1 K steps. Properties are linearly interpolated between the two rows that bracket $T$; $T(h)$ is found by searching the Energy column. Materials are assigned per cell through the `matID` field of the initial condition. See [Material Properties](../theory/thermo.md).
+Each material is a table in `INPUT/properties.dat` with the columns Temperature, Cp, Density, Conductivity and Energy ($h$), in 1 K steps. Properties are linearly interpolated between the two rows that bracket $T$; $T(h)$ is found by searching the Energy column. Materials are assigned per cell through the `matID` field of the initial condition. See [Material Properties](../theory/physics/materials/index.md).
 
 ### Boundary conditions
 
@@ -99,7 +99,7 @@ $\dot{q}_\text{vol}$ is a cell field read from `INPUT/st.tec` when that file exi
 | Face conductivity | $k$ at the mean of the two cell temperatures; between two materials inside a block the two half cells are in series; at block connections the interface temperature follows from heat-flux continuity, each side with its own conductivity |
 | Walls | Ghost cells $2T_w - T$; boundary flux from the wall model |
 
-See [Spatial Discretisation](../theory/numerics.md).
+See [Finite Volumes](../theory/numerics/spatial/index.md).
 
 ### Time
 
@@ -110,7 +110,7 @@ See [Spatial Discretisation](../theory/numerics.md).
 | Implicit residual smoothing | `irs-beta`: two Jacobi sweeps per direction |
 | Multigrid | Grid sequencing: coarsest level first, prolongation to the next finer level; FAS V and W cycles (`cycle = v` or `w`) on the levels below the running one |
 
-See [Time Integration](../theory/time-integration.md).
+See [Time Schemes](../theory/numerics/time/index.md).
 
 ### Parallel computing
 
@@ -144,7 +144,7 @@ Build tools: CMake 3.23 or newer, a Fortran compiler (GNU or Intel), and C and C
 |---------|---------|
 | [Getting Started](index.md) | Build and first run |
 | [User Guide](../user/index.md) | Running cases, `input.ini`, initial and boundary conditions, parallel runs, output |
-| [Input Parameters](../user/registry.md) | Every `input.ini` key with default and allowed values |
+| [Input Parameters](../user/reference/registry.md) | Every `input.ini` key with default and allowed values |
 | [Theoretical Guide](../theory/index.md) | Equations, discretisation, time integration, material tables |
 | [Verification & Validation](../vv/index.md) | Benchmark and exact-solution cases, convergence and parallel studies |
 | [Developer Guide](../development/index.md) | Code structure, tests, contributing |

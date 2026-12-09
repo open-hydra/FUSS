@@ -131,7 +131,7 @@ T = 273.15
 | `sol-diter`, `sol-overwrite`, `sol-format` | Write `OUTPUT/field.tec` every 10000 iterations and at the end, overwriting it |
 | `ini-diter = 1000` | Re-read the runtime keys of `input.ini` every 1000 iterations |
 
-All keys: [Input Parameters](../user/registry.md). Comment lines in `input.ini` start with `!`, `;` or `#`; a comment line may contain `=` (FiNeR 2.1.0 or later).
+All keys: [Input Parameters](../user/reference/registry.md). Comment lines in `input.ini` start with `!`, `;` or `#`; a comment line may contain `=` (FiNeR 2.1.0 or later).
 
 ---
 
@@ -232,7 +232,7 @@ The run ends with a timing summary (iterations, solver time, time per iteration,
 | `OUTPUT/residual-history.dat` | Iteration, time (−1 in steady runs), residual |
 | `OUTPUT/diagnostic.tec` | Cell residual `E` and local time step `dt` |
 
-See [Running FUSS](../user/using.md) for all output options.
+See [Run a Case](../user/run-a-case.md) for all output options.
 
 ---
 

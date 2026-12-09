@@ -160,8 +160,8 @@ contains
   !> cell of the block, the cell from which Compute_Norm_Area takes the orientation of the normals; a degenerate first
   !> cell, which gives the block no orientation, stops the run there, as that determinant check would. A corner with an
   !> edge of zero length (nodes that coincide on an axis) is not checked. On a 2-D mesh, plane or a wedge whose nodes are
-  !> off the axis, the corners decide for the whole cell; in 3-D they are a necessary condition (docs/theory/numerics.md,
-  !> Grid Metrics).
+  !> off the axis, the corners decide for the whole cell; in 3-D they are a necessary condition
+  !> (docs/theory/numerics/spatial/metrics.md).
   !> The volume of a cell, the integral of that Jacobian, has the sign of the block when the cell is not turned over, and
   !> Compute_Metric_Tensor stops a cell whose volume has not the sign of the determinant at its centre. Setup_Metrics calls
   !> this on every multigrid level, whose nodes are every other node of the level above: a stop there names the level.
