@@ -315,6 +315,8 @@ contains
         do m = 1, obj_multigrid%MGL
           simulation%domain(m)%itermax = obj_multigrid%iter_threshold(m)
         enddo
+        ! level1-iter left out: the finest level runs to iter-threshold, as a run with one level (Setup_Multigrid)
+        if ( obj_multigrid%iter_threshold(1) == 0 ) simulation%domain(1)%itermax = obj_sim_param%iter_threshold
       else
         simulation%domain(1)%itermax = obj_sim_param%iter_threshold
       endif

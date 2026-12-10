@@ -22,7 +22,7 @@ coarse-iter = 10
 | Key | Default | What it does |
 |---|---|---|
 | `levels` | 1 | the number of grids; every block's cell counts must divide by $2^{\text{levels}-1}$, with at least 2 cells per direction on the coarsest |
-| `level<m>-iter` | 0 | the iterations of level $m$ (1 the finest) |
+| `level<m>-iter` | 0 | the iterations of level $m$ (1 the finest); 0: `iter-threshold` on level 1, one iteration on a coarse level |
 | `cycle` | `none` | `none`, `v` or `w` |
 | `pre-iter`, `post-iter` | 2, 1 | the smoothing iterations of a level before and after its coarse-grid visit |
 | `coarse-iter` | 10 | the iterations on the coarsest level of a cycle |
@@ -33,7 +33,8 @@ coarse-iter = 10
 
 **When the levels stop.** Level $m$ runs `level<m>-iter` iterations, or until its residual has fallen by
 `res-threshold` from its first iteration. The finest level ends at `level1-iter`, `res-threshold` or
-`time-threshold`; with `levels > 1`, `iter-threshold` is not used, and set-up warns when it is given.
+`time-threshold`. Without `level1-iter` (or with `level1-iter = 0`) it runs to `iter-threshold`, as a run with one
+level; with `level1-iter` set, `iter-threshold` is not used, and set-up warns when it is given.
 
 ## What the cycles need
 

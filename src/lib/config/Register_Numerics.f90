@@ -89,11 +89,12 @@ contains
     allocate( obj_multigrid%iter_threshold(obj_multigrid%MGL) )
     obj_multigrid%iter_threshold = 0
 
-    ! Register per-level iteration parameters (level-2-iter, level-3-iter, ...)
+    ! Register per-level iteration parameters (level1-iter, level2-iter, ...): 0, the default, runs the finest level to
+    ! iter-threshold (Setup_Multigrid) and a coarse level for one iteration
     if (.not. obj_sim_param%HYDRA_MG) then 
       do m = 1, obj_multigrid%MGL
         write(option,'(A5,I0,A5)') 'level', m, '-iter'
-        call reg%add( trim(codename)//'-Multigrid', trim(option), obj_multigrid%iter_threshold(m), '0', 'Iterations for multigrid level '//trim(str(.true.,m))//' (re-read at runtime)', '>= 0', .false. )
+        call reg%add( trim(codename)//'-Multigrid', trim(option), obj_multigrid%iter_threshold(m), '0', 'Iterations for multigrid level '//trim(str(.true.,m))//' (re-read at runtime; 0 = iter-threshold on level 1, one iteration on a coarse level)', '>= 0', .false. )
       enddo
       call reg%add( trim(codename)//'-Multigrid', 'prolongated-diter', obj_multigrid%prolongated_diter, '0', &
         'Coarse levels: least level iterations between two writes of field/wall-prolongated, which are always written at the end of a level (0 = with every field write; re-read at runtime)', '>= 0', .false. )
@@ -109,7 +110,7 @@ contains
     else
       do m = 1, obj_multigrid%MGL
         write(option,'(A5,I0,A5)') 'level', m, '-iter'
-        call reg%add( 'HYDRA-Multigrid', trim(option), obj_multigrid%iter_threshold(m), '0', 'Iterations for multigrid level '//trim(str(.true.,m))//' (re-read at runtime)', '>= 0', .false. )
+        call reg%add( 'HYDRA-Multigrid', trim(option), obj_multigrid%iter_threshold(m), '0', 'Iterations for multigrid level '//trim(str(.true.,m))//' (re-read at runtime; 0 = iter-threshold on level 1, one iteration on a coarse level)', '>= 0', .false. )
       enddo
       call reg%add( 'HYDRA-Multigrid', 'prolongated-diter', obj_multigrid%prolongated_diter, '0', &
         'Coarse levels: least level iterations between two writes of field/wall-prolongated, which are always written at the end of a level (0 = with every field write; re-read at runtime)', '>= 0', .false. )

@@ -61,4 +61,4 @@ The other sections of the test-case files are not read by FUSS; they are the inp
 - A value that does not read as the type of its key stops the run, naming the file, section, key and value. Examples: `sol-diter = 2.5` or `1e4` (an integer is a plain digit string), `sol-overwrite = yes`, `vnn = abc`, a list with too many values, `vnn = NaN` or `1e999`.
 - Probes must be numbered without gaps: `probe3` without `probe2` stops the run.
 - IRS is switched on by `irs-beta > 0`.
-- With more than one multigrid level `iter-threshold` has no effect: each level stops at its `level<m>-iter`. A run that sets it anyway gets a `WARNING` line under `Input file OK`.
+- With more than one multigrid level each level stops at its `level<m>-iter`; the finest level runs to `iter-threshold` when `level1-iter` is left out (or 0). A run that sets both `level1-iter` and `iter-threshold` gets a `WARNING` line under `Input file OK`: `iter-threshold` has no effect.

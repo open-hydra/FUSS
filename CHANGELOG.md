@@ -8,6 +8,13 @@ input or a build.
 
 ## [Unreleased]
 
+### Fixed
+
+- Multigrid: `level1-iter` left out (or 0) ran the finest level for one iteration, and under the hydra coupling
+  reported the end of the run at every step, so FUSS's postprocess (residual history, outputs) was skipped. The finest
+  level now runs to `iter-threshold`, as a run with one level, as in ARES. The warning on `iter-threshold` with
+  `levels > 1` is given only when `level1-iter` is set.
+
 ## [1.1.1] - 2026-12-09
 
 ### Changed

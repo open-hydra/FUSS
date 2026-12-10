@@ -46,21 +46,28 @@ contains
 
 
   !> Keys of input.ini that are set but have no effect: iter-threshold when the run has more than
-  !> one multigrid level (each level stops at its own level<m>-iter)
+  !> one multigrid level and sets level1-iter (> 0), at which the finest level stops instead
   subroutine Find_Input_Warnings(fini, nmgl)
     use Finer, only: file_ini
     implicit none
-    type(file_ini), intent(in) :: fini
+    type(file_ini), intent(inout) :: fini
     integer, intent(in) :: nmgl
     ! Local
-    character(len=256) :: sec, line
+    character(len=256) :: sec, msec, line
+    integer :: level1, error
 
     if (allocated(input_warnings)) deallocate(input_warnings)
     allocate(input_warnings(0))
     sec = ''
-    if (nmgl > 1 .and. fini%has_option(option_name='iter-threshold', section_name=sec)) then
+    msec = ''
+    level1 = 0
+    if (nmgl > 1 .and. fini%has_option(option_name='level1-iter', section_name=msec)) then
+      call fini%get(section_name=trim(msec), option_name='level1-iter', val=level1, error=error)
+      if (error /= 0) level1 = 0
+    endif
+    if (nmgl > 1 .and. level1 > 0 .and. fini%has_option(option_name='iter-threshold', section_name=sec)) then
       write(line,'(A,I0,A)') '['//trim(sec)//'] iter-threshold is ignored with ', nmgl, &
-        ' multigrid levels: each level stops at its level<m>-iter'
+        ' multigrid levels and level1-iter set: the finest level stops at level1-iter'
       input_warnings = [ input_warnings, line ]
     endif
 
