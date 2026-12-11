@@ -32,7 +32,8 @@ contains
         simulation%domain(m) % Blk(b) % Dim = simulation%domain(m-1) % Blk(b) % Dim / rap
         simulation%domain(m) % Blk(b) % Dim(3) = Max ( 1, simulation%domain(m) % Blk(b) % Dim(3) ) ! 2D case
         call Allocate_Block ( simulation%domain(m) % Blk(b), simulation%domain(m) % Blk(b) % Dim )
-        if (trim(obj_multigrid%cycle) /= 'none') then
+        ! the arrays of a cycle: FUSS's own, or hydra's coupled one (HYDRA_FAS)
+        if (trim(obj_multigrid%cycle) /= 'none' .or. obj_sim_param%HYDRA_FAS) then
           associate ( d => simulation%domain(m) % Blk(b) % Dim )
             allocate ( simulation%domain(m) % Blk(b) % fas_f  (d(1), d(2), d(3)), source=0d0 )
             allocate ( simulation%domain(m) % Blk(b) % fas_h0 (d(1), d(2), d(3)), source=0d0 )

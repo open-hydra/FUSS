@@ -469,6 +469,16 @@ contains
     subroutine Check_FAS()
       implicit none
 
+      ! hydra's coupled cycle (HYDRA_FAS): FUSS's own cycle stays off
+      if (obj_sim_param%HYDRA_FAS) then
+        if (obj_multigrid%MGL < 2) &
+          call mpi_stop_all('[HYDRA-Multigrid] cycle needs levels >= 2')
+        if (obj_time_scheme%time_accurate .or. obj_sim_param%HYDRA_time_accurate) &
+          call mpi_stop_all('[HYDRA-Multigrid] cycle works on steady runs only (time-accurate = false)')
+        if (trim(obj_time_scheme%integration_variables) == 'prim') &
+          call mpi_stop_all('[HYDRA-Multigrid] cycle: FUSS needs integration-variables = cons in [FUSS-Numerics]')
+        return
+      endif
       if (trim(obj_multigrid%cycle) == 'none') return
       if (obj_multigrid%MGL < 2) &
         call mpi_stop_all('[FUSS-Multigrid] cycle needs levels >= 2')

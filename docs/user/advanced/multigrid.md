@@ -51,6 +51,20 @@ Set-up stops a cycle request (`cycle = v` or `w`) with:
 - `integration-variables = prim`;
 - `pre-iter + post-iter = 0`.
 
+## Under the hydra coupling
+
+With `[HYDRA-Multigrid] levels` above 1, FUSS takes `level<m>-iter` and `prolongated-diter` from `[HYDRA-Multigrid]`;
+the cycle keys of `[FUSS-Multigrid]` are not read. The cycle is then hydra's (`[HYDRA-Multigrid] cycle = v` or `w`, in
+hydra-AF and hydra-MF): FUSS's coarse levels are smoothed together with those of the gas solver (ARES or MOSE), the
+coupled walls set on every level from both solvers' state, through FUSS's own transfers and forcing terms. It needs
+`integration-variables = cons` (set-up stops with `prim`), and the fine-level counter advances by one per coupling
+step. See [hydra's input guide](https://open-hydra.github.io/hydra/user/input/#hydra-multigrid).
+
+With `[HYDRA-Multigrid] levels = 1` (or no section), FUSS reads its own `[FUSS-Multigrid]`, and its own cycle sees the
+coupled walls on the finest level only: on the coarse levels they are adiabatic. A solid whose other faces are
+adiabatic or symmetric has then nothing on its coarse levels that fixes its temperature level, and the cycle can
+diverge: use hydra's coupled cycle for a conjugate case.
+
 ## Changes during a run
 
 `level<m>-iter` (and `iter-threshold` without multigrid) is re-read with `input.ini`. Lowering it below the iterations
