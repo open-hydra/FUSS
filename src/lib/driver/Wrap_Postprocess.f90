@@ -13,6 +13,8 @@ module FUSS_Wrap_Postprocess
   logical, private :: fas_cycle_warned = .false., fas_iters_warned = .false.
   character(len=8), private :: fas_cycle_setup = 'none'
   integer, private :: fas_pre_setup = 2, fas_post_setup = 1, fas_coarse_setup = 10
+  ! Grid level in the shell line (FUSS_postprocess)
+  logical, private :: shell_level_set = .false., shell_level = .false.
   character(81), private :: RANS_shell_format  =    "('FUSS | Iter =', i9, ' | Global iter =', i9, ' | Energy  residual =', E13.6)"
   character(69), private :: URANS_shell_format =    "('FUSS | Iter =', i9, ' | Time =', E13.6,  ' | Delta t =', E13.6)"
   character(96), private :: RANS_shell_format_MG  = "('FUSS Grid Level', i2, ' | Iter =', i9, ' | Global iter =', i9, ' | Energy  residual =', E13.6)"
@@ -55,6 +57,12 @@ contains
 
     level = obj_multigrid%MG_level
 
+    ! Grid level in the shell line only when the run solves a coarser level of the grid sequence (from its start level)
+    if (.not. shell_level_set) then
+      shell_level_set = .true.
+      if (level > 1) shell_level = any(obj_multigrid%iter_threshold(2:level) > 0)
+    end if
+
     ! Solution time of level 1 (also the prolongated files) and of the level being computed
     if ( obj_time_scheme%time_accurate ) then
       simulation%IOfield(1)%solutiontime = simulation%domain(1)%time
@@ -92,13 +100,13 @@ contains
 
         ! Shell
         if ( obj_time_scheme%time_accurate ) then
-          if (obj_multigrid%MGL > 1 ) then
+          if (shell_level) then
             write (*,URANS_shell_format_MG) level, obj_sim_param%iter_from_call, simulation%domain(1)%time, simulation%domain(1)%dtglobal
           else
             write (*,URANS_shell_format) obj_sim_param%iter_from_call, simulation%domain(1)%time, simulation%domain(1)%dtglobal
           endif
         else
-          if (obj_multigrid%MGL > 1 ) then
+          if (shell_level) then
             write (*,RANS_shell_format_MG) level, obj_sim_param%iter_from_call, obj_sim_param%iter_general, obj_sim_param%residuotot
           else
             write (*,RANS_shell_format) obj_sim_param%iter_from_call, obj_sim_param%iter_general, obj_sim_param%residuotot
@@ -182,13 +190,13 @@ contains
       if (mpi_is_root) then
         if ( mod (simulation%domain(level) % iter, obj_io%shell_diter) == 0d0 ) then
           if (obj_time_scheme%time_accurate) then
-            if (obj_multigrid%MGL > 1 ) then
+            if (shell_level) then
               write (*,URANS_shell_format_MG) level, obj_sim_param%iter_from_call, simulation%domain(1)%time, simulation%domain(1)%dtglobal
             else
               write (*,URANS_shell_format) obj_sim_param%iter_from_call, simulation%domain(1)%time, simulation%domain(1)%dtglobal
             endif
           else
-            if (obj_multigrid%MGL > 1 ) then
+            if (shell_level) then
               write (*,RANS_shell_format_MG) level, obj_sim_param%iter_from_call, obj_sim_param%iter_general, obj_sim_param%residuotot
             else
               write (*,RANS_shell_format) obj_sim_param%iter_from_call, obj_sim_param%iter_general, obj_sim_param%residuotot
@@ -272,13 +280,13 @@ contains
       if (mpi_is_root) then
         if ( mod (simulation%domain(level) % iter, obj_io%shell_diter) == 0d0 ) then
           if (obj_time_scheme%time_accurate) then
-            if (obj_multigrid%MGL > 1 ) then
+            if (shell_level) then
               write (*,URANS_shell_format_MG) level, obj_sim_param%iter_from_call, simulation%domain(1)%time, simulation%domain(1)%dtglobal
             else
               write (*,URANS_shell_format) obj_sim_param%iter_from_call, simulation%domain(1)%time, simulation%domain(1)%dtglobal
             endif
           else
-            if (obj_multigrid%MGL > 1 ) then
+            if (shell_level) then
               write (*,RANS_shell_format_MG) level, obj_sim_param%iter_from_call, obj_sim_param%iter_general, obj_sim_param%residuotot
             else
               write (*,RANS_shell_format) obj_sim_param%iter_from_call, obj_sim_param%iter_general, obj_sim_param%residuotot

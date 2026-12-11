@@ -36,6 +36,12 @@ coarse-iter = 10
 `time-threshold`. Without `level1-iter` (or with `level1-iter = 0`) it runs to `iter-threshold`, as a run with one
 level; with `level1-iter` set, `iter-threshold` is not used, and set-up warns when it is given.
 
+**The shell line.** It names the grid level (`FUSS Grid Level n | Iter = ...`) only when the run solves a coarser
+level of the grid sequence: it starts on a coarse level and some coarse `level<m>-iter` is above 0. With every coarse
+`level<m>-iter` at 0, or a run that starts on the finest level (a restart, or a cycle whose coarse levels only serve
+the cycle), the line is that of one grid (`FUSS | Iter = ...`), as in ARES and MOSE. The choice is made at the first
+line and kept to the end of the run.
+
 ## What the cycles need
 
 Set-up stops a cycle request (`cycle = v` or `w`) with:

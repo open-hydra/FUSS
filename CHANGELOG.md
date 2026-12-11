@@ -14,6 +14,9 @@ input or a build.
   reported the end of the run at every step, so FUSS's postprocess (residual history, outputs) was skipped. The finest
   level now runs to `iter-threshold`, as a run with one level, as in ARES. The warning on `iter-threshold` with
   `levels > 1` is given only when `level1-iter` is set.
+- The shell line names the grid level (`FUSS Grid Level n | ...`) only when the run solves a coarser level of the
+  grid sequence, as in ARES and MOSE; a run on the finest level (one that starts there, as under a hydra-AF cycle
+  restarted on level 1) prints `FUSS | Iter = ...`. Before, every run with `levels > 1` printed the level.
 
 ## [1.1.1] - 2026-12-09
 
