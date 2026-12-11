@@ -4,6 +4,8 @@ module FUSS_Mod_FAS
   implicit none
   private
   public :: FAS_Solve
+  ! The parts of a cycle, for hydra's coupled cycle ([HYDRA-Multigrid]); FAS_Level is made of them too
+  public :: FAS_Smooth, FAS_Restrict, FAS_Forcing, FAS_Correct, FAS_Cycle_End
 
 contains
 
@@ -54,17 +56,20 @@ contains
       endif
     endif
 
-    obj_multigrid%MG_level = level
-    do it = 1, nsmooth
-      call Explicit_Step ( simulation%domain, External_Function, inner = (level /= top) )
-      if (level == top) then
+    if (level == top) then
+      obj_multigrid%MG_level = level
+      do it = 1, nsmooth
+        call Explicit_Step ( simulation%domain, External_Function, inner = .false. )
         if (obj_sim_param%TODO == 3 .or. obj_multigrid%change_MG) return
-      endif
-    enddo
+      enddo
+    else
+      call FAS_Smooth ( simulation, level, nsmooth, External_Function )
+    endif
 
     if (level == obj_multigrid%MGL) return
 
-    call FAS_To_Coarse ( simulation, level )
+    call FAS_Restrict ( simulation, level )
+    call FAS_Forcing ( simulation, level )
 
     ngamma = 1
     if (trim(obj_multigrid%cycle) == 'w') ngamma = 2
@@ -75,25 +80,57 @@ contains
     call FAS_Correct ( simulation, level )
 
     ! Post-smoothing
-    obj_multigrid%MG_level = level
-    do it = 1, obj_multigrid%post_iter
-      call Explicit_Step ( simulation%domain, External_Function, inner = (level /= top) )
-      if (level == top) then
+    if (level == top) then
+      obj_multigrid%MG_level = level
+      do it = 1, obj_multigrid%post_iter
+        call Explicit_Step ( simulation%domain, External_Function, inner = .false. )
         if (obj_sim_param%TODO == 3 .or. obj_multigrid%change_MG) return
-      endif
-    enddo
+      enddo
+    else
+      call FAS_Smooth ( simulation, level, obj_multigrid%post_iter, External_Function )
+    endif
 
   end subroutine FAS_Level
 
 
-  !> Restrict the state, remember it in h, and build the forcing of level+1:
-  !> F = sum of the children's volume-integrated steady residuals (which carry the finer level's
-  !> own forcing) minus the coarse one at the restricted state.
-  subroutine FAS_To_Coarse ( simulation, level )
+  !> n silent (inner) smoothing steps of the coarse level `level`, which FUSS then works on until FAS_Cycle_End
+  subroutine FAS_Smooth ( simulation, level, n, External_Function )
+    use FUSS_Advanced_Types_m, only: FUSS_simulation_type
+    use FUSS_Config_Types_m,   only: obj_multigrid
+    use FUSS_Mod_Explicit,     only: Explicit_Step
+    implicit none
+    type(FUSS_simulation_type), intent(inout) :: simulation
+    integer, intent(in) :: level, n
+    external :: External_Function
+    ! Local
+    integer :: it
+
+    obj_multigrid%MG_level = level
+    do it = 1, n
+      call Explicit_Step ( simulation%domain, External_Function, inner = .true. )
+    enddo
+
+  end subroutine FAS_Smooth
+
+
+  !> The end of a coupled cycle: FUSS back on the running level top
+  subroutine FAS_Cycle_End ( top )
+    use FUSS_Config_Types_m, only: obj_multigrid
+    implicit none
+    integer, intent(in) :: top
+
+    obj_multigrid%MG_level = top
+
+  end subroutine FAS_Cycle_End
+
+
+  !> The residual of `level` (with its forcing on a coarse level), the restricted state of level+1 and its h, kept for
+  !> the correction. A coupler sets the walls of `level` before and those of level+1 after (FAS_Forcing reads them)
+  subroutine FAS_Restrict ( simulation, level )
     use FUSS_Advanced_Types_m, only: FUSS_simulation_type
     use FUSS_Mod_Explicit,     only: Evaluate_Residual
     use FUSS_Mod_Multigrid,    only: Restriction
-    use FUSS_Lib_Multigrid,    only: fas_store_h0, fas_build_forcing
+    use FUSS_Lib_Multigrid,    only: fas_store_h0
     use FUSS_Mod_MPI,          only: is_local_block
     implicit none
     type(FUSS_simulation_type), intent(inout) :: simulation
@@ -111,6 +148,22 @@ contains
                           simulation%domain(level+1)%blk(b)%fas_h0, simulation%domain(level+1)%blk(b)%dim )
     enddo
 
+  end subroutine FAS_Restrict
+
+
+  !> The forcing of level+1: F = sum of the children's volume-integrated steady residuals (which carry the finer
+  !> level's own forcing) minus the coarse one at the restricted state.
+  subroutine FAS_Forcing ( simulation, level )
+    use FUSS_Advanced_Types_m, only: FUSS_simulation_type
+    use FUSS_Mod_Explicit,     only: Evaluate_Residual
+    use FUSS_Lib_Multigrid,    only: fas_build_forcing
+    use FUSS_Mod_MPI,          only: is_local_block
+    implicit none
+    type(FUSS_simulation_type), intent(inout) :: simulation
+    integer, intent(in) :: level
+    ! Local
+    integer :: b
+
     call Evaluate_Residual ( simulation%domain(level+1) )
 
     do b = 1, simulation%domain(level+1)%nb
@@ -124,7 +177,7 @@ contains
     enddo
     simulation%domain(level+1)%fas_forcing = .true.
 
-  end subroutine FAS_To_Coarse
+  end subroutine FAS_Forcing
 
 
   !> Prolong the coarse correction (in h) onto level, then drop the coarse forcing

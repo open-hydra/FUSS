@@ -22,7 +22,7 @@ coarse-iter = 10
 | Key | Default | What it does |
 |---|---|---|
 | `levels` | 1 | the number of grids; every block's cell counts must divide by $2^{\text{levels}-1}$, with at least 2 cells per direction on the coarsest |
-| `level<m>-iter` | 0 | the iterations of level $m$ (1 the finest) |
+| `level<m>-iter` | 0 | the iterations of level $m$ (1 the finest); 0: `iter-threshold` on level 1, one iteration on a coarse level |
 | `cycle` | `none` | `none`, `v` or `w` |
 | `pre-iter`, `post-iter` | 2, 1 | the smoothing iterations of a level before and after its coarse-grid visit |
 | `coarse-iter` | 10 | the iterations on the coarsest level of a cycle |
@@ -33,7 +33,14 @@ coarse-iter = 10
 
 **When the levels stop.** Level $m$ runs `level<m>-iter` iterations, or until its residual has fallen by
 `res-threshold` from its first iteration. The finest level ends at `level1-iter`, `res-threshold` or
-`time-threshold`; with `levels > 1`, `iter-threshold` is not used, and set-up warns when it is given.
+`time-threshold`. Without `level1-iter` (or with `level1-iter = 0`) it runs to `iter-threshold`, as a run with one
+level; with `level1-iter` set, `iter-threshold` is not used, and set-up warns when it is given.
+
+**The shell line.** It names the grid level (`FUSS Grid Level n | Iter = ...`) only when the run solves a coarser
+level of the grid sequence: it starts on a coarse level and some coarse `level<m>-iter` is above 0. With every coarse
+`level<m>-iter` at 0, or a run that starts on the finest level (a restart, or a cycle whose coarse levels only serve
+the cycle), the line is that of one grid (`FUSS | Iter = ...`), as in ARES and MOSE. The choice is made at the first
+line and kept to the end of the run.
 
 ## What the cycles need
 
@@ -43,6 +50,20 @@ Set-up stops a cycle request (`cycle = v` or `w`) with:
 - `time-accurate = true`: the cycles are for steady runs;
 - `integration-variables = prim`;
 - `pre-iter + post-iter = 0`.
+
+## Under the hydra coupling
+
+With `[HYDRA-Multigrid] levels` above 1, FUSS takes `level<m>-iter` and `prolongated-diter` from `[HYDRA-Multigrid]`;
+the cycle keys of `[FUSS-Multigrid]` are not read. The cycle is then hydra's (`[HYDRA-Multigrid] cycle = v` or `w`, in
+hydra-AF and hydra-MF): FUSS's coarse levels are smoothed together with those of the gas solver (ARES or MOSE), the
+coupled walls set on every level from both solvers' state, through FUSS's own transfers and forcing terms. It needs
+`integration-variables = cons` (set-up stops with `prim`), and the fine-level counter advances by one per coupling
+step. See [hydra's input guide](https://open-hydra.github.io/hydra/user/input/#hydra-multigrid).
+
+With `[HYDRA-Multigrid] levels = 1` (or no section), FUSS reads its own `[FUSS-Multigrid]`, and its own cycle sees the
+coupled walls on the finest level only: on the coarse levels they are adiabatic. A solid whose other faces are
+adiabatic or symmetric has then nothing on its coarse levels that fixes its temperature level, and the cycle can
+diverge: use hydra's coupled cycle for a conjugate case.
 
 ## Changes during a run
 

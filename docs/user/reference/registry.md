@@ -8,7 +8,7 @@
 | newrun | true | true , false |  no | Start a new simulation (false = restart) |
 | res-threshold | 1e-10 | > 0 |  no | Residual convergence threshold, relative to the residual of the first iteration (steady runs only) |
 | time-threshold | 1e30 | > 0 |  no | Maximum simulation time |
-| iter-threshold | 1000000000 | > 0 |  no | Maximum number of iterations (re-read at runtime); with more than one multigrid level each level stops at its level<m>-iter instead |
+| iter-threshold | 1000000000 | > 0 |  no | Maximum number of iterations (re-read at runtime); with more than one multigrid level it bounds the finest level only when level1-iter is 0 (left out) |
 
 ## FUSS-IO
 
@@ -58,8 +58,8 @@
 
 | Parameter | Default | Allowed | Required | Description |
 |-----------|---------|---------|----------|-------------|
-| level1-iter | 0 | >= 0 |  no | Iterations for multigrid level 1 (re-read at runtime) |
-| level2-iter | 0 | >= 0 |  no | Iterations for multigrid level 2 (re-read at runtime) |
+| level1-iter | 0 | >= 0 |  no | Iterations for multigrid level 1 (re-read at runtime; 0 = iter-threshold on level 1, one iteration on a coarse level) |
+| level2-iter | 0 | >= 0 |  no | Iterations for multigrid level 2 (re-read at runtime; 0 = iter-threshold on level 1, one iteration on a coarse level) |
 | prolongated-diter | 0 | >= 0 |  no | Coarse levels: least level iterations between two writes of field/wall-prolongated, which are always written at the end of a level (0 = with every field write; re-read at runtime) |
 | cycle | none | none, v, w |  no | FAS cycle on the levels below the running one: none = grid sequencing only, v, w (steady runs, integration-variables cons). w is the robust choice: v without IRS can limit-cycle on 4 or more levels |
 | pre-iter | 2 | >= 0 |  no | FAS: smoothing iterations on a level before its coarse-grid visit |

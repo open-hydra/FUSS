@@ -8,6 +8,26 @@ input or a build.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
+### Added
+
+- The parts of the FAS cycle are public (`FAS_Smooth`, `FAS_Restrict`, `FAS_Forcing`, `FAS_Correct`, `FAS_Cycle_End`
+  in `Mod_FAS.f90`; `FAS_Level` is made of them, its results unchanged), so that hydra-AF and hydra-MF drive FUSS's
+  levels with ARES's or MOSE's in one cycle (`[HYDRA-Multigrid] cycle`, flag `HYDRA_FAS`): FUSS then allocates the
+  arrays of the cycle and stops at set-up with `integration-variables = prim`, `levels = 1` or a time-accurate run.
+  See [Multigrid and FAS](docs/user/advanced/multigrid.md#under-the-hydra-coupling).
+
+### Fixed
+
+- Multigrid: `level1-iter` left out (or 0) ran the finest level for one iteration, and under the hydra coupling
+  reported the end of the run at every step, so FUSS's postprocess (residual history, outputs) was skipped. The finest
+  level now runs to `iter-threshold`, as a run with one level, as in ARES. The warning on `iter-threshold` with
+  `levels > 1` is given only when `level1-iter` is set.
+- The shell line names the grid level (`FUSS Grid Level n | ...`) only when the run solves a coarser level of the
+  grid sequence, as in ARES and MOSE; a run on the finest level (one that starts there, as under a hydra-AF cycle
+  restarted on level 1) prints `FUSS | Iter = ...`. Before, every run with `levels > 1` printed the level.
+
 ## [1.1.1] - 2026-12-09
 
 ### Changed
@@ -79,7 +99,8 @@ input or a build.
 
 First public release.
 
-[Unreleased]: https://github.com/open-hydra/FUSS/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/open-hydra/FUSS/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/open-hydra/FUSS/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/open-hydra/FUSS/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/open-hydra/FUSS/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/open-hydra/FUSS/compare/v.0.1.0...v1.0.0
