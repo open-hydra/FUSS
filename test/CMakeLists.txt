@@ -213,6 +213,8 @@ if (USE_MPI)
   fuss_add_mpi_script(MPIRuntimeInput      input-io/mpi-runtime-input.sh  300 "needs-mpi;implementation")
   fuss_add_mpi_script(MPIExitCodes         input-io/mpi-exit-codes.sh     300 "needs-mpi;implementation")
   fuss_add_mpi_script(MPIRestart           input-io/mpi-restart.sh        300 "needs-mpi;implementation")
+  # the exchange history of a 307 face under tr-bdf2 on 2 ranks (the face on rank 0 and on rank 1) and its restart there
+  fuss_add_mpi_script(MPIRestart307        input-io/mpi-restart-307.sh    300 "needs-mpi;implementation")
   fuss_add_mpi_script(MPIDecompositionMap  input-io/mpi-decomposition-map.sh 300 "needs-mpi;implementation")
 endif()
 
