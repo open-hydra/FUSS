@@ -63,7 +63,7 @@ contains
     ! Same reason, plan 07: the Darcy closure is selected by a [FUSS-Pyrolysis]
     ! key; every guard, the table checks and Assign_Setup read this flag.
     obj_darcy%enabled = obj_pyrolysis%enabled .and. ( trim(obj_pyrolysis%gas_closure) == 'type2' )
-    ! Plan 18 (P18-D2 = IGNORE, 2026-12-22): the scheme the pressure step RUNS. tr-bdf2 only without quasi-steady,
+    ! The scheme the pressure step RUNS: tr-bdf2 only without quasi-steady (the key is then ignored, not refused),
     ! whose single solve has no time derivative (Check_Pyrolysis_Compatibility warns). Here, before Check_Input and
     ! Assign_Setup: Field_List_Init reads it before Darcy_Assign_Setup runs.
     obj_darcy%trbdf2 = obj_darcy%enabled .and. trim(obj_darcy%time_scheme) == 'tr-bdf2' .and. .not. obj_darcy%quasi_steady
@@ -808,7 +808,7 @@ contains
           write(*,'(A)') ' [ERROR] [FUSS-Darcy] axes-follow-grid = true is not built: the permeability tensor is given in the mesh frame.'
           bad = .true.
         endif
-        ! 17. (plan 18, P18-D2 = IGNORE) tr-bdf2 with quasi-steady = true: the quasi-steady pressure has no time
+        ! 17. tr-bdf2 with quasi-steady = true: the quasi-steady pressure has no time
         !     derivative, so the key changes nothing (obj_darcy%trbdf2 stays false); said here, not refused.
         if ( trim(obj_darcy%time_scheme) == 'tr-bdf2' .and. obj_darcy%quasi_steady ) then
           write(*,'(A)') ' [WARNING] [FUSS-Darcy] time-scheme = tr-bdf2 has no effect with quasi-steady = true: '// &

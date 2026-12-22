@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""verify_dt_ladder.py -- the time-step ladders of the type-2 pressure step (plan 18): G-T1, G-T2, G-T3.
+"""verify_dt_ladder.py -- the time-step ladders of the type-2 pressure step.
 
     verify_dt_ladder.py <kind> <rung dir>... [--order P] [--be-run DIR] [--tmin T] [--ref-div N] [--self-check]
 
@@ -13,9 +13,9 @@ the finest pair lies in [0.8 p, 1.2 p].
 
 --be-run DIR (a backward-Euler run of the same case) adds the validity line: the replica's backward Euler on DIR's own
 step sequence (darcy_ref.be_seq) against DIR's field files. Its bound is a MEASURED FLOOR, not an a-priori one:
-  pressure_transient  1e-6 dp: 3.2 x the largest of the four gaps measured on 2026-11-27 (3.080e-7 dp; gt1_run.out
-                      of plan 18's records), the round-off of the line solve (p ~ 1e5 Pa x 1e-16 x a condition ~ 4e4);
-  kinetic_slab        1e-7 Pa: 28 x the largest gap measured on the G-T2/G-T3 cases (3.580e-9 Pa).
+  pressure_transient  1e-6 dp: 3.2 x the largest of the four gaps measured on 2026-11-27 (3.080e-7 dp),
+                      the round-off of the line solve (p ~ 1e5 Pa x 1e-16 x a condition ~ 4e4);
+  kinetic_slab        1e-7 Pa: 28 x the largest gap measured on the source-label and conductance-lag cases (3.580e-9 Pa).
 With it, the non-vacuity line: the finest rung's e must be >= 10 x the validity bound (pressure_transient), so that the
 ladder measures the time error and not the replica's distance to FUSS.
 --self-check also integrates the reference at dt_ref / 2 and prints the difference (the reference's own error).
@@ -33,7 +33,7 @@ import darcy_ref as dr    # noqa: E402
 import exact_compare as ec  # noqa: E402
 
 FLOOR = {"pressure_transient": (1.0e-6, "dp", "3.2 x 3.080e-7 dp, the largest gap of 2026-11-27"),
-         "kinetic_slab": (1.0e-7, "Pa", "28 x 3.580e-9 Pa, the largest gap of 2026-11-27 (G-T2/G-T3)")}
+         "kinetic_slab": (1.0e-7, "Pa", "28 x 3.580e-9 Pa, the largest gap of 2026-11-27")}
 
 
 def rung_data(case, kind, tmin):

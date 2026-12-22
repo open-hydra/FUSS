@@ -36,7 +36,7 @@ module FUSS_Field_List_m
   !> gather refuse such a row).
   integer, parameter :: FLD_T = 1, FLD_CHI = 2, FLD_P_PG = 3, FLD_TO = 4, FLD_RHO_S = 5, FLD_MDOT_PG = 6, &
                         FLD_U_PG = 7, FLD_ETA_PREV = 8, FLD_ETA_ST = 9, FLD_T_PREV = 10
-  !> plan 18 (time-scheme = tr-bdf2): its three output rows, and p_pgO / eta_stO, which the writer puts in the
+  !> time-scheme = tr-bdf2: its three output rows, and p_pgO / eta_stO, which the writer puts in the
   !> p_prev / eta_st_prev columns once a step has run (gathered by code, as TO for T_prev; their rows keep code 0)
   integer, parameter :: FLD_P_PGO = 11, FLD_ETA_STO = 12, FLD_P_PREV = 13, FLD_ETA_ST_PREV = 14, FLD_DT_PREV = 15
 
@@ -119,7 +119,7 @@ contains
     endif
 
     if ( with_darcy .and. with_trbdf2 ) then
-      ! plan 18 (time-scheme = tr-bdf2): the history of its predictions; written and read from step S7 on
+      ! time-scheme = tr-bdf2: the history of its predictions, written to the solution and read back on restart
       ! name     ncomp  ghost    remap        restart  output   exchange managed
       call add( 'p_prev',     1, .false., 'none',  .true.,  .true.,  .false., .true. )   ! p^(n-1) of p^_c; the file column is p_pgO
       call add( 'eta_st_prev',1, .false., 'none',  .true.,  .true.,  .false., .true. )   ! eta_st^(n-1); the file column is eta_stO

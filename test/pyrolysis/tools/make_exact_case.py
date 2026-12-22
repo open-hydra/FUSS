@@ -18,7 +18,7 @@ k 0.4, rho_v 280; gas M 0.022, mu 3e-5, h = 1000 (T - 298.15), eps_g 0.8):
                       2 sealed (301 q 0); ONE reaction, phase 2, F = 0.5 (rho_c = 220), E = 0, A = --A,
                       order 1, threshold T = Tp: the solid decomposes at once where T >= Tp. --closure
                       type2 (K_c, K_v, open-bc-types 302) or type1 (outflow-direction -i).
-  kinetic_slab        the dt-ladder slab of plan 18 (no exact solution: its reference is darcy_ref.py): 16 cells,
+  kinetic_slab        the dt-ladder slab (no exact solution: its reference is darcy_ref.py): 16 cells,
                       isothermal at T0 = 298.15 K (h_g = 0), face 1 open (302 at T0, or --face1 303 with no heat
                       exchange and its own p_w), face 2 sealed; ONE reaction of phase 2 running from t = 0 in
                       every cell (threshold 250 K, A --A, E 0, order 1, F --F); the solid tables frozen
@@ -214,7 +214,7 @@ def write_bc_blocks(path, nx, ny, specs):
 
 
 def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
-    """the kinetic_slab kind (plan 18): INPUT/, MESH/ and the [FUSS-*] sections; returns (head, sections, meta)"""
+    """the kinetic_slab kind: INPUT/, MESH/ and the [FUSS-*] sections; returns (head, sections, meta)"""
     T0 = 298.15
     nx = args.ncells
     nb = args.nblocks
@@ -323,7 +323,7 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
             "pi_src": args.pi_source, "pw": pws, "p_wall": args.p_wall, "face1": args.face1, "nblocks": nb,
             "join": args.join or "", "t_end": tend, "freeze": args.freeze, "h_datum": args.h_datum,
             "pw_file": "INPUT/env%d.dat" % args.face1 if env_rows else "", "pw_wave": args.pw_wave if env_rows else ""}
-    head = ["Isothermal kinetic slab, the dt ladders of plan 18 (reference: test/pyrolysis/tools/darcy_ref.py)",
+    head = ["Isothermal kinetic slab, the dt ladders (reference: test/pyrolysis/tools/darcy_ref.py)",
             "%d block(s) of %d cells, T0 %.2f K (h_g = 0), face 1 open (%d), face 2 sealed%s," % (
                 nb, nx, T0, args.face1, ", blocks 1-2 joined by 101" if join else ""),
             "one reaction of phase 2 from t = 0 (A %g /s, E 0, F %g), K_v %g, K_c %g, pi-source %g, to %g s, vnn %g" % (

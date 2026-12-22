@@ -466,7 +466,7 @@ open-bc-types = 300"
 demo_pyro darcy_axes_follow_grid 1 "axes-follow-grid = true is not built" "$DARCY_T2" "DELKEY:p-gas" \
     "RAW:[FUSS-Darcy]
 axes-follow-grid = true"
-# 17 (plan 18, P18-D2 = IGNORE, 2026-12-22): tr-bdf2 with quasi-steady = true runs the quasi-steady (backward-euler)
+# 17: tr-bdf2 with quasi-steady = true runs the quasi-steady (backward-euler)
 # solve with a warning, and its OUTPUT/ equals the quasi-steady run's without the key byte for byte (the K tensors and
 # an open face: no guard stops either run)
 demo_pyro darcy_trbdf2_quasi_steady 0 "time-scheme = tr-bdf2 has no effect with quasi-steady = true" "$DARCY_T2" \

@@ -486,7 +486,7 @@ contains
       !$omp end do
     enddo
 
-    ! plan 18: the gas enthalpy flux of the b-weighted face flows of the TR-BDF2 step, h at the stage's pressure
+    ! tr-bdf2: the gas enthalpy flux of the b-weighted face flows of the TR-BDF2 step, h at the stage's pressure
     if ( obj_darcy%trbdf2 ) then
       call Darcy_Energy_Flux_TR( domain, i_rk )
     else

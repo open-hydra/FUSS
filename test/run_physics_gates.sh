@@ -132,36 +132,36 @@
 #                                atc23, coupled307, smoothing, receding_front.
 #                 periodic_*  -- plan 14 S9d Part B, periodic faces (201): periodic_motion,
 #                                periodic_receding, periodic_darcy.
-#                 bench_dt_ladder_be -- plan 18, the backward-Euler legs of the pressure step's time
-#                                ladders G-T1 (pressure_transient N320, D/alpha 40960, dp 1 Pa), G-T2 (the
-#                                kinetic slab's source label), G-T3 (its conductance lag), vnn 0.25 .. 0.03125
+#                 bench_dt_ladder_be -- the backward-Euler legs of the pressure step's time ladders: the
+#                                linear transient (pressure_transient N320, D/alpha 40960, dp 1 Pa), the
+#                                kinetic slab's source label, its conductance lag; vnn 0.25 .. 0.03125
 #                                against the python replica's fully implicit reference (verify_dt_ladder.py):
 #                                first order, and RED under the second-order rule. Not under CTest. ~1 min.
-#                 bench_dt_ladder_t1/t2/t3, darcy_trbdf2_fallback, darcy_trbdf2_groups -- plan 18, time-scheme =
-#                                tr-bdf2: the three ladders second order (t2 also G-103: a coupled face as
-#                                the exit carries the 302 rung's pressure exactly); G-P (a wall-pressure drop:
-#                                the first step falls back, its logged stage minimum below the gas table)
-#                                with G-THR (1 vs FUSS_GATE_XTHREADS threads byte for byte, tridiag and
-#                                pseudo); G-GRP (two unconnected blocks: only the block whose wall dropped
-#                                falls back, the other keeps the one-block run's pressure exactly).
-#                 bench_baum_atreya_trbdf2, darcy_mass_balance_1d_trbdf2 -- plan 18 G-L, the gas ledgers
+#                 bench_dt_ladder_t1/t2/t3, darcy_trbdf2_fallback, darcy_trbdf2_groups -- time-scheme =
+#                                tr-bdf2: the three ladders second order (t2 also: a coupled face, 103, as
+#                                the exit carries the 302 rung's pressure exactly); a wall-pressure drop (the
+#                                first step falls back, its logged stage minimum below the gas table), also
+#                                at 1 and FUSS_GATE_XTHREADS threads byte for byte, tridiag and pseudo;
+#                                two unconnected blocks (only the block whose wall dropped falls back, the
+#                                other keeps the one-block run's pressure exactly).
+#                 bench_baum_atreya_trbdf2, darcy_mass_balance_1d_trbdf2 -- the gas ledgers
 #                                under tr-bdf2 (the cases' own bounds; see their functions).
-#                 darcy_trbdf2_moving_pw -- plan 18 G-W306/G-W307: a 306 and a 307 face that move only p_w(t);
+#                 darcy_trbdf2_moving_pw -- a 306 and a 307 face that move only p_w(t);
 #                                second order against the replica (FUSS_GATE_MOVING_PW=be: the BE ladders, p = 1).
 #                 ablation_remap_uniform_trbdf2, ablation_receding_front_trbdf2, ablation_coupled307_trbdf2 --
-#                                plan 18 G-M and G-307: those gates with the key (their own bounds).
-#                 darcy_trbdf2_uniform -- plan 18: at a constant p_w a 307 face gives the 302 face's run, bytes.
-#                 darcy_trbdf2_pricing -- plan 18: the gas energy flux of a tr-bdf2 step is independent of the h_g datum.
-#                 darcy_trbdf2_blocks -- plan 18 G-B: Baum & Atreya one block vs 20 blocks, both tr-bdf2.
-#                 darcy_trbdf2_restart -- plan 18 G-R: restart continuity of tr-bdf2 on ATC2-chemistryOff-type2,
+#                                the remap gates and the 307-versus-306 gate with the key (their own bounds).
+#                 darcy_trbdf2_uniform -- at a constant p_w a 307 face gives the 302 face's run, bytes.
+#                 darcy_trbdf2_pricing -- the gas energy flux of a tr-bdf2 step is independent of the h_g datum.
+#                 darcy_trbdf2_blocks -- Baum & Atreya one block vs 20 blocks, both tr-bdf2.
+#                 darcy_trbdf2_restart -- restart continuity of tr-bdf2 on ATC2-chemistryOff-type2,
 #                                the restart without the history columns, the two crossings' NOTICEs.
 #                 darcy_trbdf2_restart307_moving -- the restart of a 307 face's exchange history under a moving
 #                                wall pressure: exact, and each altered history value changes the restarted run.
 #                 darcy_0d_trbdf2, bench_pressure_transient_trbdf2, bench_transpiration_trbdf2,
-#                 bench_sharp_front_trbdf2, darcy_atc2_chemistry_off_trbdf2 -- plan 18's CORE legs: those gates with
+#                 bench_sharp_front_trbdf2, darcy_atc2_chemistry_off_trbdf2 -- the core gates with
 #                                the key in their type-2 decks, their own bounds.
 #               FUSS_GATE_TRBDF2=1 puts `[FUSS-Darcy] time-scheme = tr-bdf2` into every type-2 deck that
-#               stage and gen_case write (the tr-bdf2 legs of the existing gates, plan 18).
+#               stage and gen_case write (the tr-bdf2 legs of the existing gates).
 #
 #               UNDER CTEST (test/CMakeLists.txt, label gate): one test Gate_<Name>
 #               per name, `-b <the tree's FUSS> -w <FUSS_GATE_WORK>/Gate_<Name> -c
@@ -394,7 +394,7 @@ stage () {
   trbdf2_variant "$dest"
 }
 
-# trbdf2_variant DEST -- with FUSS_GATE_TRBDF2=1 (the tr-bdf2 legs of existing gates, plan 18): the key in DEST's
+# trbdf2_variant DEST -- with FUSS_GATE_TRBDF2=1 (the tr-bdf2 legs of existing gates): the key in DEST's
 # deck when it is a type-2 deck (gas-closure = type2); nothing otherwise, and nothing without the variable
 trbdf2_variant () {
   [ "${FUSS_GATE_TRBDF2:-0}" = 1 ] || return 0
@@ -1045,9 +1045,9 @@ trbdf2_key () {
   esac
 }
 
-# dt_rung DEST SCHEME KIND VNN M GENERATOR-ARGS... -- one rung of a time-step ladder of plan 18: a make_exact_case.py
+# dt_rung DEST SCHEME KIND VNN M GENERATOR-ARGS... -- one rung of a time-step ladder of the pressure step: a make_exact_case.py
 # case at --vnn VNN, SCHEME be (the key absent) or trbdf2 (trbdf2_key; the run must print the set-up line
-# `time-scheme  tr-bdf2`); pressure_transient (G-T1) writes its snapshots by iteration count (iter-threshold 5 M,
+# `time-scheme  tr-bdf2`); pressure_transient writes its snapshots by iteration count (iter-threshold 5 M,
 # sol-diter M), so every rung of a ladder with M = 2^r writes t = 0.5 L^2/D; kinetic_slab writes every step
 dt_rung () {
   local dest=$1 scheme=$2 kind=$3 v=$4 m=$5 rc; shift 5
@@ -1082,17 +1082,17 @@ dt_ladder () {
   done
 }
 
-# the G-T1/G-T2/G-T3 cases of plan 18 (section 8): generator arguments
+# the cases of the three ladders (the linear transient, the source label, the conductance lag): generator arguments
 DT_T1=(pressure_transient --ncells 320 --diff-ratio 40960 --dp 1)
 DT_T2=(kinetic_slab --F 0.5 --Kv 1.27e-9 --Kc 1.27e-9 --tend 60.8)
 DT_T3=(kinetic_slab --F 0.001 --Kv 1.27e-9 --Kc 2.54e-9 --pi-source 3 --tend 60.8)
-# G-W306 / G-W307: the slab without source, face 1 a 306 face (env table) or a 307 face (TEST ONLY coupled-env-file,
+# the moving-wall ladders: the slab without source, face 1 a 306 face (env table) or a 307 face (TEST ONLY coupled-env-file,
 # neutral B' table) whose only effect is p_w(t) = p0 (1 + 0.02 sin(2 pi t / 20)), tabulated every 1e-4 s (--pw-wave);
 # ladder vnn 0.125 .. 0.015625 (dt 0.85 .. 0.11 s), compared at t >= 10 s
 DT_W=(kinetic_slab --F 0 --tend 30)
 DT_W_VNN="0.125 0.0625 0.03125 0.015625"
 
-# the backward-Euler legs of G-T1..G-T3 (plan 18): first order, and RED under the second-order rule the tr-bdf2 legs
+# the backward-Euler legs of the three ladders: first order, and RED under the second-order rule the tr-bdf2 legs
 # pass. PASS = verify_dt_ladder.py passes with p = 1 and fails with p = 2 on each ladder (the validity line against the
 # replica's backward Euler on the finest rung's own steps in both)
 gate_bench_dt_ladder_be () {
@@ -1105,16 +1105,16 @@ gate_bench_dt_ladder_be () {
       > "$WORK/dt_ladder_be_t$t/verify_p1.log" 2>&1; rc1=$?
     python3 "$ROOT/test/pyrolysis/exact/verify_dt_ladder.py" "$kind" "${LADDER[@]}" --order 2 --be-run "${LADDER[3]}" \
       > "$WORK/dt_ladder_be_t$t/verify_p2.log" 2>&1; rc2=$?
-    k+=("G-T$t BE: $(grep '(order)' "$WORK/dt_ladder_be_t$t/verify_p1.log" | sed -E 's/^ *\(order\) //; s/; falls.*order on the finest pair/, finest order/; s/ in \[.*//')")
+    k+=("ladder $t backward Euler: $(grep '(order)' "$WORK/dt_ladder_be_t$t/verify_p1.log" | sed -E 's/^ *\(order\) //; s/; falls.*order on the finest pair/, finest order/; s/ in \[.*//')")
     if [ "$rc1" -ne 0 ] || [ "$rc2" -eq 0 ]; then
-      KEYNUM="G-T$t BE: p = 1 rc $rc1 (want 0), p = 2 rc $rc2 (want 1)  (see $WORK/dt_ladder_be_t$t/verify_p*.log)"
+      KEYNUM="ladder $t backward Euler: p = 1 rc $rc1 (want 0), p = 2 rc $rc2 (want 1)  (see $WORK/dt_ladder_be_t$t/verify_p*.log)"
       return 1
     fi
   done
   KEYNUM=$(printf '%s; ' "${k[@]}")
 }
 
-# dt_ladder_trbdf2 NAME T -- the tr-bdf2 leg of G-T<T> (plan 18): second order (tools/conv_rule.py, p = 2) against the
+# dt_ladder_trbdf2 NAME T -- the tr-bdf2 leg of ladder T: second order (tools/conv_rule.py, p = 2) against the
 # replica's fully implicit reference; the validity line on a BACKWARD-EULER run of the finest rung (the replica's
 # backward Euler on that run's own steps), so the replica is FUSS's space discretisation
 dt_ladder_trbdf2 () {
@@ -1134,10 +1134,10 @@ dt_ladder_trbdf2 () {
   return $rc
 }
 
-# the tr-bdf2 legs of G-T1 (the linear transient), G-T2 (the source label) and G-T3 (the conductance lag)
+# the tr-bdf2 legs of ladder 1 (the linear transient), 2 (the source label) and 3 (the conductance lag)
 gate_bench_dt_ladder_t1 () { dt_ladder_trbdf2 bench_dt_ladder_t1 1; }
 gate_bench_dt_ladder_t3 () { dt_ladder_trbdf2 bench_dt_ladder_t3 3; }
-# G-T2, and G-103: its finest rung with face 1 a coupled face (103, standalone, open-bc-types = 103; q = p-wall in both)
+# ladder 2, and its finest rung with face 1 a coupled face (103, standalone, open-bc-types = 103; q = p-wall in both)
 # carries the 302 rung's p_pg in every field file, exactly (the same q and wall Gamma; h_g = 0 at T0)
 gate_bench_dt_ladder_t2 () {
   local name=bench_dt_ladder_t2 rc k1 d
@@ -1146,24 +1146,24 @@ gate_bench_dt_ladder_t2 () {
   [ "$rc" -eq 0 ] || return 1
   d="$WORK/$name/t2_103"
   gen_case make_exact_case.py "$d" --kind kinetic_slab --tables "$ROOT/test/pyrolysis/exact/tables" --vnn 0.03125 \
-    "${DT_T2[@]:1}" || { KEYNUM="$k1; G-103: generator failed"; return 1; }
+    "${DT_T2[@]:1}" || { KEYNUM="$k1; coupled face 103: generator failed"; return 1; }
   python3 "$TOOLS/set_face_bc.py" "$d/INPUT/bc.txt" 1 1 103 "1 1 1 1 1 1 1 1 1" > /dev/null \
-    || { KEYNUM="$k1; G-103: set_face_bc.py failed"; return 1; }
+    || { KEYNUM="$k1; coupled face 103: set_face_bc.py failed"; return 1; }
   sed -i 's/^open-bc-types = .*/open-bc-types = 103/' "$d/input.ini"
   trbdf2_key "$d/input.ini" || return 1
   solve "$d" "$NTHREADS"; rc=$?
   if [ "$rc" -ne 0 ] || ! grep -Eq 'time-scheme +tr-bdf2' "$d/run.log"; then
-    KEYNUM="$k1; G-103: solver exit $rc  (see $d/run.log)"; return 1
+    KEYNUM="$k1; coupled face 103: solver exit $rc  (see $d/run.log)"; return 1
   fi
   python3 "$TOOLS/trbdf2_checks.py" same p_pg "$WORK/$name/vnn0.03125" "$d" > "$d/verify.log" 2>&1; rc=$?
-  KEYNUM="$k1; G-103 $(grep -m1 'identical in' "$d/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//')"
+  KEYNUM="$k1; coupled face 103: $(grep -m1 'identical in' "$d/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//')"
   return $rc
 }
 
-# G-P and G-THR (plan 18): a wall-pressure drop to p0/2 at t = 0 on the kinetic slab with no production: the first
+# a wall-pressure drop to p0/2 at t = 0 on the kinetic slab with no production: the first
 # step's stage gamma (the trapezoid, R(-inf) = -1) puts the face cell near 2 q - p0 = 0, below the gas table, so that
 # step falls back to backward Euler (fallback 1 and the logged stage minimum below p_lev(1), exact); every end-of-step
-# p inside the table; no stop. Then the G-T2 finest rung and this case, solver tridiag and pseudo, at 1 and
+# p inside the table; no stop. Then ladder 2's finest rung and this case, solver tridiag and pseudo, at 1 and
 # FUSS_GATE_XTHREADS (4) threads: every OUTPUT file byte-identical
 gate_darcy_trbdf2_fallback () {
   local dest="$WORK/darcy_trbdf2_fallback" rc c s nt d args xt=${FUSS_GATE_XTHREADS:-4} k1 n=0
@@ -1171,19 +1171,19 @@ gate_darcy_trbdf2_fallback () {
   dt_rung "$dest/gp" trbdf2 kinetic_slab 0.0625 1 --F 0 --p-wall 50662.5 --tend 8.5 || return 1
   python3 "$TOOLS/trbdf2_checks.py" fallback "$dest/gp" > "$dest/gp/verify.log" 2>&1; rc=$?
   k1=$(grep -E '^  \((a|b|c)\)' "$dest/gp/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//' | paste -sd ';' -)
-  [ "$rc" -eq 0 ] || { KEYNUM="G-P $k1"; return 1; }
+  [ "$rc" -eq 0 ] || { KEYNUM="pressure drop: $k1"; return 1; }
   for c in gp t2; do
     for s in tridiag pseudo; do
       for nt in 1 "$xt"; do
         d="$dest/thr_${c}_${s}_p$nt"
         if [ "$c" = gp ]; then args=(--vnn 0.0625 --F 0 --p-wall 50662.5 --tend 8.5); else args=(--vnn 0.03125 "${DT_T2[@]:1}"); fi
         gen_case make_exact_case.py "$d" --kind kinetic_slab --tables "$ROOT/test/pyrolysis/exact/tables" "${args[@]}" \
-          || { KEYNUM="G-P $k1; G-THR: generator failed"; return 1; }
+          || { KEYNUM="pressure drop: $k1; threads: generator failed"; return 1; }
         trbdf2_key "$d/input.ini" || return 1
         sed -i "s/^solver = tridiag$/solver = $s/" "$d/input.ini"
         solve "$d" "$nt"; rc=$?
         if [ "$rc" -ne 0 ] || ! python3 "$TOOLS/trbdf2_checks.py" nonvacuous "$d" > "$d/verify.log" 2>&1; then
-          KEYNUM="G-P $k1; G-THR $(basename "$d"): solver exit $rc or not a tr-bdf2 run  (see $d/run.log, verify.log)"
+          KEYNUM="pressure drop: $k1; threads, $(basename "$d"): solver exit $rc or not a tr-bdf2 run  (see $d/run.log, verify.log)"
           return 1
         fi
       done
@@ -1192,16 +1192,16 @@ gate_darcy_trbdf2_fallback () {
   for c in gp t2; do
     for s in tridiag pseudo; do
       if ! diff -r "$dest/thr_${c}_${s}_p1/OUTPUT" "$dest/thr_${c}_${s}_p$xt/OUTPUT" > "$dest/thr_${c}_${s}.diff" 2>&1; then
-        KEYNUM="G-P $k1; G-THR $c $s: OUTPUT differs between 1 and $xt threads (see $dest/thr_${c}_${s}.diff)"
+        KEYNUM="pressure drop: $k1; threads, $c $s: OUTPUT differs between 1 and $xt threads (see $dest/thr_${c}_${s}.diff)"
         return 1
       fi
       n=$((n + $(find "$dest/thr_${c}_${s}_p1/OUTPUT" -type f | wc -l)))
     done
   done
-  KEYNUM="G-P $k1; G-THR: 4 cases (G-P, G-T2 finest; tridiag, pseudo) identical at 1 and $xt threads ($n files)"
+  KEYNUM="pressure drop: $k1; threads: 4 cases (the drop, ladder 2 finest; tridiag, pseudo) identical at 1 and $xt threads ($n files)"
 }
 
-# G-W306 / G-W307 (plan 18): the stage wall pressures of a 306 face (the env table at t^n + gamma dt) and of a 307 face
+# the moving wall pressure: the stage wall pressures of a 306 face (the env table at t^n + gamma dt) and of a 307 face
 # (the quadratic through its last exchange values) -- second order against darcy_ref with the same p_w(t) (the table
 # interpolated as the solver does); the validity line on the finest rung run backward Euler. FUSS_GATE_MOVING_PW=be
 # runs the ladders backward Euler under the first-order rule instead (the RED of the moving wall pressure on a binary
@@ -1212,14 +1212,14 @@ gate_darcy_trbdf2_moving_pw () {
   rm -rf "$WORK/darcy_trbdf2_moving_pw"; mkdir -p "$WORK/darcy_trbdf2_moving_pw"
   for f in 306 307; do
     dt_ladder_trbdf2 "darcy_trbdf2_moving_pw/w$f" "w$f" "$sc" "$od"; r=$?
-    k+=("G-W$f: $KEYNUM")
+    k+=("$f face: $KEYNUM")
     [ "$r" -eq 0 ] || rc=1
   done
   KEYNUM=$(printf '%s; ' "${k[@]}")
   return $rc
 }
 
-# uniform state with a 307 face (plan 18): the slab without reaction under tr-bdf2 at p = p-init = p_w = 98765.4 Pa
+# uniform state with a 307 face: the slab without reaction under tr-bdf2 at p = p-init = p_w = 98765.4 Pa
 # everywhere, face 1 a 302 face (p-wall) or a 307 face (TEST ONLY coupled-env-file holding 98765.4): the 307 face's
 # three stage values are then exactly the 302 face's (pwh(2), the difference form pw + L_a (pwh(1) - pw) + L_b (pwh(2)
 # - pw) of equal values, pw), so the two runs do the same arithmetic and write the same bytes: every field file and
@@ -1242,7 +1242,7 @@ gate_darcy_trbdf2_uniform () {
   return $rc
 }
 
-# gas energy pricing (plan 18): the energy flux of a tr-bdf2 step must price the gas at h_g times the mass flux that
+# gas energy pricing: the energy flux of a tr-bdf2 step must price the gas at h_g times the mass flux that
 # changes the stored gas G (the step's b-weighted face flows): E = H_s + G h_g - eps p carries G h_g, so only then is
 # the solution independent of the gas enthalpy datum. The slab without reaction, its solid as tabulated (not frozen:
 # T is live, the pressure work moves it), K 1.27e-13 m2 (the pressure relaxes over the run: gas crosses every step),
@@ -1260,7 +1260,7 @@ gate_darcy_trbdf2_pricing () {
   return $rc
 }
 
-# G-B (plan 18, from S6): Baum & Atreya full_N100 against full_N100_20blk (the same slab cut in 20 blocks joined by
+# one block against twenty: Baum & Atreya full_N100 against full_N100_20blk (the same slab cut in 20 blocks joined by
 # 101 faces), both tr-bdf2: the same steps fall back; p_pg and T within 10 x the backward-Euler pair's difference
 gate_darcy_trbdf2_blocks () {
   local dest="$WORK/darcy_trbdf2_blocks" src="$ROOT/test/pyrolysis/lit/baum_atreya2007" c v rc
@@ -1282,7 +1282,7 @@ gate_darcy_trbdf2_blocks () {
   return $rc
 }
 
-# G-R (plan 18, S7): restart continuity of the tr-bdf2 step on a HEATED type-2 deck (darcy/ATC2-chemistryOff-type2,
+# restart continuity of the tr-bdf2 step on a HEATED type-2 deck (darcy/ATC2-chemistryOff-type2,
 # faces 300/301/303, no ablating face), one output per step: 2N steps straight vs N + restart N (N = 10), with the key
 # and without it (the backward-Euler pair: the floor of an ASCII restart, measured); the restart from the same file
 # with the three history columns removed (tools/drop_columns.py) must differ at the first restarted output by >= 100 x
@@ -1333,7 +1333,7 @@ gate_darcy_trbdf2_restart () {
              | paste -sd ';' -); NOTICE be->tr $n1, tr->be $n2 (want 1, 1); drop: $(grep -c 'NOTICE.*no tr-bdf2 history' "$dest/drop_tr/run2.log")"
   [ "$rc" -eq 0 ] && [ "$n1" -eq 1 ] && [ "$n2" -eq 1 ]
 }
-# G-R307 (plan 18, S7): a 307 restart with the key -- coupled307's run307, 2N steps straight vs N + restart N (N = 10)
+# a 307 restart with the key -- coupled307's run307, 2N steps straight vs N + restart N (N = 10)
 # with the key and without it (the floor); the restart of a backward-Euler first leg with the key (the crossing)
 trbdf2_restart_307 () {
   local dest="$WORK/ablation_coupled307_restart" src="$ABL/coupled307/run307" v d rc
@@ -1387,7 +1387,7 @@ gate_darcy_trbdf2_restart307_moving () {
   return $rc
 }
 
-# trbdf2_leg GATE -- the tr-bdf2 leg of an existing gate (plan 18): gate_GATE with FUSS_GATE_TRBDF2=1 (the key in every
+# trbdf2_leg GATE -- the tr-bdf2 leg of an existing gate: gate_GATE with FUSS_GATE_TRBDF2=1 (the key in every
 # type-2 deck it stages or generates), under its own bounds; KEYNUM gains the fallback steps summed over the darcy.txt
 # of its tr-bdf2 runs. Non-vacuity: at least one run printed the set-up line `time-scheme  tr-bdf2`
 trbdf2_leg () {
@@ -1401,15 +1401,15 @@ trbdf2_leg () {
   return $rc
 }
 
-# G-L (plan 18): the gas ledgers of the tr-bdf2 step -- Baum & Atreya's gas-mass ledger "to round-off" (its own
+# the gas ledgers of the tr-bdf2 step -- Baum & Atreya's gas-mass ledger "to round-off" (its own
 # verify), and mass_balance_1d's checks (i) the face fluxes, (ii) the budget's outflow and (iii) the energy identity,
 # with their own bounds; its (iv) "exactly 1 sweep per step" is the backward-Euler step's count (one tridiag solve), so
-# the tr-bdf2 leg asks instead for one sweep per solve: sweeps 2 and sweeps_g 2 (two solves per stage, PICARD1)
+# the tr-bdf2 leg asks instead for one sweep per solve: sweeps 2 and sweeps_g 2 (two solves per stage: one Picard correction)
 gate_bench_baum_atreya_trbdf2 () { trbdf2_leg bench_baum_atreya; }
-# G-M (plan 18): the remap of the tr-bdf2 history (p_prev, eta_st_prev) on the receding mesh -- remap_uniform's
-# closures and receding_front's type-2 run (t2) with the key, their own bounds; G-307: coupled307's two input paths of
+# the remap of the tr-bdf2 history (p_prev, eta_st_prev) on the receding mesh -- remap_uniform's
+# closures and receding_front's type-2 run (t2) with the key, their own bounds; coupled307's two input paths of
 # one 307/306 problem, every OUTPUT file identical, with the key in all six runs
-# the P18-D5 CORE legs (plan 18, S9): each gate with the key, its own bounds; KEYNUM gains the fallback steps
+# the tr-bdf2 legs of the core gates: each gate with the key, its own bounds; KEYNUM gains the fallback steps
 gate_darcy_0d_trbdf2 () { trbdf2_leg darcy_0d; }
 gate_bench_pressure_transient_trbdf2 () { trbdf2_leg bench_pressure_transient; }
 gate_bench_transpiration_trbdf2 () { trbdf2_leg bench_transpiration; }
@@ -1417,13 +1417,13 @@ gate_bench_sharp_front_trbdf2 () { trbdf2_leg bench_sharp_front; }
 gate_darcy_atc2_chemistry_off_trbdf2 () { trbdf2_leg darcy_atc2_chemistry_off; }
 gate_ablation_remap_uniform_trbdf2 () { trbdf2_leg ablation_remap_uniform; }
 gate_ablation_receding_front_trbdf2 () { trbdf2_leg ablation_receding_front; }
-# G-307 with the key, then G-R307 (the restart of a 307 face with its exchange history)
+# the 307-versus-306 gate with the key, then the restart of a 307 face with its exchange history
 gate_ablation_coupled307_trbdf2 () {
   local rc r2 k
   trbdf2_leg ablation_coupled307; rc=$?
   k=$KEYNUM
   trbdf2_restart_307; r2=$?
-  KEYNUM="$k; G-R307: $(grep -E '^  \((h|r)\)' "$WORK/ablation_coupled307_restart/verify.log" 2>/dev/null \
+  KEYNUM="$k; 307 restart: $(grep -E '^  \((h|r)\)' "$WORK/ablation_coupled307_restart/verify.log" 2>/dev/null \
              | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/ \(measured floor[^)]*\)//' | paste -sd ';' -)"
   [ "$rc" -eq 0 ] && [ "$r2" -eq 0 ]
 }
@@ -1444,11 +1444,11 @@ gate_darcy_mass_balance_1d_trbdf2 () {
   [ "$bad" -eq 0 ] && [ "$sw" -eq 0 ]
 }
 
-# G-GRP leg A (plan 18, P18-D3a = GROUP): two unconnected blocks, two components; the wall pressure of block 1 drops
+# the fallback per component, leg A: two unconnected blocks, two components; the wall pressure of block 1 drops
 # to p0/2, block 2's stays p0: on the first step block 1 falls back and block 2 keeps its TR-BDF2 step, whose p_pg
 # equals the one-block run's at every output (exact; one sweep per solve on both, so the shared sweep loop gives
 # block 2 the same iterations; the copies share the one-block slab's coordinates, so its time step)
-# G-GRP leg B (plan 18, from S6): three blocks, blocks 1 and 2 joined by a 101 face (one component), block 3 alone;
+# leg B: three blocks, blocks 1 and 2 joined by a 101 face (one component), block 3 alone;
 # block 1's wall pressure drops to p0/2: blocks 1 AND 2 fall back on the first step, block 3 keeps TR-BDF2, and the
 # 101 face's two sides carry opposite gas flows ([FUSS-Ablation] dump-interface-flux, the pairing rule of
 # conjugate_receding_t2: both sides evaluate one expression). 64 cells per block (dt 0.027 s): at 16 (dt 0.43 s) the

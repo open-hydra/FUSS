@@ -89,7 +89,7 @@ contains
     ! Ablating walls (plan 08): the env values at t^(n+1), before the type-2
     ! pressure solve reads the faces' p_w. Serial, outside the parallel region.
     call Ablation_Update_Env ( domain(level), t_np1 )
-    ! plan 18 (time-scheme = tr-bdf2): the open faces' wall values at t^n, t^n + gamma dt, t^(n+1)
+    ! time-scheme = tr-bdf2: the open faces' wall values at t^n, t^n + gamma dt, t^(n+1)
     ! (dt = t^(n+1) - t^n: zero in a run that does not advance the clock, whose walls then stay at t^n)
     if ( obj_darcy%trbdf2 ) call Darcy_Stage_Wall_Pressures ( domain(level), t_n, t_np1 - t_n )
 
@@ -525,7 +525,7 @@ contains
       enddo; enddo; enddo
       !$omp end do
     enddo
-    ! plan 18 (time-scheme = tr-bdf2): p^(n-1) and eta_st^(n-1) from p_pgO and eta_stO, which still hold the
+    ! time-scheme = tr-bdf2: p^(n-1) and eta_st^(n-1) from p_pgO and eta_stO, which still hold the
     ! previous step's start values; dt_prev is set at the end of Solve_Pressure_TR (dtlocal holds THIS step's
     ! dt here already: Compute_dt / Set_Global_dt ran first)
     if ( obj_darcy%trbdf2 ) then

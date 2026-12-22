@@ -339,10 +339,10 @@ module FUSS_Config_Types_m
     real(R8) :: pseudo_vnn = 0.5d0                   ! damping of the Jacobi (pseudo) sweep, (0, 1]
     logical  :: axes_follow_grid = .false.           ! placeholder: false only
     real(R8) :: pi_source = 0.0d0                    ! TEST ONLY: constant pi_tot [kg/m3/s]
-    character(len=llen) :: time_scheme = 'backward-euler'   ! backward-euler | tr-bdf2 (plan 18)
+    character(len=llen) :: time_scheme = 'backward-euler'   ! backward-euler | tr-bdf2
     ! Useful variables
     logical  :: enabled = .false.                    ! gas-closure = type2 (Assign_Setup)
-    logical  :: trbdf2 = .false.                     ! the scheme run: tr-bdf2 and not quasi-steady (FUSS_setup, plan 18)
+    logical  :: trbdf2 = .false.                     ! the scheme run: tr-bdf2 and not quasi-steady (FUSS_setup)
     logical  :: section_present = .false.            ! [FUSS-Darcy] in input.ini (Scan_Ini)
     integer  :: n_open = 0                           ! parsed open-bc-types
     integer  :: open_codes(8) = 0

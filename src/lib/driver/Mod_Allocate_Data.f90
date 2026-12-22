@@ -74,7 +74,7 @@ contains
         = IOfield%block(b)%vars(6+obj_pyrolysis%nsub, 1:,1:,1:)
         domain%blk(b)%eta_st(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
         = IOfield%block(b)%vars(7+obj_pyrolysis%nsub, 1:,1:,1:)
-        ! plan 18 (time-scheme = tr-bdf2): vars(8..10+nsub) p_prev, eta_st_prev, dt_prev (-1 = none: Darcy_Init_Cells)
+        ! time-scheme = tr-bdf2: vars(8..10+nsub) p_prev, eta_st_prev, dt_prev (-1 = none: Darcy_Init_Cells)
         if ( obj_darcy%trbdf2 ) then
           domain%blk(b)%p_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
           = IOfield%block(b)%vars(8+obj_pyrolysis%nsub, 1:,1:,1:)
@@ -248,7 +248,7 @@ contains
         case ('T_prev')
           allocate( blk % T_prev ( 1:ni, 1:nj, 1:nk ) )
           blk % T_prev = 0.0_R8
-        ! plan 18 (time-scheme = tr-bdf2): -1 = no history yet (Darcy_Init_Cells; dt_prev: Solve_Pressure_TR)
+        ! time-scheme = tr-bdf2: -1 = no history yet (Darcy_Init_Cells; dt_prev: Solve_Pressure_TR)
         case ('p_prev')
           allocate( blk % p_prev ( 1:ni, 1:nj, 1:nk ) )
           blk % p_prev = -1.0_R8

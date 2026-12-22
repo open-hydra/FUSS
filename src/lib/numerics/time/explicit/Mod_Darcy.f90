@@ -62,7 +62,7 @@ module FUSS_Mod_Darcy
     real(R8), allocatable :: cq(:,:,:)     ! quasi-steady: gas released but not yet expelled at the step start [kg/m3]
     real(R8), allocatable :: dgx(:,:,:)    ! line-implicit: the part of dgl from the faces across the lines
     real(R8), allocatable :: cx(:,:,:,:)   ! line-implicit: C of the cross faces, (- first, + first, - second, + second)
-    ! plan 18 (time-scheme = tr-bdf2; allocated only then, in Darcy_Setup_Blocks)
+    ! time-scheme = tr-bdf2 (allocated only then, in Darcy_Setup_Blocks)
     real(R8), allocatable :: f0(:,:,:)     ! F_0 [kg/s]: net inflow at (p^n, Gamma_0), the explicit part of both stages
     real(R8), allocatable :: xs(:,:,:)     ! X_c [kg/s]: the stage's explicit cell term, in place of pi V
     real(R8), allocatable :: etac(:,:,:)   ! eta_c: the stage's storage coefficient [kg/m3/Pa]
@@ -97,12 +97,12 @@ module FUSS_Mod_Darcy
   integer,  allocatable, save :: gpart(:), gconn(:), gdoff(:)
   integer,  save :: glen = 0, ndl = 0
 
-  ! plan 18 (time-scheme = tr-bdf2: obj_darcy%trbdf2, set in FUSS_setup, false under quasi-steady): the TR-BDF2
+  ! time-scheme = tr-bdf2 (obj_darcy%trbdf2, set in FUSS_setup, false under quasi-steady): the TR-BDF2
   ! pressure step (Solve_Pressure_TR). Its constants gamma = 2 - sqrt 2, d = gamma/2, w = sqrt 2/4 (the weights
-  ! of the states n, gamma, n+1 are w, w, d), the Picard re-solves per stage (P18-D6 = PICARD1; 0 = EXTRAP).
+  ! of the states n, gamma, n+1 are w, w, d), the Picard re-solves per stage (1; 0 = the predicted coefficients only).
   real(R8), parameter :: TR_G = 2.0d0 - sqrt(2.0d0), TR_D = 1.0d0 - sqrt(0.5d0), TR_W = 0.25d0 * sqrt(2.0d0)
   integer,  parameter :: TR_NPICARD = 1
-  ! The components of the 101 graph (P18-D3a = GROUP): the blocks joined through block connections, periodic
+  ! The components of the 101 graph: the blocks joined through block connections, periodic
   ! faces included (IO_BC reads a 201 face as a 101 record with per /= 0); cmp(b) = 1..ncmp, the same on every
   ! rank. The backward-Euler fallback is decided per component.
   integer,  allocatable, save :: cmp(:)
@@ -250,7 +250,7 @@ contains
       wk(b)%dgx = 0.0d0 ; wk(b)%cx  = 0.0d0
     enddo
 
-    ! plan 18: the tr-bdf2 work arrays, the components of the 101 graph and the per-block checks
+    ! the tr-bdf2 work arrays, the components of the 101 graph and the per-block checks
     if ( obj_darcy%trbdf2 ) then
       do b = 1, domain%nb
         if ( .not. is_local_block(b) ) cycle
@@ -317,7 +317,7 @@ contains
         domain%blk(b)%pi_pg(i,j,k)    = 0.0d0
         domain%blk(b)%p_pgO(i,j,k)    = domain%blk(b)%p_pg(i,j,k)
         if ( obj_darcy%trbdf2 ) then
-          ! plan 18: the tr-bdf2 history; negative = none (a new run, or a file without it: P18-D4a ACCEPT).
+          ! the tr-bdf2 history; negative = none (a new run, or a restart file without it).
           ! dt_prev < 0 stays: Solve_Pressure_TR then takes the linear eta_gamma for one step.
           if ( domain%blk(b)%p_prev(i,j,k)      < 0.0d0 ) domain%blk(b)%p_prev(i,j,k)      = domain%blk(b)%p_pg(i,j,k)
           if ( domain%blk(b)%eta_st_prev(i,j,k) < 0.0d0 ) domain%blk(b)%eta_st_prev(i,j,k) = domain%blk(b)%eta_st(i,j,k)
@@ -364,7 +364,7 @@ contains
         domain%blk(b)%T_prev(i,j,k)  = 2.0d0 * domain%blk(b)%TO(i,j,k) - domain%blk(b)%T(i,j,k)
         domain%blk(b)%eta_prev(i,j,k) = 2.0d0 * domain%blk(b)%eta_pg(i,j,k) - eta_end
         if ( obj_darcy%trbdf2 ) then
-          ! plan 18 (section 3.6): the linear history of p and of the stored-gas coefficient for the second pass
+          ! tr-bdf2: the linear history of p and of the stored-gas coefficient for the second pass
           ! (dt_prev = this step's dt: the first pass set it)
           domain%blk(b)%p_prev(i,j,k)      = 2.0d0 * domain%blk(b)%p_pgO(i,j,k)   - domain%blk(b)%p_pg(i,j,k)
           domain%blk(b)%eta_st_prev(i,j,k) = 2.0d0 * domain%blk(b)%eta_stO(i,j,k) - domain%blk(b)%eta_st(i,j,k)
@@ -792,7 +792,7 @@ contains
     real(R8) :: ctl(4)
 #endif
 
-    ! plan 18: time-scheme = tr-bdf2 (not quasi-steady) takes the TR-BDF2 step instead of the body below
+    ! time-scheme = tr-bdf2 (not quasi-steady) takes the TR-BDF2 step instead of the body below
     if ( obj_darcy%trbdf2 ) then
       call Solve_Pressure_TR ( domain, t_end )
       return
@@ -2227,10 +2227,10 @@ contains
 
 
   ! ---------------------------------------------------------------------------
-  !  plan 18: the TR-BDF2 pressure step (time-scheme = tr-bdf2)
+  !  The TR-BDF2 pressure step (time-scheme = tr-bdf2)
   ! ---------------------------------------------------------------------------
 
-  !> plan 18 (P18-D3a = GROUP): the connected components of the graph whose nodes are the blocks and whose edges
+  !> The connected components of the graph whose nodes are the blocks and whose edges
   !> are the block connections (every 101 record; IO_BC reads a periodic face 201 as one), into cmp(b) = 1..ncmp,
   !> numbered from the lowest block of each. Not the correction groups of Setup_Groups: those join line-implicit
   !> blocks only, and only where their lines continue or lie side by side, so two blocks a 101 face joins can sit
@@ -2268,7 +2268,7 @@ contains
   end subroutine Setup_Components
 
 
-  !> plan 18 (section 3.9): the wall value of every open face of this rank's blocks at the three states of the
+  !> The wall value of every open face of this rank's blocks at the three states of the
   !> step, qst(1:3) = q at t^n, t^n + gamma dt and t^(n+1). Serial, outside the parallel region, after
   !> Ablation_Update_Env (which set bc%pw to the value of t^(n+1)); once per step, before the doubled first step.
   subroutine Darcy_Stage_Wall_Pressures ( domain, t_n, dt )
@@ -2296,7 +2296,7 @@ contains
           domain%bc(i)%qst(2) = v(1)
           domain%bc(i)%qst(3) = domain%bc(i)%pw
         case (307)
-          ! the exchange values of the last two steps with their times (T5; r14 part B: without the times the
+          ! the exchange values of the last two steps with their times (without the times the
           ! quadratic is first order): none -> the step-end value (one step), one -> the line, two -> the quadratic
           associate ( bc => domain%bc(i) )
             ta = bc%twh(1) ; tb = bc%twh(2)
@@ -2330,12 +2330,12 @@ contains
   end subroutine Darcy_Stage_Wall_Pressures
 
 
-  !> plan 18 (T2, section 3.3): the predicted state of cell (i,j,k) of blk at the fraction c of a step of size dt:
+  !> The predicted state of cell (i,j,k) of blk at the fraction c of a step of size dt:
   !> p^ = p^n + c (p^n - p^(n-1)) (p^n where it falls below p^n/2 or leaves the gas table of the cell's material),
   !> T^ = T^n + c (T^n - T^(n-1)), and T^(c/2) likewise for the rates (T^n where either falls below T^n/2 or
   !> leaves the T range of the material's solid and gas tables), chi^ = Advance_Reaction(chi^n, kappa(T^(c/2)),
   !> c dt), and dG = sum_r eps_rho_F_r (chi^_r - chi^n_r) [kg/m3], the gas the solid releases over c dt. The step
-  !> ratio is ignored (T7), as in T* and Eta_Star.
+  !> ratio is ignored, as in T* and Eta_Star.
   subroutine TR_Predict ( blk, m, i, j, k, c, dt, ph, Th, chh, dG )
     use FUSS_Advanced_Types_m, only: FUSS_block_type
     use FUSS_Config_Types_m,   only: obj_pyrolysis
@@ -2371,11 +2371,11 @@ contains
   end subroutine TR_Predict
 
 
-  !> plan 18 (sections 3.2-3.8): the TR-BDF2 pressure step in the stored-gas form, in place of the backward-Euler
+  !> The TR-BDF2 pressure step in the stored-gas form, in place of the backward-Euler
   !> body of Solve_Pressure when obj_darcy%trbdf2. Inside the parallel region. States 1 = (p^n, Gamma_0),
   !> 2 = stage gamma, 3 = stage 1 (= p^(n+1)); the open faces' wall values and tensors of the three states in
   !> bc%qst(1:3), bc%gw(:,1:3). The checks of every stage solve are kept per block (TR_Check) and reduced once
-  !> per step (TR_Decide); the components of the 101 graph that fell back (P18-D3a) are re-solved by backward
+  !> per step (TR_Decide); the components of the 101 graph that fell back are re-solved by backward
   !> Euler from the start-of-step state (TR_Coeffs 4, Assemble_Stage mode 2 = Assemble's row), the others keep
   !> their TR-BDF2 pressure, unchanged bit for bit (identity rows, Assemble_Stage).
   subroutine Solve_Pressure_TR ( domain, t_end )
@@ -2469,7 +2469,7 @@ contains
   end subroutine Solve_Pressure_TR
 
 
-  !> plan 18: Exchange_Gam_Halo after a coefficient pass (the neighbours' Gamma of the state across the ranks), as
+  !> Exchange_Gam_Halo after a coefficient pass (the neighbours' Gamma of the state across the ranks), as
   !> Solve_Pressure does once a step. Inside the parallel region.
   subroutine TR_Gam_Halo ( domain )
     use FUSS_Advanced_Types_m
@@ -2492,16 +2492,16 @@ contains
   end subroutine TR_Gam_Halo
 
 
-  !> plan 18 (section 3.3): the coefficients of one state, cell by cell, then the wall tensors of the open faces.
+  !> The coefficients of one state, cell by cell, then the wall tensors of the open faces.
   !>   ic = 1  state 0: Gamma_0, eta^n, pi* as Solve_Pressure's step 1 (T*, the exact propagator); walls at (q_0,
   !>           T^n, chi^n)
   !>   ic = 2  stage gamma: Gamma at (p^, T^, chi^) of c = gamma; eta_1 (into e1) from the call at c = 1; eta_gamma
   !>           the quadratic through (t^(n-1), eta_st_prev), (t^n, eta_stO), (t^(n+1), eta_1) at t^n + gamma dt,
   !>           h' = dt_prev (the linear form (1 - gamma) eta_stO + gamma eta_1 when dt_prev <= 0, eta_st_prev <= 0,
   !>           or the quadratic outside [min/2, 2 max] of the three); X_gamma = F_0 + S_gamma V/(d dt), S_gamma =
-  !>           dG(gamma) + pi-source gamma dt (T1); walls at (q_gamma, T^, chi^)
+  !>           dG(gamma) + pi-source gamma dt; walls at (q_gamma, T^, chi^)
   !>   ic = 3  stage 1: Gamma at the prediction of c = 1; eta_c = eta_1; X_1 = (w/d)(F_0 + F_gamma) + pi* V/d (S_1 =
-  !>           pi* dt, T1); walls at (q_1, T^, chi^)
+  !>           pi* dt); walls at (q_1, T^, chi^)
   !>   ic = 4  the backward-Euler re-solve, blocks of a fallen component only (act): p_pg = p^n, Gamma_0, eta^n and
   !>           pi* again (the call of ic = 1, the same inputs: the same values), eta_c = Eta_Star(eta^n, eta^(n-1)),
   !>           X = pi* V; the wall tensor of Assemble, at (p_w, T^n, chi^n), into slot 3 (q_1 = p_w)
@@ -2559,7 +2559,9 @@ contains
             call TR_Predict ( domain%blk(b), m, i, j, k, TR_G, dt, ph, Th, chh, dG )
             call Darcy_Cell_Coeffs( m, ph, Th, chh, [b, i, j, k], eta, Gam, eps, rho_g, h )
             domain%blk(b)%gam_pg(:,i,j,k) = Pack9( Gam )
-            ! eta_gamma in difference form about eta_stO (the start of the step): equal coefficients return it exactly
+            ! eta_gamma in difference form about eta_stO: equal coefficients give eta_stO exactly, by construction. No
+            ! test pins it, none needs to: a steady pressure multiplies a zero storage difference, and every identity
+            ! check compares runs that share the coefficient
             eg = domain%blk(b)%eta_stO(i,j,k) + TR_G * ( e1c - domain%blk(b)%eta_stO(i,j,k) )
             hp = domain%blk(b)%dt_prev(i,j,k)
             if ( hp > 0.0d0 .and. domain%blk(b)%eta_st_prev(i,j,k) > 0.0d0 ) then
@@ -2618,7 +2620,7 @@ contains
   end subroutine TR_Coeffs
 
 
-  !> plan 18 (P18-D6 = PICARD1): Gamma of the cells at the stage pressure just solved -- clamped into the gas table
+  !> The Picard correction: Gamma of the cells at the stage pressure just solved -- clamped into the gas table
   !> of the cell's material: a pressure outside it is flagged already (TR_Check) and the step falls back, while
   !> Gas_State would stop the run -- with T^ and chi^ of the prediction; eta_c, X_c and the wall tensors stay.
   subroutine TR_Picard ( domain, ic )
@@ -2654,7 +2656,7 @@ contains
   end subroutine TR_Picard
 
 
-  !> plan 18: F_0 = the net inflow of the flux-only pass (Assemble_Stage mode 0 leaves it in flx).
+  !> F_0 = the net inflow of the flux-only pass (Assemble_Stage mode 0 leaves it in flx).
   subroutine TR_Copy_F0 ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Mod_MPI, only: is_local_block
@@ -2677,7 +2679,7 @@ contains
   end subroutine TR_Copy_F0
 
 
-  !> plan 18 (T6, section 3.8): the checks of the stage solve just converged, per block, into fallb, pminb, pmaxb:
+  !> The checks of the stage solve just converged, per block, into fallb, pminb, pmaxb:
   !> a pressure outside [p_lev(1), p_lev(Np)] of the cell's material, or a stored gas eta_c p <= 0, flags the
   !> block. This rank's blocks only, no MPI: TR_Decide reduces once per step.
   subroutine TR_Check ( domain )
@@ -2717,7 +2719,7 @@ contains
   end subroutine TR_Check
 
 
-  !> plan 18: the per-block residual (relative, as darcy.txt prints it) and the last change of stage 1's last
+  !> The per-block residual (relative, as darcy.txt prints it) and the last change of stage 1's last
   !> solve, for the rows of the blocks that keep their TR-BDF2 pressure.
   subroutine TR_Keep_Stage1 ( domain )
     use FUSS_Advanced_Types_m
@@ -2740,7 +2742,7 @@ contains
   end subroutine TR_Keep_Stage1
 
 
-  !> plan 18 (P18-D3a = GROUP): the step's decision, ONE MAX over the ranks of every block's checks (the flags,
+  !> The step's decision, ONE MAX over the ranks of every block's checks (the flags,
   !> the pressure extremes), then per component: act(b) = some block of b's component flagged a stage. Every rank
   !> and thread then takes the same path for every component (the flags are MAXes of 0/1 over the cells of the
   !> SAME iterates, whose values do not depend on the thread or rank count: the module header).
@@ -2795,8 +2797,8 @@ contains
   end subroutine TR_Decide
 
 
-  !> plan 18 (P18-D3b = LOG): the darcy.txt rows of a tr-bdf2 step (root; not on the first pass of a new run's
-  !> doubled first step, as Solve_Pressure): today's six columns first -- sweeps, resid, dp_last of the block's
+  !> The darcy.txt rows of a tr-bdf2 step (root; not on the first pass of a new run's
+  !> doubled first step, as Solve_Pressure): backward Euler's six columns first -- sweeps, resid, dp_last of the block's
   !> last solve (stage 1, or the backward-Euler re-solve of its component on a fallback step) -- then the
   !> stage-gamma sweeps, the Picard re-solves per stage, the block's component, its fallback (0/1) and the
   !> extremes of the block's checked stage pressures / p-ref (the rejected stages on a fallback step).
@@ -2855,7 +2857,7 @@ contains
   end subroutine TR_Log
 
 
-  !> plan 18: Assemble for a state of the TR-BDF2 step (a copy with three substitutions, section 3.2): the step dt
+  !> Assemble for a state of the TR-BDF2 step (a copy with three substitutions): the step dt
   !> -> fac dt in the storage (fac = d in a stage, 1 in the backward-Euler re-solve), eta* -> eta_c (etac), pi V ->
   !> X_c (xs); the open face's wall value and tensor from qst(ic), gw(:,ic); flx = the net inflow of the pass.
   !> mode 0: fluxes only (F_0); 1: a TR-BDF2 stage; 2: the backward-Euler row of Assemble. masked: the blocks of
@@ -2963,7 +2965,7 @@ contains
             call Wall_Terms( domain%blk(b), 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw ), &
                              Im, Jm, Km, Fm, .true., Cw, Ew, A )
           elseif ( domain%bc(ii)%type == 101 ) then
-            ! block-Jacobi connection (plan 08 section 2.9 (3)): the ghost
+            ! block-Jacobi connection: the ghost
             ! value of the previous sweep and the interior face kernel on both
             ! blocks' data -- face metric (M + Mg)/2, face tensor from the two
             ! cells' own lagged coefficients, both tangential stencils -- so
@@ -3012,7 +3014,7 @@ contains
           ast = 0.0d0 ; st = 0.0d0
         else
           xc = wk(b)%xs(i,j,k)
-          ! Storage of the stored gas mass G (plan 07, the scheme of 2026-10-09):
+          ! Storage of the stored gas mass G (as in Assemble):
           ! G^(n+1) - G^n with G^n = eta_stO p^n the mass the previous solve left
           ! stored and G^(n+1) = eta* p the mass this one stores, eta* = 2 eta^n -
           ! eta^(n-1) the end-of-step coefficient extrapolated from the two
@@ -3055,7 +3057,7 @@ contains
   end subroutine Assemble_Stage
 
 
-  !> plan 18: one stage solve -- Solve_Pressure's steps 2 and 3 (the sweeps, their control and diagnostics over the
+  !> One stage solve -- Solve_Pressure's steps 2 and 3 (the sweeps, their control and diagnostics over the
   !> ranks, the failure stop), a copy with Assemble_Stage( domain, ic, mode, masked ) in place of Assemble; nsw
   !> gains the sweeps of the solve.
   subroutine TR_Sweeps ( domain, ic, mode, masked, nsw )
@@ -3092,7 +3094,7 @@ contains
       !$omp end single
       call Assemble_Stage( domain, ic, mode, masked )
 #ifdef USE_MPI
-      ! the sweep control over every rank (plan 11 stage 3): one decision, so every
+      ! the sweep control over every rank: one decision, so every
       ! rank sweeps the same count -- one that stopped early would leave the
       ! others waiting in the next halo
       if ( mpi_size_ > 1 ) then
@@ -3161,7 +3163,7 @@ contains
         ' kg/s, round-off floor = ', floor_max, ' kg/s'
       write(*,'(A,4I6)') '         worst cell b, i, j, k =', bw, iw, jw, kw
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -3171,7 +3173,7 @@ contains
   end subroutine TR_Sweeps
 
 
-  !> plan 18 (T3): Face_Terms with the face tensor Gf given (a one-sided half, Gamma_L/2 or Gamma_R/2: Darcy_Face
+  !> Face_Terms with the face tensor Gf given (a one-sided half, Gamma_L/2 or Gamma_R/2: Darcy_Face
   !> is linear in it), the same stencil.
   subroutine Face_Terms_G ( blk, Gf, d, i, j, k, C, E )
     use FUSS_Advanced_Types_m, only: FUSS_block_type
@@ -3206,7 +3208,7 @@ contains
   end subroutine Face_Terms_G
 
 
-  !> plan 18 (T3, section 3.5): zero the step's b-weighted face sums of this rank's blocks -- af of the interior
+  !> Zero the step's b-weighted face sums of this rank's blocks -- af of the interior
   !> faces, bc%mbar of the open faces, bc%aif of the connections; masked: of the blocks of the components that fell
   !> back only (their sums restart with the backward-Euler re-solve). Inside the parallel region.
   subroutine Face_Sums_Zero ( domain, masked )
@@ -3248,7 +3250,7 @@ contains
   end subroutine Face_Sums_Zero
 
 
-  !> plan 18 (T3, section 3.5): add bwt times the face flows of state ic (the current p_pg, its ghosts, gam_pg and the
+  !> Add bwt times the face flows of state ic (the current p_pg, its ghosts, gam_pg and the
   !> open faces' qst(ic), gw(:,ic)) to the step's face sums. An interior face's flow is split into its two one-sided
   !> halves, a_L = F(Gamma_L/2) and a_R = F(Gamma_R/2) (Darcy_Face is linear in the face tensor: a_L + a_R is the
   !> face flow of Assemble_Stage to round-off), so that Darcy_Energy_Flux_TR prices each half at its own cell's
@@ -3339,7 +3341,7 @@ contains
   end subroutine Face_Sums_Accumulate
 
 
-  !> plan 18 (T3): Open_Face_Fluxes of a TR-BDF2 step: the mass flux leaving every open face is the step's
+  !> Open_Face_Fluxes of a TR-BDF2 step: the mass flux leaving every open face is the step's
   !> b-weighted inflow, bc%mdot_pg = - mbar / A (mbar dt the gas the step moved through the face: the energy budget's
   !> M_gas_out then closes the stored-gas balance of the TR-BDF2 step); with dump-interface-flux the connections'
   !> qm_if = aif(1) + aif(2) likewise (Connection_Mass_Fluxes' quantity of the step).
@@ -3371,12 +3373,12 @@ contains
   end subroutine Open_Face_Fluxes_TR
 
 
-  !> plan 18 (T3, T4, section 3.5): Darcy_Energy_Flux of a TR-BDF2 step, a copy with the face flux h_L a_L + h_R a_R
+  !> Darcy_Energy_Flux of a TR-BDF2 step, a copy with the face flux h_L a_L + h_R a_R
   !> of the b-weighted one-sided face sums (Face_Sums_Accumulate), h = h_g at the stage's own pressure p_s = p^n +
   !> c_in (p^(n+1) - p^n) (c_in the time fraction of the stage's input state) and T_s, carried in slot 1 of wk%g
   !> (Exchange_G_Halo moves it); an open face h_g(q_s, T_w) times its b-weighted inflow; a 101 record h_loc a_loc +
   !> h_nb a_nb. The copied description of Darcy_Energy_Flux follows.
-  !> The gas-enthalpy flux of the energy equation under type 2 (plan 07 §3.5;
+  !> The gas-enthalpy flux of the energy equation under type 2 (as
   !> PATO's fvc::laplacian(GammaHg, p)): + div(h_g Gamma grad p) added to
   !> blk%R with the convention of Diffusive_Flux (Res1 -= Flux, Res2 += Flux),
   !> the face tensor (g_L + g_R)/2 with g = h_g(p^(n+1), T_stage) Gamma^n; on
@@ -3454,7 +3456,7 @@ contains
     enddo
 
 #ifdef USE_MPI
-    ! the neighbours' h_g Gamma of this stage across the ranks (plan 11 stage 3),
+    ! the neighbours' h_g Gamma of this stage across the ranks,
     ! for the connection rows below
     if ( mpi_size_ > 1 ) then
       !$omp barrier
@@ -3476,7 +3478,7 @@ contains
           Im = domain%bc(ii)%i ; Jm = domain%bc(ii)%j ; Km = domain%bc(ii)%k ; Fm = domain%bc(ii)%f
           s = real( 1 - 2 * mod(Fm,2), R8 )
           if ( Darcy_Is_Open( domain%bc(ii)%type ) ) then
-            q = domain%bc(ii)%qst(1) + cin * ( domain%bc(ii)%qst(3) - domain%bc(ii)%qst(1) )   ! q_s (T4)
+            q = domain%bc(ii)%qst(1) + cin * ( domain%bc(ii)%qst(3) - domain%bc(ii)%qst(1) )   ! q_s
             m = nint( domain%blk(b)%matID(Im,Jm,Km) )
             ! The gas crosses the face at the wall temperature its BC routine
             ! computed this stage (bc%Tw_face; the cell's where no wall BC set
@@ -3496,7 +3498,7 @@ contains
             domain%bc(ii)%edot_pg = - inflow / A
           elseif ( domain%bc(ii)%type == 101 ) then
             ! the gas enthalpy flux of the connection: Connection_Terms on the
-            ! two cells' h Gamma of this stage (plan 08 section 2.9 (3))
+            ! two cells' h Gamma of this stage
             inflow = wk(b)%g(1,Im,Jm,Km) * domain%bc(ii)%aif(1) &
                    + wk(domain%bc(ii)%bs)%g(1,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks) * domain%bc(ii)%aif(2)
             domain%blk(b)%R(Im,Jm,Km) = domain%blk(b)%R(Im,Jm,Km) - inflow

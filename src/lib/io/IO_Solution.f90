@@ -258,7 +258,7 @@ contains
     if ( obj_pyrolysis%enabled ) nchi = obj_pyrolysis%nsub
     ndar = 0
     if ( obj_darcy%enabled ) ndar = 4
-    if ( obj_darcy%trbdf2 )  ndar = 7      ! plan 18: p_prev, eta_st_prev, dt_prev
+    if ( obj_darcy%trbdf2 )  ndar = 7      ! + p_prev, eta_st_prev, dt_prev
     ! Every block of the initial condition (or of the solution) holds T and matID, the first two variables: one that
     ! holds fewer would leave matID to an out-of-bounds read of its variables
     nblocks = size(IOinit%block)
@@ -410,7 +410,7 @@ contains
           IOfield%block(b)%vars(5+nchi,:,:,:) = IOinit%block(b)%vars(16+nchi,:,:,:)
           IOfield%block(b)%vars(6+nchi,:,:,:) = IOinit%block(b)%vars(14+nchi,:,:,:)
           IOfield%block(b)%vars(7+nchi,:,:,:) = IOinit%block(b)%vars(15+nchi,:,:,:)
-          ! plan 18: the tr-bdf2 history, columns 17-19 + nsub (after T_prev), names checked as above
+          ! the tr-bdf2 history, columns 17-19 + nsub (after T_prev), names checked as above
           if ( obj_darcy%trbdf2 .and. nv == 19 + nchi ) then
             if ( allocated(IOinit%varnames) ) then
               if ( size(IOinit%varnames) >= 22 + nchi ) then
@@ -427,13 +427,13 @@ contains
             IOfield%block(b)%vars(9+nchi,:,:,:)  = IOinit%block(b)%vars(18+nchi,:,:,:)
             IOfield%block(b)%vars(10+nchi,:,:,:) = IOinit%block(b)%vars(19+nchi,:,:,:)
           elseif ( obj_darcy%trbdf2 ) then
-            ! P18-D4a = ACCEPT: no history in the file; the first step starts it from the current state
+            ! no history in the file (accepted): the first step starts it from the current state
             IOfield%block(b)%vars(8+nchi:10+nchi,:,:,:) = -1.0d0
             if ( mpi_is_root .and. b == 1 ) &
               write(*,'(A)') ' [NOTICE] restart file carries no tr-bdf2 history (p_prev, eta_st_prev, dt_prev): '// &
                 'the first step takes the current state as its history'
           elseif ( nv == 19 + nchi .and. mpi_is_root .and. b == 1 ) then
-            ! P18-D4b = ACCEPT': a backward-euler run reads a tr-bdf2 file and leaves its history columns
+            ! a backward-euler run reads a tr-bdf2 file (accepted) and leaves its history columns
             write(*,'(A)') ' [NOTICE] restart file carries the tr-bdf2 history (p_prev, eta_st_prev, dt_prev): '// &
               'time-scheme = backward-euler does not read it'
           endif
@@ -442,7 +442,7 @@ contains
           IOfield%block(b)%vars(5+nchi,:,:,:) = IOfield%block(b)%vars(1,:,:,:)
           IOfield%block(b)%vars(6+nchi,:,:,:) = -1.0d0
           IOfield%block(b)%vars(7+nchi,:,:,:) = -1.0d0
-          if ( obj_darcy%trbdf2 ) IOfield%block(b)%vars(8+nchi:10+nchi,:,:,:) = -1.0d0   ! plan 18: no history
+          if ( obj_darcy%trbdf2 ) IOfield%block(b)%vars(8+nchi:10+nchi,:,:,:) = -1.0d0   ! no tr-bdf2 history
           if ( .not. obj_sim_param%newrun .and. mpi_is_root .and. b == 1 ) &
             write(*,'(A)') ' [NOTICE] restart file carries no Darcy state: gas pressure reset to p-init, gas storage to the equation of state'
         endif
@@ -662,7 +662,7 @@ contains
         if ( e%managed .and. e%output ) call gather_field_to_root( domain, e%code, e%ncomp )
       enddo
       if ( obj_darcy%enabled ) call gather_field_to_root( domain, FLD_TO, 1 )
-      ! plan 18: p_pgO, eta_stO, the p_prev / eta_st_prev columns once a step has run (the rows' own gathers move
+      ! tr-bdf2: p_pgO, eta_stO, the p_prev / eta_st_prev columns once a step has run (the rows' own gathers move
       ! the in-memory history, which the columns carry before the first step only; dt_prev is its row's)
       if ( obj_darcy%trbdf2 ) then
         call gather_field_to_root( domain, FLD_P_PGO, 1 )
@@ -772,7 +772,7 @@ contains
                 else
                   IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%T_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
                 endif
-              ! plan 18 (time-scheme = tr-bdf2): the T_prev rule -- the file carries p_pgO and eta_stO once a step
+              ! time-scheme = tr-bdf2: the T_prev rule -- the file carries p_pgO and eta_stO once a step
               ! has run (the in-memory history is one level older there, and a restart's first step keeps the file's
               ! values: Darcy_Shift_History skips it); dt_prev as it is (this step's dt, set by Solve_Pressure_TR)
               case ('p_prev')

@@ -48,7 +48,7 @@ module FUSS_Mod_ALE_Remap
   ! ---- the pyrolysis remap (plan 08 section 2.9): fixed slots of the
   ! per-cell remapped vector -- energy E, stored gas G (quasi-steady: the
   ! carry C), the intensive p_pg, eta_prev, T_prev, then the nsub sub-phase
-  ! masses. Type 1 uses QE and the masses only. Plan 18 (time-scheme = tr-bdf2): p_prev and eta_st_prev in the two
+  ! masses. Type 1 uses QE and the masses only. With time-scheme = tr-bdf2: p_prev and eta_st_prev in the two
   ! slots after the masses, QPP = nqm + 1 and QESP = nqm + 2 (nqm = QM - 1 + nsub, the last mass): every slice that
   ! means the masses ends at nqm, never at nq (Convert_Chi_From/To, Remap_Audit, the swept-out solid M_abl).
   integer, parameter :: QE = 1, QG = 2, QP = 3, QEP = 4, QTP = 5, QM = 6
@@ -296,7 +296,7 @@ contains
 
       ! the conservation audit and the swept-out totals (serial, fixed order)
       !$omp single
-      call Remap_Audit ( domain, b, nqm )   ! its slices QM:nq are the masses: nqm (plan 18)
+      call Remap_Audit ( domain, b, nqm )   ! the masses are its slices QM:nqm (the tr-bdf2 slots follow)
       !$omp end single
 
       ! PHASE 2 -- recovery of the moved cells, in the fixed order
@@ -370,7 +370,7 @@ contains
       if ( .not. ( Tw > 0.0d0 ) ) Tw = bk%T(bcf%i,bcf%j,bcf%k)
       if ( type2 ) then
         q(QP) = bcf%pw
-        if ( trh ) q(QPP) = bcf%qst(1)        ! plan 18: the wall's p one step before (qst(1) = p_w at t^n); QESP: the cell's
+        if ( trh ) q(QPP) = bcf%qst(1)        ! tr-bdf2: the wall's p one step before (qst(1) = p_w at t^n); QESP: the cell's
         if ( qs ) then
           q(QG) = ( bk%eta_st(bcf%i,bcf%j,bcf%k) - bk%eta_prev(bcf%i,bcf%j,bcf%k) ) * bcf%pw
         else

@@ -288,7 +288,7 @@ endforeach()
 fuss_add_physics_gate(RecedingAll receding 3600 -a)
 # the cross-thread leg of pyrolysis (energy_audit at 1 and FUSS_GATE_THREADS threads, byte for byte)
 set_tests_properties(Gate_Pyrolysis PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
-# the cross-thread leg of the tr-bdf2 fallback gate (G-THR: 1 and FUSS_GATE_THREADS threads, byte for byte)
+# the cross-thread leg of the tr-bdf2 fallback gate (1 and FUSS_GATE_THREADS threads, byte for byte)
 set_tests_properties(Gate_DarcyTrbdf2Fallback PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
 
 # The other gate scripts, 1 thread; TIMEOUT as above (local-disk walls of 2026-11-26: restart 27 s, guard demos 16 s,

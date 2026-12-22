@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""darcy_ref.py -- a 1-D replica of FUSS's type-2 pressure step, and its fully implicit reference (plan 18).
+"""darcy_ref.py -- a 1-D replica of FUSS's type-2 pressure step, and its fully implicit reference.
 
 Not FUSS: a finite-volume model of the discretisation of Mod_Darcy.f90 (Solve_Pressure / Assemble) on a uniform slab of
 N cells along x, frozen temperature, per unit cross-section (V = dx):

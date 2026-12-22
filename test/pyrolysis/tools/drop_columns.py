@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""drop_columns.py -- drop variables from an ORION ASCII Tecplot solution file of FUSS (plan 18, gate G-R).
+"""drop_columns.py -- drop variables from an ORION ASCII Tecplot solution file of FUSS (a restart file without some columns).
 
     drop_columns.py <in.tec> <out.tec> [name ...]
 

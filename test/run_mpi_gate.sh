@@ -31,7 +31,7 @@
 #               CASE:N:verify (plan 11 stage 4) also runs the case's own verify.py
 #               on the N-rank output, which must pass (the receding conjugate
 #               slabs: the interface fluxes of the two sides pair to 1e-12).
-#               CASE:N:trbdf2 (plan 18, G-MPI) runs both with
+#               CASE:N:trbdf2 runs both with
 #               `[FUSS-Darcy] time-scheme = tr-bdf2` inserted after the deck's one
 #               [FUSS-Darcy] header; each run must print the set-up line
 #               `time-scheme  tr-bdf2` (non-vacuity).

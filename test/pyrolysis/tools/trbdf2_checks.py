@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""trbdf2_checks.py -- the checks of the tr-bdf2 gates of plan 18 on FUSS's own outputs (run_physics_gates.sh).
+"""trbdf2_checks.py -- the checks of the tr-bdf2 gates on FUSS's own outputs (run_physics_gates.sh).
 
-    trbdf2_checks.py fallback <case>               G-P: a sudden wall-pressure drop, the first step falls back
+    trbdf2_checks.py fallback <case>               a sudden wall-pressure drop: the first step falls back
     trbdf2_checks.py groups <two-block case> <one-block case>
-                                                   G-GRP leg A: the fallback of one block leaves the other's TR-BDF2
+                                                   two unconnected blocks: the fallback of one block leaves the other's TR-BDF2
     trbdf2_checks.py lagrange307 <case> <p>        the deck can see a 307 stage value that is not exact: the Lagrange
                                                    form of three equal values p, on the run's own step times, is not p
                                                    on at least one step (a double-precision replica of its arithmetic)
     trbdf2_checks.py datum <case A> <case B>       the gas enthalpy datum: B is A with h_g + C; T of A and B equal
                                                    within the round-off bound of the energy update (see cmd_datum)
-    trbdf2_checks.py groups3 <three-block case>    G-GRP leg B: blocks 1 + 2 joined by a 101 face fall back together,
+    trbdf2_checks.py groups3 <three-block case>    blocks 1 + 2 joined by a 101 face fall back together,
                                                    block 3 keeps TR-BDF2; the 101 face's two sides carry opposite gas
                                                    flows (OUTPUT/interface-flux.txt, the pairing rule of
                                                    test/moving-mesh/conjugate_receding_t2/verify.py)
     trbdf2_checks.py blocks <one> <cut> <one BE> <cut BE>
-                                                   G-B: one block vs the same slab cut in blocks, both tr-bdf2: the
+                                                   one block vs the same slab cut in blocks, both tr-bdf2: the
                                                    steps that fall back identical (exact); p_pg, T within 10 x the
                                                    backward-Euler pair's difference (measured floor)
     trbdf2_checks.py restart <cont> <rst> <rst without history> <cont BE> <rst BE> <first leg's field.tec>
-                                                   G-R: the restarted outputs = the continuous run's within 10 x the
+                                                   the restarted outputs = the continuous run's within 10 x the
                                                    backward-Euler pair's difference (measured floor); the restart
                                                    without p_prev, eta_st_prev, dt_prev differs at its first output
                                                    by >= 100 x that floor
@@ -31,7 +31,7 @@
     trbdf2_checks.py same <var> <case A> <case B>  every field file of A and B carries the same <var> (exact)
     trbdf2_checks.py nonvacuous <case>             the run took the tr-bdf2 step (set-up line, sweeps_g > 0)
 
-OUTPUT/darcy.txt of a tr-bdf2 run has twelve columns, today's six first:
+OUTPUT/darcy.txt of a tr-bdf2 run has twelve columns, backward Euler's six first:
   iter time block sweeps resid dp_last sweeps_g picard comp fallback pmin pmax
 (pmin, pmax: the extremes of the block's checked stage pressures / p-ref; fallback: 0/1 of the block's component).
 Every check is exact (integers, the table bounds, byte-equal values); no bound is a FUSS-measured number.
@@ -202,7 +202,7 @@ def cmd_groups(case2, case1):
 
 
 def cmd_lagrange307(case, p):
-    """the stage-gamma value of a 307 face before plan 18's difference form: the Lagrange quadratic through the last two
+    """the stage-gamma value of a 307 face before the difference form: the Lagrange quadratic through the last two
     exchange values and the step-end one, pwh(1) L_a + pwh(2) L_b + pw L_1, with Darcy_Stage_Wall_Pressures' operation
     order (each term left to right, quotients: nothing to fuse), on the run's step times (dt constant: the first row's
     time; every row's time must be reproduced by t = t + dt, as the solver accumulates it). Equal values make the
@@ -454,7 +454,7 @@ def leg1_time(path):
 
 
 def cmd_restart(cont, rst, drop, cont_be, rst_be, t0file):
-    """G-R: continuous 2N steps vs N + restart N with the key; the floor = the same pair run backward Euler"""
+    """restart continuity: continuous 2N steps vs N + restart N with the key; the floor = the same pair run backward Euler"""
     ok = True
     t0 = leg1_time(t0file)
     for c in (cont, rst, drop):
@@ -485,7 +485,7 @@ def cmd_restart(cont, rst, drop, cont_be, rst_be, t0file):
 
 
 def cmd_restart307(cont, rst, cont_be, rst_be, t0file, cross):
-    """G-R307: a 307 restart with the key -- the restarted run's bc306-state.dat 307 rows carry the history (5 + 10
+    """a 307 restart with the key -- the restarted run's bc306-state.dat 307 rows carry the history (5 + 10
     values), the restart read them without a NOTICE, the restarted outputs = the continuous run's within 10 x the
     backward-Euler pair's difference; the crossing (a backward-Euler first leg) printed the 307 NOTICE"""
     ok = True
@@ -496,7 +496,7 @@ def cmd_restart307(cont, rst, cont_be, rst_be, t0file, cross):
     good = bool(rows) and all(len(r) == 15 for r in rows)
     ok = ok and good
     print("  (h) %d rows of the restarted run's bc306-state.dat carry b i j k f + 10 values (nwh pw_1 pw_2 t_1 t_2 after "
-          "the five of today)  %s" % (len(rows), "PASS" if good else "FAIL"))
+          "the five values)  %s" % (len(rows), "PASS" if good else "FAIL"))
     note = " [NOTICE] OUTPUT/bc306-state.dat carries no tr-bdf2 exchange history of the 307 faces: their first step " \
            "takes the step-end value"
     n_rst = sum(1 for l in open(os.path.join(rst, "run2.log")) if l.rstrip("\n") == note)

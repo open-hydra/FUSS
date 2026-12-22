@@ -274,8 +274,8 @@ contains
       domain%bc(i)%beta    = v(4)
       domain%bc(i)%Bpg_lag = v(5)
       domain%bc(i)%Tw_face = v(2)
-      ! plan 18 (time-scheme = tr-bdf2): a 307 row's exchange history nwh pw_1 pw_2 t_1 t_2 after the five values;
-      ! a row without it (a file of a backward-euler run): none, the first step takes the step-end value (P18-D4 (c))
+      ! time-scheme = tr-bdf2: a 307 row's exchange history nwh pw_1 pw_2 t_1 t_2 after the five values;
+      ! a row without it (a file of a backward-euler run): none, the first step takes the step-end value
       if ( obj_darcy%trbdf2 .and. domain%bc(i)%type == 307 ) then
         read( line, *, iostat=ios ) b, ii, jj, kk, f, v, vh
         if ( ios == 0 ) then
@@ -517,7 +517,7 @@ contains
       if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
       associate ( bc => domain%bc(i) )
         if ( obj_darcy%trbdf2 .and. bc%type == 307 ) then
-          ! plan 18: the exchange history of the face (nwh pw_1 pw_2 t_1 t_2) for a continuous restart
+          ! the exchange history of the face (nwh pw_1 pw_2 t_1 t_2) for a continuous restart
           write(u,'(5I8,10ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, bc%s_total, bc%Tw_prev, bc%sdot, bc%beta, bc%Bpg_lag, &
             real(bc%nwh, R8), bc%pwh, bc%twh
         else
@@ -888,7 +888,7 @@ contains
     real(R8), allocatable :: v(:)
 
     nv = 25
-    if ( which == 1 .and. obj_darcy%trbdf2 ) nv = 30   ! plan 18: a 307 face's nwh, pwh, twh
+    if ( which == 1 .and. obj_darcy%trbdf2 ) nv = 30   ! tr-bdf2: a 307 face's nwh, pwh, twh
     if ( which == 2 ) nv = 3
     allocate( v(nv * max(domain%nbound, 1)) )
     v = 0.0d0
