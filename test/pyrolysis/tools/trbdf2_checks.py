@@ -17,6 +17,11 @@
                                                    G-B: one block vs the same slab cut in blocks, both tr-bdf2: the
                                                    steps that fall back identical (exact); p_pg, T within 10 x the
                                                    backward-Euler pair's difference (measured floor)
+    trbdf2_checks.py restart <cont> <rst> <rst without history> <cont BE> <rst BE> <first leg's field.tec>
+                                                   G-R: the restarted outputs = the continuous run's within 10 x the
+                                                   backward-Euler pair's difference (measured floor); the restart
+                                                   without p_prev, eta_st_prev, dt_prev differs at its first output
+                                                   by >= 100 x that floor
     trbdf2_checks.py same <var> <case A> <case B>  every field file of A and B carries the same <var> (exact)
     trbdf2_checks.py nonvacuous <case>             the run took the tr-bdf2 step (set-up line, sweeps_g > 0)
 
@@ -408,6 +413,108 @@ def cmd_blocks(one, cut, one_be, cut_be):
     return ok
 
 
+def by_time(case, t_after=None):
+    """{SOLUTIONTIME: {cell centre: {p_pg, T}}} of every field file of a run (OUTPUT/field*.tec), the files with a
+    time > t_after only when given"""
+    out = {}
+    for f in field_files(case):
+        m, t = cell_map(f)
+        if t is None or (t_after is not None and t <= t_after * (1.0 + 1.0e-12)):
+            continue
+        out[t] = m
+    return out
+
+
+def leg2_diff(cont, rst, t0):
+    """per restarted output (time > t0, matched with the continuous run's output of the same time to 1e-12
+    relative), the max |p_pg| and |T| differences; None when an output has no partner or other cells"""
+    a, b = by_time(cont), by_time(rst, t0)
+    if not b:
+        return None
+    rows = []
+    for t in sorted(b):
+        ta = [x for x in a if abs(x - t) <= 1.0e-12 * max(abs(t), 1.0)]
+        if len(ta) != 1 or set(a[ta[0]]) != set(b[t]):
+            return None
+        ma, mb = a[ta[0]], b[t]
+        rows.append((t, max(abs(ma[k]["p_pg"] - mb[k]["p_pg"]) for k in mb),
+                     max(abs(ma[k]["T"] - mb[k]["T"]) for k in mb)))
+    return rows
+
+
+def leg1_time(path):
+    """SOLUTIONTIME of the file a restarted leg read (the first leg's OUTPUT/field.tec, kept by the gate)"""
+    return cell_map(path)[1]
+
+
+def cmd_restart(cont, rst, drop, cont_be, rst_be, t0file):
+    """G-R: continuous 2N steps vs N + restart N with the key; the floor = the same pair run backward Euler"""
+    ok = True
+    t0 = leg1_time(t0file)
+    for c in (cont, rst, drop):
+        nonvacuous(c, read_darcy12(c))
+    tr, be, dr = leg2_diff(cont, rst, t0), leg2_diff(cont_be, rst_be, t0), leg2_diff(cont, drop, t0)
+    if tr is None or be is None or dr is None:
+        print("  (r) the restarted outputs have no partner of the same time in the continuous run (tr %s, be %s, "
+              "drop %s)  FAIL" % (tr is not None, be is not None, dr is not None))
+        return False
+    for q, name in ((1, "p_pg [Pa]"), (2, "T [K]")):
+        fl = max(r[q] for r in be)
+        w = max(r[q] for r in tr)
+        good = w <= 10.0 * fl
+        ok = ok and good
+        rule = ("exact identity (the backward-Euler pair is bit-identical: 17-digit files)" if fl == 0.0 else
+                "<= 10 x the backward-Euler pair's %.3e (measured floor: ASCII restart files)" % fl)
+        print("  (r) max|%s continuous - restarted| over %d outputs: %.3e, %s  %s" % (name, len(tr), w, rule,
+                                                                                      "PASS" if good else "FAIL"))
+    fl = max(r[1] for r in be)
+    first = dr[0][1]
+    good = first >= 100.0 * fl and first > 0.0
+    ok = ok and good
+    print("  (n) non-vacuity: the restart without the three history columns differs at the first restarted output "
+          "(t = %.6g s) by %.3e Pa %s  %s" % (dr[0][0], first, "> 0 (the floor is 0)" if fl == 0.0 else
+                                             ">= 100 x %.3e Pa" % fl, "PASS" if good else "FAIL"))
+    print("      (that run at its last output: %.3e Pa; the no-history step's excursion decays)" % dr[-1][1])
+    return ok
+
+
+def cmd_restart307(cont, rst, cont_be, rst_be, t0file, cross):
+    """G-R307: a 307 restart with the key -- the restarted run's bc306-state.dat 307 rows carry the history (5 + 10
+    values), the restart read them without a NOTICE, the restarted outputs = the continuous run's within 10 x the
+    backward-Euler pair's difference; the crossing (a backward-Euler first leg) printed the 307 NOTICE"""
+    ok = True
+    t0 = leg1_time(t0file)
+    for c in (cont, rst):
+        nonvacuous(c, read_darcy12(c))
+    rows = [l.split() for l in open(os.path.join(rst, "OUTPUT", "bc306-state.dat")) if l.strip() and not l.startswith("#")]
+    good = bool(rows) and all(len(r) == 15 for r in rows)
+    ok = ok and good
+    print("  (h) %d rows of the restarted run's bc306-state.dat carry b i j k f + 10 values (nwh pw_1 pw_2 t_1 t_2 after "
+          "the five of today)  %s" % (len(rows), "PASS" if good else "FAIL"))
+    note = " [NOTICE] OUTPUT/bc306-state.dat carries no tr-bdf2 exchange history of the 307 faces: their first step " \
+           "takes the step-end value"
+    n_rst = sum(1 for l in open(os.path.join(rst, "run2.log")) if l.rstrip("\n") == note)
+    n_cross = sum(1 for l in open(os.path.join(cross, "run2.log")) if l.rstrip("\n") == note)
+    good = n_rst == 0 and n_cross == 1
+    ok = ok and good
+    print("  (h) the 307 NOTICE: restart from a tr-bdf2 leg %d (want 0), from a backward-Euler leg %d (want 1)  %s" % (
+        n_rst, n_cross, "PASS" if good else "FAIL"))
+    tr, be = leg2_diff(cont, rst, t0), leg2_diff(cont_be, rst_be, t0)
+    if tr is None or be is None:
+        print("  (r) the restarted outputs have no partner of the same time in the continuous run  FAIL")
+        return False
+    for q, name in ((1, "p_pg [Pa]"), (2, "T [K]")):
+        fl = max(r[q] for r in be)
+        w = max(r[q] for r in tr)
+        good = w <= 10.0 * fl
+        ok = ok and good
+        rule = ("exact identity (the backward-Euler pair is bit-identical: 17-digit files)" if fl == 0.0 else
+                "<= 10 x the backward-Euler pair's %.3e (measured floor: ASCII restart files)" % fl)
+        print("  (r) max|%s continuous - restarted| over %d outputs: %.3e, %s  %s" % (name, len(tr), w, rule,
+                                                                                      "PASS" if good else "FAIL"))
+    return ok
+
+
 def cmd_same(var, ca, cb):
     fa, fb = field_files(ca), field_files(cb)
     if not fa or [os.path.basename(f) for f in fa] != [os.path.basename(f) for f in fb]:
@@ -442,6 +549,10 @@ def main(argv):
         ok = cmd_groups3(argv[1])
     elif argv[0] == "blocks" and len(argv) == 5:
         ok = cmd_blocks(argv[1], argv[2], argv[3], argv[4])
+    elif argv[0] == "restart" and len(argv) == 7:
+        ok = cmd_restart(*argv[1:])
+    elif argv[0] == "restart307" and len(argv) == 7:
+        ok = cmd_restart307(*argv[1:])
     elif argv[0] == "same" and len(argv) == 4:
         ok = cmd_same(argv[1], argv[2], argv[3])
     elif argv[0] == "nonvacuous" and len(argv) == 2:

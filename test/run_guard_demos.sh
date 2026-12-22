@@ -484,28 +484,6 @@ if [ -s "$WORK/darcy_quasi_steady_be/OUTPUT/darcy.txt" ] && \
 else
   bad "darcy_trbdf2_quasi_steady_same: OUTPUT/ differs from the quasi-steady run without the key (or a run is missing)"
 fi
-# 18 (plan 18): the parts of time-scheme = tr-bdf2 not built yet, one demo each (K tensors and an open face: no other
-# guard stops them); each part's demos go with the step that builds it. The key goes in under the [FUSS-Darcy] header:
-# the ini edit by key name (SEC:) would rewrite [FUSS-Numerics] time-scheme, the first line that carries the name
-TRBDF2_KEY='PY:s = open("input.ini").read(); assert s.count("[FUSS-Darcy]") == 1; open("input.ini", "w").write(s.replace("[FUSS-Darcy]", "[FUSS-Darcy]\ntime-scheme = tr-bdf2", 1))'
-# 18c (until S7): a restart; leg 1 runs 3 steps without the key, leg 2 restarts them with it (newrun = false)
-demo_trbdf2_restart () {
-  local name=darcy_trbdf2_restart d="$WORK/darcy_trbdf2_restart"
-  demo_pyro darcy_trbdf2_restart 0 "Darcy pressure equation (type 2)" "$DARCY_T2" "DELKEY:p-gas" \
-      "$DARCY_K1" "$DARCY_K2" "RAW:[FUSS-Darcy]
-open-bc-types = 302"
-  [ -d "$d/OUTPUT" ] || { bad "$name: the first leg did not run"; return; }
-  sed -i 's/^newrun = .*/newrun = false/' "$d/input.ini"
-  ( cd "$d" && python3 -c "${TRBDF2_KEY#PY:}" ) || { bad "$name: the key edit failed"; return; }
-  ( cd "$d" && $SOLVE ) > "$d/run2.log" 2>&1
-  local rc=$?
-  if ! grep -qF "is not built yet on a restart (newrun = false)" "$d/run2.log"; then
-    bad "$name: expected the 18c text, not found in $d/run2.log"; tail -4 "$d/run2.log" | sed 's/^/          /'; return
-  fi
-  if [ "$rc" -ne 1 ]; then bad "$name: refused correctly but exited $rc, expected 1"; return; fi
-  pass "$name -> exit 1, $(grep -m1 -F "is not built yet on a restart" "$d/run2.log" | sed 's/^ *//')"
-}
-demo_trbdf2_restart
 # the table check: type 2 needs the permeability tensors
 demo_pyro darcy_missing_K    1 "key K_v, K_c: required by gas-closure = type2" "$DARCY_T2" "DELKEY:p-gas"
 # bc-level (Check_Pyrolysis_BC_Topology): the base's faces are 301/302/300/0, none open by default

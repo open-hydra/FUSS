@@ -265,7 +265,7 @@ set(_PHYSICS_GATES
   DarcyTrbdf2MovingPw:darcy_trbdf2_moving_pw:300 AblationRemapUniformTrbdf2:ablation_remap_uniform_trbdf2:300
   AblationRecedingFrontTrbdf2:ablation_receding_front_trbdf2:300 AblationCoupled307Trbdf2:ablation_coupled307_trbdf2:300
   DarcyTrbdf2Uniform:darcy_trbdf2_uniform:300 DarcyTrbdf2Pricing:darcy_trbdf2_pricing:300
-  DarcyTrbdf2Blocks:darcy_trbdf2_blocks:300)
+  DarcyTrbdf2Blocks:darcy_trbdf2_blocks:300 DarcyTrbdf2Restart:darcy_trbdf2_restart:300)
 # fuss_add_physics_gate(NAME GATE TIMEOUT [options]): Gate_<NAME> runs the gate GATE of run_physics_gates.sh
 function(fuss_add_physics_gate NAME GATE TIMEOUT)
   fuss_add_gate(Gate_${NAME} ${TIMEOUT} "gate;physics;verification"

@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 54 names in the order
+#               case proves; CASES (-h prints it) holds the 55 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -153,6 +153,8 @@
 #                 darcy_trbdf2_uniform -- plan 18: at a constant p_w a 307 face gives the 302 face's run, bytes.
 #                 darcy_trbdf2_pricing -- plan 18: the gas energy flux of a tr-bdf2 step is independent of the h_g datum.
 #                 darcy_trbdf2_blocks -- plan 18 G-B: Baum & Atreya one block vs 20 blocks, both tr-bdf2.
+#                 darcy_trbdf2_restart -- plan 18 G-R: restart continuity of tr-bdf2 on ATC2-chemistryOff-type2,
+#                                the restart without the history columns, the two crossings' NOTICEs.
 #               FUSS_GATE_TRBDF2=1 puts `[FUSS-Darcy] time-scheme = tr-bdf2` into every type-2 deck that
 #               stage and gen_case write (the tr-bdf2 legs of the existing gates, plan 18).
 #
@@ -279,7 +281,8 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
        ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform
-       darcy_trbdf2_pricing darcy_trbdf2_blocks)
+       darcy_trbdf2_pricing darcy_trbdf2_blocks
+       darcy_trbdf2_restart)
 
 while test $# -gt 0; do
   case $1 in
@@ -1273,6 +1276,79 @@ gate_darcy_trbdf2_blocks () {
   return $rc
 }
 
+# G-R (plan 18, S7): restart continuity of the tr-bdf2 step on a HEATED type-2 deck (darcy/ATC2-chemistryOff-type2,
+# faces 300/301/303, no ablating face), one output per step: 2N steps straight vs N + restart N (N = 10), with the key
+# and without it (the backward-Euler pair: the floor of an ASCII restart, measured); the restart from the same file
+# with the three history columns removed (tools/drop_columns.py) must differ at the first restarted output by >= 100 x
+# that floor; the two crossings (a backward-Euler file read with the key, a tr-bdf2 file read without it) print their
+# NOTICE and exit 0
+RST_N=10
+rst_set () {  # rst_set DIR ITER NEWRUN: the leg's iteration count and newrun; one output per step, no other stop
+  sed -i -e "s/^newrun = .*/newrun = $3/" -e "s/^iter-threshold = .*/iter-threshold = $2/" \
+         -e 's/^res-threshold = .*/res-threshold = 1e-30/' -e 's/^time-threshold = .*/time-threshold = 1e30/' \
+         -e '/^sol-diter/d' -e 's/^sol-dtime .*/sol-dtime = 1e30\nsol-diter = 1/' "$1/input.ini"
+}
+rst_leg () {  # rst_leg DIR LOG: one solver run, judged by its log
+  local rc
+  solve "$1" "$NTHREADS"; rc=$?
+  cp "$1/run.log" "$1/$2"
+  if [ "$rc" -ne 0 ] || grep -q '\[ERROR\]' "$1/$2"; then KEYNUM="$(basename "$1") $2: exit $rc  (see $1/$2)"; return 1; fi
+}
+gate_darcy_trbdf2_restart () {
+  local dest="$WORK/darcy_trbdf2_restart" src="$DARCY/ATC2-chemistryOff-type2" v d rc n1 n2
+  local nb=' [NOTICE] restart file carries no tr-bdf2 history (p_prev, eta_st_prev, dt_prev): the first step takes the current state as its history'
+  local nt=' [NOTICE] restart file carries the tr-bdf2 history (p_prev, eta_st_prev, dt_prev): time-scheme = backward-euler does not read it'
+  rm -rf "$dest"; mkdir -p "$dest"
+  for v in tr be; do
+    for d in cont rst; do
+      FUSS_GATE_TRBDF2=0 stage "$src" "$dest/${d}_$v"
+      [ "$v" = tr ] && { trbdf2_key "$dest/${d}_$v/input.ini" || return 1; }
+    done
+    rst_set "$dest/cont_$v" $((2 * RST_N)) true; rst_leg "$dest/cont_$v" run.log || return 1
+    rst_set "$dest/rst_$v" "$RST_N" true; rst_leg "$dest/rst_$v" run1.log || return 1
+    cp "$dest/rst_$v/OUTPUT/field.tec" "$dest/rst_$v/leg1_field.tec"
+    cp -r "$dest/rst_$v" "$dest/leg1_$v"                   # the first leg as it stood, for the crossings
+  done
+  # the restart without the history: the same first leg, its file stripped of the three columns
+  cp -r "$dest/leg1_tr" "$dest/drop_tr"
+  mv "$dest/drop_tr/OUTPUT/field.tec" "$dest/drop_tr/field_full.tec"
+  python3 "$TOOLS/drop_columns.py" "$dest/drop_tr/field_full.tec" "$dest/drop_tr/OUTPUT/field.tec" p_prev eta_st_prev \
+    dt_prev > "$dest/drop_tr/drop.log" 2>&1 || { KEYNUM="drop_columns.py failed (see $dest/drop_tr/drop.log)"; return 1; }
+  # the crossings: be -> tr (the key added to a backward-Euler first leg), tr -> be (the key removed)
+  cp -r "$dest/leg1_be" "$dest/cross_be_tr"; trbdf2_key "$dest/cross_be_tr/input.ini" || return 1
+  cp -r "$dest/leg1_tr" "$dest/cross_tr_be"; sed -i '/^time-scheme = tr-bdf2$/d' "$dest/cross_tr_be/input.ini"
+  for d in rst_tr rst_be drop_tr cross_be_tr cross_tr_be; do
+    rst_set "$dest/$d" "$RST_N" false; rst_leg "$dest/$d" run2.log || return 1
+  done
+  n1=$(grep -cxF -- "$nb" "$dest/cross_be_tr/run2.log"); n2=$(grep -cxF -- "$nt" "$dest/cross_tr_be/run2.log")
+  python3 "$TOOLS/trbdf2_checks.py" restart "$dest/cont_tr" "$dest/rst_tr" "$dest/drop_tr" "$dest/cont_be" \
+    "$dest/rst_be" "$dest/rst_tr/leg1_field.tec" > "$dest/verify.log" 2>&1; rc=$?
+  KEYNUM="$(grep -E '^  \((r|n)\)' "$dest/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/ \(measured floor[^)]*\)//' \
+             | paste -sd ';' -); NOTICE be->tr $n1, tr->be $n2 (want 1, 1); drop: $(grep -c 'NOTICE.*no tr-bdf2 history' "$dest/drop_tr/run2.log")"
+  [ "$rc" -eq 0 ] && [ "$n1" -eq 1 ] && [ "$n2" -eq 1 ]
+}
+# G-R307 (plan 18, S7): a 307 restart with the key -- coupled307's run307, 2N steps straight vs N + restart N (N = 10)
+# with the key and without it (the floor); the restart of a backward-Euler first leg with the key (the crossing)
+trbdf2_restart_307 () {
+  local dest="$WORK/ablation_coupled307_restart" src="$ABL/coupled307/run307" v d rc
+  rm -rf "$dest"; mkdir -p "$dest"
+  for v in tr be; do
+    for d in cont rst; do
+      FUSS_GATE_TRBDF2=0 stage "$src" "$dest/${d}_$v"
+      [ "$v" = tr ] && { trbdf2_key "$dest/${d}_$v/input.ini" || return 1; }
+    done
+    rst_set "$dest/cont_$v" $((2 * RST_N)) true; rst_leg "$dest/cont_$v" run.log || return 1
+    rst_set "$dest/rst_$v" "$RST_N" true; rst_leg "$dest/rst_$v" run1.log || return 1
+    cp "$dest/rst_$v/OUTPUT/field.tec" "$dest/rst_$v/leg1_field.tec"
+  done
+  cp -r "$dest/rst_be" "$dest/cross_be_tr"; trbdf2_key "$dest/cross_be_tr/input.ini" || return 1
+  for d in rst_tr rst_be cross_be_tr; do
+    rst_set "$dest/$d" "$RST_N" false; rst_leg "$dest/$d" run2.log || return 1
+  done
+  python3 "$TOOLS/trbdf2_checks.py" restart307 "$dest/cont_tr" "$dest/rst_tr" "$dest/cont_be" "$dest/rst_be" \
+    "$dest/rst_tr/leg1_field.tec" "$dest/cross_be_tr" > "$dest/verify.log" 2>&1
+}
+
 # trbdf2_leg GATE -- the tr-bdf2 leg of an existing gate (plan 18): gate_GATE with FUSS_GATE_TRBDF2=1 (the key in every
 # type-2 deck it stages or generates), under its own bounds; KEYNUM gains the fallback steps summed over the darcy.txt
 # of its tr-bdf2 runs. Non-vacuity: at least one run printed the set-up line `time-scheme  tr-bdf2`
@@ -1297,7 +1373,16 @@ gate_bench_baum_atreya_trbdf2 () { trbdf2_leg bench_baum_atreya; }
 # one 307/306 problem, every OUTPUT file identical, with the key in all six runs
 gate_ablation_remap_uniform_trbdf2 () { trbdf2_leg ablation_remap_uniform; }
 gate_ablation_receding_front_trbdf2 () { trbdf2_leg ablation_receding_front; }
-gate_ablation_coupled307_trbdf2 () { trbdf2_leg ablation_coupled307; }
+# G-307 with the key, then G-R307 (the restart of a 307 face with its exchange history)
+gate_ablation_coupled307_trbdf2 () {
+  local rc r2 k
+  trbdf2_leg ablation_coupled307; rc=$?
+  k=$KEYNUM
+  trbdf2_restart_307; r2=$?
+  KEYNUM="$k; G-R307: $(grep -E '^  \((h|r)\)' "$WORK/ablation_coupled307_restart/verify.log" 2>/dev/null \
+             | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/ \(measured floor[^)]*\)//' | paste -sd ';' -)"
+  [ "$rc" -eq 0 ] && [ "$r2" -eq 0 ]
+}
 gate_darcy_mass_balance_1d_trbdf2 () {
   local src="$DARCY/mass_balance_1d" dest="$WORK/darcy_mass_balance_1d_trbdf2" rc bad sw
   rm -rf "$dest"; mkdir -p "$dest"

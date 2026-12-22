@@ -199,16 +199,17 @@ contains
   !> every row its face).
   subroutine Setup_Ablation ( domain, newrun )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_ablation
+    use FUSS_Config_Types_m, only: obj_ablation, obj_darcy
     use FUSS_Global_m,       only: FUSS_phase_prefix
+    use FUSS_Mod_MPI,        only: mpi_is_root
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     logical,                intent(in)    :: newrun
     ! Local
     character(len=512) :: file, line
     integer  :: u, ios, ln, i, b, ii, jj, kk, f, nrows
-    real(R8) :: v(5)
-    logical  :: blocks
+    real(R8) :: v(5), vh(5)
+    logical  :: blocks, nohist
     logical, allocatable :: seen(:)
 
     ! TEST ONLY coupled-env-file: the exchange values of the 307 faces
@@ -243,6 +244,7 @@ contains
     endif
     allocate( seen(domain%nbound) )
     seen = .false.
+    nohist = .false.
     ln = 0 ; nrows = 0
     do
       read( u, '(A)', iostat=ios ) line
@@ -272,8 +274,22 @@ contains
       domain%bc(i)%beta    = v(4)
       domain%bc(i)%Bpg_lag = v(5)
       domain%bc(i)%Tw_face = v(2)
+      ! plan 18 (time-scheme = tr-bdf2): a 307 row's exchange history nwh pw_1 pw_2 t_1 t_2 after the five values;
+      ! a row without it (a file of a backward-euler run): none, the first step takes the step-end value (P18-D4 (c))
+      if ( obj_darcy%trbdf2 .and. domain%bc(i)%type == 307 ) then
+        read( line, *, iostat=ios ) b, ii, jj, kk, f, v, vh
+        if ( ios == 0 ) then
+          domain%bc(i)%nwh = nint( vh(1) )
+          domain%bc(i)%pwh = vh(2:3) ; domain%bc(i)%twh = vh(4:5)
+        else
+          domain%bc(i)%nwh = 0
+          nohist = .true.
+        endif
+      endif
     enddo
     close( u )
+    if ( nohist .and. mpi_is_root ) write(*,'(A)') ' [NOTICE] '//trim(file)//' carries no tr-bdf2 exchange history of the 307 faces: '// &
+      'their first step takes the step-end value'
     do i = 1, domain%nbound
       if ( ( domain%bc(i)%type == 306 .or. domain%bc(i)%type == 307 ) .and. .not. seen(i) ) then
         write(*,'(A,I0,A)') ' [ERROR] '//trim(file)//': no row for the 306 face of bc.txt record ', i, &
@@ -438,7 +454,7 @@ contains
   !> the restart state.
   subroutine Write_Ablation_Outputs ( domain )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_ablation, obj_sim_param
+    use FUSS_Config_Types_m, only: obj_ablation, obj_sim_param, obj_darcy
     use FUSS_Global_m,       only: FUSS_phase_prefix
     use FUSS_Mod_MPI,        only: mpi_is_root
 #ifdef USE_MPI
@@ -491,12 +507,22 @@ contains
       write(*,'(A)') ' [ERROR] ablating wall: cannot open '//trim(file)
       call fuss_abort ( 1 )
     endif
-    write(u,'(A)') '# b i j k f s_total Tw_prev sdot beta Bpg_lag'
+    if ( obj_darcy%trbdf2 ) then
+      write(u,'(A)') '# b i j k f s_total Tw_prev sdot beta Bpg_lag   (307 faces, time-scheme = tr-bdf2: + nwh pw_1 pw_2 t_1 t_2)'
+    else
+      write(u,'(A)') '# b i j k f s_total Tw_prev sdot beta Bpg_lag'
+    endif
     write(u,'(A,ES24.16)') '# min-thickness ', min_thick
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
       associate ( bc => domain%bc(i) )
-        write(u,'(5I8,5ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, bc%s_total, bc%Tw_prev, bc%sdot, bc%beta, bc%Bpg_lag
+        if ( obj_darcy%trbdf2 .and. bc%type == 307 ) then
+          ! plan 18: the exchange history of the face (nwh pw_1 pw_2 t_1 t_2) for a continuous restart
+          write(u,'(5I8,10ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, bc%s_total, bc%Tw_prev, bc%sdot, bc%beta, bc%Bpg_lag, &
+            real(bc%nwh, R8), bc%pwh, bc%twh
+        else
+          write(u,'(5I8,5ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, bc%s_total, bc%Tw_prev, bc%sdot, bc%beta, bc%Bpg_lag
+        endif
       end associate
     enddo
     close(u)
@@ -852,6 +878,7 @@ contains
   !> unpacked into root's bc entries of the other ranks' blocks. Collective.
   subroutine Gather_Face_Outputs ( domain, which )
     use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_darcy
     use FUSS_Mod_MPI, only: is_local_block, mpi_is_root, mpi_gather_block_segments
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
@@ -861,6 +888,7 @@ contains
     real(R8), allocatable :: v(:)
 
     nv = 25
+    if ( which == 1 .and. obj_darcy%trbdf2 ) nv = 30   ! plan 18: a 307 face's nwh, pwh, twh
     if ( which == 2 ) nv = 3
     allocate( v(nv * max(domain%nbound, 1)) )
     v = 0.0d0
@@ -877,6 +905,7 @@ contains
             if ( bc%type /= 306 .and. bc%type /= 307 ) cycle
             v(o+1:o+25) = [ bc%Tw_prev, bc%beta, bc%Bpg, bc%Bch, bc%hw, bc%mdot_pg, bc%mdot_ch, real(bc%seb_iter, R8), &
                             real(bc%nclamp, R8), bc%seb, bc%Bpg_lag, bc%sdot, bc%s_total, bc%rhoeUeCH0, bc%hr ]
+            if ( nv == 30 ) v(o+26:o+30) = [ real(bc%nwh, R8), bc%pwh, bc%twh ]
           else
             if ( bc%type /= 101 ) cycle
             v(o+1:o+3) = [ bc%q_if, bc%qm_if, bc%qh_if ]
@@ -897,6 +926,9 @@ contains
             bc%mdot_pg = v(o+6) ; bc%mdot_ch = v(o+7) ; bc%seb_iter = nint(v(o+8)) ; bc%nclamp = nint(v(o+9:o+12))
             bc%seb = v(o+13:o+20) ; bc%Bpg_lag = v(o+21) ; bc%sdot = v(o+22) ; bc%s_total = v(o+23)
             bc%rhoeUeCH0 = v(o+24) ; bc%hr = v(o+25)          ! the env values seb.txt prints (Ablation_Update_Env)
+            if ( nv == 30 ) then
+              bc%nwh = nint(v(o+26)) ; bc%pwh = v(o+27:o+28) ; bc%twh = v(o+29:o+30)
+            endif
           else
             if ( bc%type /= 101 ) cycle
             bc%q_if = v(o+1) ; bc%qm_if = v(o+2) ; bc%qh_if = v(o+3)

@@ -74,6 +74,15 @@ contains
         = IOfield%block(b)%vars(6+obj_pyrolysis%nsub, 1:,1:,1:)
         domain%blk(b)%eta_st(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
         = IOfield%block(b)%vars(7+obj_pyrolysis%nsub, 1:,1:,1:)
+        ! plan 18 (time-scheme = tr-bdf2): vars(8..10+nsub) p_prev, eta_st_prev, dt_prev (-1 = none: Darcy_Init_Cells)
+        if ( obj_darcy%trbdf2 ) then
+          domain%blk(b)%p_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
+          = IOfield%block(b)%vars(8+obj_pyrolysis%nsub, 1:,1:,1:)
+          domain%blk(b)%eta_st_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
+          = IOfield%block(b)%vars(9+obj_pyrolysis%nsub, 1:,1:,1:)
+          domain%blk(b)%dt_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
+          = IOfield%block(b)%vars(10+obj_pyrolysis%nsub, 1:,1:,1:)
+        endif
       endif
       domain%time = obj_io%IOtime
 

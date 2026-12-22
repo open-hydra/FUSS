@@ -866,14 +866,6 @@ contains
           write(*,'(A)') '         Open a face through [FUSS-Darcy] open-bc-types, or set quasi-steady = false.'
           bad = .true.
         endif
-        ! 18. (plan 18) the parts of time-scheme = tr-bdf2 not built yet; each block goes with the step that builds it.
-        if ( obj_darcy%trbdf2 ) then
-          ! 18c (removed by S7): restart
-          if ( .not. obj_sim_param%newrun ) then
-            write(*,'(A)') ' [ERROR] Darcy: time-scheme = tr-bdf2 is not built yet on a restart (newrun = false).'
-            bad = .true.
-          endif
-        endif
       endif
 
       ! Guard 9 (plan 08 section 2.9): block connections (101) under type 2

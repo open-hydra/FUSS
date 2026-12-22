@@ -27,6 +27,7 @@ module FUSS_Field_List_m
   public :: Field_List_Set_Converters
   public :: Field_Cell_Get, Field_Cell_Set, Field_Allocate
   public :: FLD_T, FLD_CHI, FLD_P_PG, FLD_TO, FLD_RHO_S, FLD_MDOT_PG, FLD_U_PG, FLD_ETA_PREV, FLD_ETA_ST, FLD_T_PREV
+  public :: FLD_P_PGO, FLD_ETA_STO, FLD_P_PREV, FLD_ETA_ST_PREV, FLD_DT_PREV
 
   !> The arrays plan 11 moves between ranks: the halo exchange (the rows with exchange and
   !> has_ghost: T, chi, p_pg) and the gathers to root for the solution file (the output rows,
@@ -35,6 +36,9 @@ module FUSS_Field_List_m
   !> gather refuse such a row).
   integer, parameter :: FLD_T = 1, FLD_CHI = 2, FLD_P_PG = 3, FLD_TO = 4, FLD_RHO_S = 5, FLD_MDOT_PG = 6, &
                         FLD_U_PG = 7, FLD_ETA_PREV = 8, FLD_ETA_ST = 9, FLD_T_PREV = 10
+  !> plan 18 (time-scheme = tr-bdf2): its three output rows, and p_pgO / eta_stO, which the writer puts in the
+  !> p_prev / eta_st_prev columns once a step has run (gathered by code, as TO for T_prev; their rows keep code 0)
+  integer, parameter :: FLD_P_PGO = 11, FLD_ETA_STO = 12, FLD_P_PREV = 13, FLD_ETA_ST_PREV = 14, FLD_DT_PREV = 15
 
   abstract interface
     !> q(1:ncomp) = the conserved quantity per unit volume of cell (i,j,k)
@@ -117,9 +121,9 @@ contains
     if ( with_darcy .and. with_trbdf2 ) then
       ! plan 18 (time-scheme = tr-bdf2): the history of its predictions; written and read from step S7 on
       ! name     ncomp  ghost    remap        restart  output   exchange managed
-      call add( 'p_prev',     1, .false., 'none',  .false., .false., .false., .true. )   ! p^(n-1) of p^_c; the remap moves it
-      call add( 'eta_st_prev',1, .false., 'none',  .false., .false., .false., .true. )   ! eta_st^(n-1) of the eta_gamma quadratic
-      call add( 'dt_prev',    1, .false., 'none',  .false., .false., .false., .true. )   ! the previous step's dt (h'), < 0 = none
+      call add( 'p_prev',     1, .false., 'none',  .true.,  .true.,  .false., .true. )   ! p^(n-1) of p^_c; the file column is p_pgO
+      call add( 'eta_st_prev',1, .false., 'none',  .true.,  .true.,  .false., .true. )   ! eta_st^(n-1); the file column is eta_stO
+      call add( 'dt_prev',    1, .false., 'none',  .true.,  .true.,  .false., .true. )   ! the previous step's dt (h'), < 0 = none
     endif
 
   contains
@@ -150,6 +154,9 @@ contains
         case ('eta_prev') ; list(nlist)%code = FLD_ETA_PREV
         case ('eta_st')   ; list(nlist)%code = FLD_ETA_ST
         case ('T_prev')   ; list(nlist)%code = FLD_T_PREV
+        case ('p_prev')   ; list(nlist)%code = FLD_P_PREV
+        case ('eta_st_prev') ; list(nlist)%code = FLD_ETA_ST_PREV
+        case ('dt_prev')  ; list(nlist)%code = FLD_DT_PREV
         case default      ; list(nlist)%code = 0
       end select
     end subroutine add
@@ -220,6 +227,11 @@ contains
       case ( FLD_ETA_PREV ) ; v(1) = blk%eta_prev(i,j,k)
       case ( FLD_ETA_ST )   ; v(1) = blk%eta_st(i,j,k)
       case ( FLD_T_PREV )   ; v(1) = blk%T_prev(i,j,k)
+      case ( FLD_P_PGO )    ; v(1) = blk%p_pgO(i,j,k)
+      case ( FLD_ETA_STO )  ; v(1) = blk%eta_stO(i,j,k)
+      case ( FLD_P_PREV )   ; v(1) = blk%p_prev(i,j,k)
+      case ( FLD_ETA_ST_PREV ) ; v(1) = blk%eta_st_prev(i,j,k)
+      case ( FLD_DT_PREV )  ; v(1) = blk%dt_prev(i,j,k)
     end select
   end subroutine Field_Cell_Get
 
@@ -240,6 +252,11 @@ contains
       case ( FLD_ETA_PREV ) ; blk%eta_prev(i,j,k) = v(1)
       case ( FLD_ETA_ST )   ; blk%eta_st(i,j,k)   = v(1)
       case ( FLD_T_PREV )   ; blk%T_prev(i,j,k)   = v(1)
+      case ( FLD_P_PGO )    ; blk%p_pgO(i,j,k)    = v(1)
+      case ( FLD_ETA_STO )  ; blk%eta_stO(i,j,k)  = v(1)
+      case ( FLD_P_PREV )   ; blk%p_prev(i,j,k)   = v(1)
+      case ( FLD_ETA_ST_PREV ) ; blk%eta_st_prev(i,j,k) = v(1)
+      case ( FLD_DT_PREV )  ; blk%dt_prev(i,j,k)  = v(1)
     end select
   end subroutine Field_Cell_Set
 
@@ -273,6 +290,16 @@ contains
         if ( .not. allocated(blk%eta_st) )   allocate( blk%eta_st(ni, nj, nk), source = 0.0d0 )
       case ( FLD_T_PREV )
         if ( .not. allocated(blk%T_prev) )   allocate( blk%T_prev(ni, nj, nk), source = 0.0d0 )
+      case ( FLD_P_PGO )
+        if ( .not. allocated(blk%p_pgO) )    allocate( blk%p_pgO(ni, nj, nk), source = 0.0d0 )
+      case ( FLD_ETA_STO )
+        if ( .not. allocated(blk%eta_stO) )  allocate( blk%eta_stO(ni, nj, nk), source = 0.0d0 )
+      case ( FLD_P_PREV )
+        if ( .not. allocated(blk%p_prev) )   allocate( blk%p_prev(ni, nj, nk), source = 0.0d0 )
+      case ( FLD_ETA_ST_PREV )
+        if ( .not. allocated(blk%eta_st_prev) ) allocate( blk%eta_st_prev(ni, nj, nk), source = 0.0d0 )
+      case ( FLD_DT_PREV )
+        if ( .not. allocated(blk%dt_prev) )  allocate( blk%dt_prev(ni, nj, nk), source = 0.0d0 )
     end select
   end subroutine Field_Allocate
 
