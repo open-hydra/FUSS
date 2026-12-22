@@ -142,6 +142,22 @@ periodic pair, not a coincidence of the mesh, produces the match).
 
 ---
 
+## Time-step ladders of the pressure step
+
+`[FUSS-Darcy] time-scheme` at fixed mesh, the step halved three times (`vnn` 0.25 to 0.03125), against a fully
+implicit TR-BDF2 + Newton replica of the same space discretisation at the finest step / 32
+(`test/pyrolysis/tools/darcy_ref.py`; `test/pyrolysis/exact/verify_dt_ladder.py`, gates `bench_dt_ladder_be`,
+`bench_dt_ladder_t1` … `t3`, `darcy_trbdf2_moving_pw`). The replica's backward Euler on the finest rung's own
+steps matches FUSS's to 2.5e-7 dp on the linear transient and to 3.5e-9 Pa on the slabs, within the measured floors
+the gates allow (1e-6 dp, 1e-7 Pa).
+
+| Case | backward-euler: error, finest order | tr-bdf2: error, finest order |
+|------|-------------------------------------|------------------------------|
+| linear transient, 320 cells, `t = 0.5 τ` | 5.07e-2 … 6.96e-3 dp, 0.98 | 1.19e-3 … 1.75e-5 dp, 2.00 |
+| kinetic slab, F = 0.5 (the source) | 2.68 … 0.328 Pa, 0.99 | 2.97e-2 … 4.48e-4 Pa, 1.99 |
+| kinetic slab, F = 0.001, `K_c = 2 K_v` (the conductance) | 3.30 … 0.399 Pa, 1.02 | 5.02e-5 … 7.85e-7 Pa, 2.01 |
+| moving wall pressure, 306 and 307 faces, `vnn` 0.125 … 0.015625 | 2.03e-2 … 2.54e-3 Pa, 1.00 | 306: 7.36e-4 … 1.14e-5 Pa, 2.01; 307: 3.55e-3 … 5.46e-5 Pa, 2.01 |
+
 ## Exact-solution benchmarks of the type-2 closure
 
 Three problems with closed-form or numerically-exact solutions that the cases above check only at

@@ -84,7 +84,7 @@ One step from $t^n$ to $t^{n+1} = t^n + \Delta t$:
 1. **Time step.** $\Delta t$ is the global minimum of the cell steps (below).
 2. **Wall values.** The env tables of the ablating walls (306), and the exchange values of the coupled ones (307), are evaluated once, at $t^{n+1}$.
 3. **Start-of-step state.** $T^n$, $\chi^n$ and, under type 2, $p^n$ and the stored gas $G^n$ are saved.
-4. **Pressure (type 2).** The pressure equation is solved once for $p^{n+1}$, with coefficients from the start-of-step state and the production predicted at the mid-step temperature. The first step of a new run is run twice, the second time with the history the first pass supplies.
+4. **Pressure (type 2).** The pressure equation is solved once for $p^{n+1}$, with coefficients from the start-of-step state and the production predicted at the mid-step temperature. The first step of a new run is run twice, the second time with the history the first pass supplies. With `time-scheme = tr-bdf2` it is solved in two implicit stages, at $t^n + \gamma\Delta t$ and $t^{n+1}$, with coefficients and production predicted at the stage times ([Second-order pressure step](../../pyrolysis.md#second-order-pressure-step)).
 5. **Stages** $s = 1 \dots n_\text{RK}$, at the stage times of the scheme:
     1. ghost cells of $T$ and $\chi$;
     2. conduction fluxes with $k_s$, then the boundary fluxes; an ablating wall solves its surface energy balance here;
@@ -103,7 +103,7 @@ $$
 
 for euler, RK2 and RK3. Each increment is exact for the rate frozen at its stage temperature, and the weights are positive and sum to 1, so a stiff reaction ($\kappa\Delta t \gg 1$) cannot overshoot $\chi = 1$. The stored energy is advanced by the stage formula of the scheme itself, with the stage increment $\Delta t\,(-R/V + \dot q_\text{vol})$.
 
-**Pressure in the stages (type 2).** Every stage reads $p^{n+1}$ as frozen data. The state at which a stage inverts $E$ carries the share of the step the stage has reached: $p^{(s)} = p^n + c_s(p^{n+1} - p^n)$ and $G^{(s)} = G^n + c_s(G^{n+1} - G^n)$, with $c_s$ the time fraction of the stage's output (SSP RK3: 1, ½, 1). The first stage starts from $E^n$ itself.
+**Pressure in the stages (type 2).** Every stage reads $p^{n+1}$ as frozen data. With `time-scheme = tr-bdf2` the stages read the step-mean gas mass flow of the two pressure stages and price the gas enthalpy at their own pressure $p^n + c_s(p^{n+1} - p^n)$. The state at which a stage inverts $E$ carries the share of the step the stage has reached: $p^{(s)} = p^n + c_s(p^{n+1} - p^n)$ and $G^{(s)} = G^n + c_s(G^{n+1} - G^n)$, with $c_s$ the time fraction of the stage's output (SSP RK3: 1, ½, 1). The first stage starts from $E^n$ itself.
 
 ### What limits the time step
 

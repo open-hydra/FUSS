@@ -104,6 +104,22 @@ wall temperature its boundary condition computed in the stage (the cell temperat
 one) and $F_w$ the mass flow of the pressure solve's expression. A block connection uses the
 connection kernel on $\mathbf g$.
 
+With `time-scheme = tr-bdf2` the mass flow is the step mean of the two-stage pressure step, the states
+$n$, $\gamma$, $n+1$ weighted $w$, $w$, $d$. Each state's face flow is split into its two one-sided
+halves, the flows with the face tensors $\boldsymbol\Gamma_L/2$ and $\boldsymbol\Gamma_R/2$ (the kernel
+is linear in the face tensor, so $a_L + a_R$ is the face flow), and
+
+$$
+Q_f = h_L\,\bar a_L + h_R\,\bar a_R ,
+\qquad
+\bar a_{L,R} = w\,a^n_{L,R} + w\,a^\gamma_{L,R} + d\,a^{n+1}_{L,R},
+$$
+
+with $h$ of each cell at the stage's temperature and pressure: the same central weighting as
+$(h_L\boldsymbol\Gamma_L + h_R\boldsymbol\Gamma_R)/2$. An open face carries its step-mean inflow at
+$h_g(q_s, T_w)$, $q_s$ the face's wall pressure at the stage; a block connection its two halves, each
+at its own cell's enthalpy.
+
 ## Measured order
 
 On the exact cases of `test/pyrolysis/`: the steady pressure profile of a sealed slab with a source

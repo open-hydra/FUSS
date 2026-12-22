@@ -258,6 +258,30 @@ After the solve $G^{n+1} = \eta^\ast p^{n+1}$, the cell velocity $\mathbf u_g = 
 
 Under `quasi-steady = true` the storage term is absent. The difference between the gas the solve expels and the gas the stages release is carried to the next step's source (never below `pi-source`), so the gas mass closes with a one-step lag. A sealed quasi-steady domain has no unique pressure and is refused.
 
+### Second-order pressure step
+
+`[FUSS-Darcy] time-scheme = tr-bdf2` replaces the backward-Euler step by TR-BDF2 in the stored-gas form. With $\gamma = 2 - \sqrt2$, $d = \gamma/2$ and $w = \sqrt2/4$, and $F_0 = F(p^n; \boldsymbol\Gamma_0)$ the flows at the start of the step:
+
+$$
+\bigl(\eta_\gamma\,p^\gamma - G^n\bigr)\,\frac{V}{d\,\Delta t}
+= F\bigl(p^\gamma; \boldsymbol\Gamma_\gamma\bigr) + F_0 + S_\gamma\,\frac{V}{d\,\Delta t},
+$$
+
+$$
+\bigl(\eta_1\,p^{n+1} - G^n\bigr)\,\frac{V}{d\,\Delta t}
+= F\bigl(p^{n+1}; \boldsymbol\Gamma_1\bigr) + \frac{w}{d}\bigl(F_0 + F(p^\gamma; \boldsymbol\Gamma_\gamma)\bigr) + S_1\,\frac{V}{d\,\Delta t},
+\qquad G^{n+1} = \eta_1\,p^{n+1}.
+$$
+
+Each stage is the backward-Euler sweep loop above with $d\,\Delta t$ in place of $\Delta t$. The scheme is L-stable and its last stage is the step's result, so a stiff slab takes steps far above its diffusion time without the oscillation a Crank–Nicolson step would leave.
+
+- **Coefficients at the stage times.** $\boldsymbol\Gamma_c$ and $\eta_1$ come from the state predicted at $t^n + c\,\Delta t$ ($c = \gamma, 1$): pressure and temperature extrapolated linearly from the previous step (kept inside the tables), the reactions advanced exactly at the predicted temperature of the sub-interval. $\eta_\gamma$ is the quadratic in time through the stored coefficients of the two previous step ends and $\eta_1$: an error of the stage-$\gamma$ storage moves the stage's stored gas while the stiff faces pin its pressure, and stage 1 amplifies it, so a linear prediction there would leave the step first order; the quadratic is a value of the same smooth family as the end values. After each stage's solve the conductances are evaluated again at the stage pressure and the stage is solved once more (one Picard correction per stage).
+- **Sources.** $S_\gamma$ is the exact increment of the reactions over $\gamma\,\Delta t$ at the predicted temperature, $S_1 = \pi^\ast\Delta t$; each stage's quasi-steady pressure is then that of its own time.
+- **Wall pressures.** An open face takes $p_w$ at the stage times: a constant face its value; an ablating wall 306 its env table at $t^n$, $t^n + \gamma\Delta t$ and $t^{n+1}$; a coupled face 307 the quadratic in time through its last exchange values.
+- **The flows the Runge–Kutta stages see.** The gas mass flow of every face is the step mean of the three states, weights $w, w, d$ for $n$, $\gamma$, $n+1$; an open face's $\dot m_{pg}$ is that mean, so the gas the stored mass lost, the budget's `M_gas_out` and the enthalpy the energy update carries out are one number. The gas enthalpy is priced per one-sided half of each face (see [Spatial Discretisation](numerics/spatial/pyrolysis-gas-fluxes.md#type-2-gas-enthalpy-flux)).
+- **Fallback.** A stage pressure outside the cell material's gas table, or a stored gas $\eta_c p_c \le 0$, makes the step backward Euler for every block joined to the offending one through block connections; the other sets of connected blocks keep TR-BDF2. `darcy.txt` records it per block (`comp`, `fallback`, `pmin`, `pmax`). A sudden drop of the wall pressure does this on its first step: the first stage is the trapezoidal rule, which overshoots at a stiff face cell.
+- **History.** $p^{n-1}$, $\eta_{st}^{n-1}$ and the previous step size travel in the solution file (`p_prev`, `eta_st_prev`, `dt_prev`); a new run and a restart from a file without them start from the current state.
+
 ### Boundary conditions of the pressure
 
 | Face | Condition |
@@ -300,11 +324,11 @@ Measured on the exact and literature cases of `test/pyrolysis/`:
 |------|----------------|
 | steady sealed profile with a source (`darcy/sealed_profile`, 20–160 cells) | 1.94, 1.97, 1.98 in space |
 | the same with Klinkenberg | 1.97, 1.99, 1.99 in space |
-| transient pressure diffusion (`exact/pressure_transient`) | 2.08 in space; first order in time (backward Euler) |
+| transient pressure diffusion (`exact/pressure_transient`) | 2.08 in space; first order in time (backward Euler), second order with `time-scheme = tr-bdf2` |
 | steady transpiration through two open faces (`exact/transpiration`) | 2.00 |
 | sharp decomposition front, similarity solution (`exact/sharp_front`) | 1.04 |
 
-The pressure is first order in time; the coefficients $\boldsymbol\Gamma$ and $\eta$ are lagged by one step.
+With backward Euler the pressure is first order in time: $\boldsymbol\Gamma$ is taken at the start of the step and $\eta$ extrapolated to its end. `time-scheme = tr-bdf2` makes it second order; the time-step ladders at fixed mesh are in [Type-2 Gas Closure: Exact Benchmarks](../vv/darcy-exact.md#time-step-ladders-of-the-pressure-step).
 
 ---
 
