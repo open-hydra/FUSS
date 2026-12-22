@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 61 names in the order
+#               case proves; CASES (-h prints it) holds the 62 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -148,6 +148,9 @@
 #                                under tr-bdf2 (the cases' own bounds; see their functions).
 #                 darcy_trbdf2_moving_pw -- a 306 and a 307 face that move only p_w(t);
 #                                second order against the replica (FUSS_GATE_MOVING_PW=be: the BE ladders, p = 1).
+#                 darcy_trbdf2_moving_eta -- the storage coefficient moving with the reaction (eps_g_c 0.95,
+#                                eps_g_v 0.8): second order against the replica on the ladder's steps, and on
+#                                steps that shrink as the solid chars (the step ratios printed per rung).
 #                 ablation_remap_uniform_trbdf2, ablation_receding_front_trbdf2, ablation_coupled307_trbdf2 --
 #                                the remap gates and the 307-versus-306 gate with the key (their own bounds).
 #                 darcy_trbdf2_uniform -- at a constant p_w a 307 face gives the 302 face's run, bytes.
@@ -285,6 +288,7 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        periodic_motion periodic_receding periodic_darcy
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
+       darcy_trbdf2_moving_eta
        ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform
        darcy_trbdf2_pricing darcy_trbdf2_blocks
        darcy_trbdf2_restart darcy_trbdf2_restart307_moving darcy_0d_trbdf2 bench_pressure_transient_trbdf2
@@ -1091,6 +1095,8 @@ DT_T3=(kinetic_slab --F 0.001 --Kv 1.27e-9 --Kc 2.54e-9 --pi-source 3 --tend 60.
 # ladder vnn 0.125 .. 0.015625 (dt 0.85 .. 0.11 s), compared at t >= 10 s
 DT_W=(kinetic_slab --F 0 --tend 30)
 DT_W_VNN="0.125 0.0625 0.03125 0.015625"
+# the moving storage coefficient: the slab with eps_g_c 0.95 (eps_g_v 0.8), F 0.1; DT_E with --char-k 4 for steps that vary
+DT_E=(kinetic_slab --F 0.1 --eps-c 0.95 --tend 60.8)
 
 # the backward-Euler legs of the three ladders: first order, and RED under the second-order rule the tr-bdf2 legs
 # pass. PASS = verify_dt_ladder.py passes with p = 1 and fails with p = 2 on each ladder (the validity line against the
@@ -1122,6 +1128,8 @@ dt_ladder_trbdf2 () {
   case $t in
     1) spec=("${DT_T1[@]}") ;; 2) spec=("${DT_T2[@]}") ;; 3) spec=("${DT_T3[@]}") ;;
     w306|w307) spec=("${DT_W[@]}" --face1 "${t#w}"); vnn=$DT_W_VNN; vf=(--tmin 10) ;;
+    eta) spec=("${DT_E[@]}"); vf=(--steps) ;;
+    etak) spec=("${DT_E[@]}" --char-k 4); vf=(--min-step-change 0.01) ;;
   esac
   kind=${spec[0]}
   DT_VNN="$vnn" dt_ladder "$name" "$scheme" "${spec[@]}" || return 1
@@ -1129,7 +1137,7 @@ dt_ladder_trbdf2 () {
   dt_rung "$WORK/$name/be_vnn$vl" be "$kind" "$vl" 8 "${spec[@]:1}" || return 1
   python3 "$ROOT/test/pyrolysis/exact/verify_dt_ladder.py" "$kind" "${LADDER[@]}" --order "$order" "${vf[@]}" \
     --be-run "$WORK/$name/be_vnn$vl" > "$WORK/$name/verify.log" 2>&1; rc=$?
-  KEYNUM=$(grep -E '\((order|validity|non-vacuity)\)' "$WORK/$name/verify.log" \
+  KEYNUM=$(grep -E '\((order|validity|non-vacuity|steps)\)' "$WORK/$name/verify.log" \
              | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/ \(measured floor[^)]*\)\)?//' | tr -s ' ' | paste -sd ';' -)
   return $rc
 }
@@ -1213,6 +1221,25 @@ gate_darcy_trbdf2_moving_pw () {
   for f in 306 307; do
     dt_ladder_trbdf2 "darcy_trbdf2_moving_pw/w$f" "w$f" "$sc" "$od"; r=$?
     k+=("$f face: $KEYNUM")
+    [ "$r" -eq 0 ] || rc=1
+  done
+  KEYNUM=$(printf '%s; ' "${k[@]}")
+  return $rc
+}
+
+# the storage coefficient moving with the reaction: the ladders' slab with eps_g_c 0.95 (eps_g_v 0.8), F 0.1, A 0.05, so
+# that eta = eps(chi) W/(R T) rises by 19 % as the solid chars. Second order against the replica (darcy_ref: its eta moves
+# with chi) only with eta_gamma the quadratic through the stored coefficients of three step ends: a linear eta_gamma
+# leaves the stiff amplification of its O(dt^2) error, a first-order term O(dt p/lambda). Leg 1 on the ladder's steps
+# (they shrink by 4 % over the run with rho_s); leg 2 with the char table's k x 4, so that dt = vnn rho_s cp_s/(k_s G)
+# shrinks as the solid chars, h' != h on every step (the variable-step weights of the quadratic act; the deck's
+# condition, checked: on every rung some step changes by >= 1 %; the ratios printed per rung)
+gate_darcy_trbdf2_moving_eta () {
+  local f k=() rc=0 r
+  rm -rf "$WORK/darcy_trbdf2_moving_eta"; mkdir -p "$WORK/darcy_trbdf2_moving_eta"
+  for f in eta etak; do
+    dt_ladder_trbdf2 "darcy_trbdf2_moving_eta/$f" "$f"; r=$?
+    case $f in eta) k+=("moving coefficient: $KEYNUM") ;; *) k+=("variable steps: $KEYNUM") ;; esac
     [ "$r" -eq 0 ] || rc=1
   done
   KEYNUM=$(printf '%s; ' "${k[@]}")

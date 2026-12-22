@@ -8,18 +8,21 @@ N cells along x, frozen temperature, per unit cross-section (V = dx):
   the open face of cell c: Cw = (Gamma_c + Gamma(q, chi_c)) / dx, half-cell closure  (Wall_Terms, Darcy_Boundary_Face)
   the other end:           sealed (no flux)
   inflow into cell i:      F_i(p; Gamma) = sum_j C_ij (p_j - p_i) + Cw (q - p_c)
-  Gamma = p W K(chi) / (R T mu), K = K_c + (K_v - K_c)(1 - chi), eta = eps W / (R T)     (Darcy_Cell_Coeffs)
+  Gamma = p W K(chi) / (R T mu), K = K_c + (K_v - K_c)(1 - chi), eta = eps(chi) W / (R T)  (Darcy_Cell_Coeffs)
+  eps(chi) = eps_c + (eps_v - eps_c)(1 - chi)                                          (Solid_State, one reaction)
   one reaction: d chi/dt = kappa (1 - chi)^m, kappa = A exp(-E/(R T)), the exact frozen-kappa propagator
   (Advance_Reaction); production pi = epsrhoF d chi/dt + pi_src; the wall value q = p_w(t) may move in time.
 
 Two integrations:
-  reference(sl, t_out, dt_ref)  the semi-discrete system d(eta p)/dt = F(p; Gamma(p, chi(t)))/V + pi(t), chi(t) exact,
+  reference(sl, t_out, dt_ref)  the semi-discrete system d(eta(chi(t)) p)/dt = F(p; Gamma(p, chi(t)))/V + pi(t),
+                                chi(t) exact,
                                 integrated by a FULLY implicit TR-BDF2 (Newton at every stage, the coefficients at the
                                 stage's own time and pressure, no prediction, no lag) with steps <= dt_ref, each output
                                 time hit exactly. It shares FUSS's space discretisation, not its time scheme.
   be_seq(sl, dts)               FUSS's backward Euler on a given step sequence: Gamma at (p^n, chi^n), the wall Gamma at
                                 (q(t^{n+1}), chi^n), eta* = Eta_Star(eta^n, eta^{n-1}), pi* over the step, and the
-                                doubled first step of a new run (Mod_Explicit): the validity check of the replica.
+                                doubled first step of a new run (Mod_Explicit, Darcy_First_Step_History: eta^{n-1} =
+                                2 eta^0 - eta(chi of the first pass)): the validity check of the replica.
 
 Cells are numbered as FUSS's i (x increasing); the open face is face 1 (x = 0, `open_face = 1`) or face 2 (x = L).
 Python 3.6, no numpy (as the other pyrolysis tools). The constants of R and of the TR-BDF2 stages are FUSS's.
@@ -68,8 +71,9 @@ def thomas(lo, dg, up, rhs):
 
 class Slab:
     def __init__(self, N, L, eps, W, mu, T, Kv, Kc, p0, pw, open_face=2, A=0.0, E=0.0, m=1.0, epsrhoF=0.0,
-                 pi_src=0.0):
+                 pi_src=0.0, eps_c=None):
         self.N, self.L, self.eps, self.W, self.mu, self.T = N, L, eps, W, mu, T
+        self.eps_c = eps if eps_c is None else eps_c       # eps is the virgin porosity eps_g_v
         self.Kv, self.Kc, self.p0 = Kv, Kc, p0
         self.pw = pw if callable(pw) else (lambda t, v=pw: v)
         self.open_face = open_face
@@ -84,8 +88,10 @@ class Slab:
         """Gamma / p of a cell"""
         return self.W * (self.Kc + (self.Kv - self.Kc) * (1.0 - chi)) / (R * self.T * self.mu)
 
-    def eta(self):
-        return self.eps * self.W / (R * self.T)
+    def eta(self, chi=0.0):
+        """eta of a cell at progress chi (eps_c + 0 (1 - chi) = eps exactly when eps_c = eps: the constant of before)"""
+        e = self.eps_c + (self.eps - self.eps_c) * (1.0 - chi)
+        return e * self.W / (R * self.T)
 
     def rate(self, chi):
         return self.epsrhoF * self.kappa() * (1.0 - chi) ** self.m + self.pi_src
@@ -137,7 +143,7 @@ def from_case(case, table=False):
             pw = (lambda t, q=pw, a=amp, P=per: q * (1.0 + a * math.sin(2.0 * math.pi * t / P)))
         return meta, Slab(meta["ncells"], meta["L"], meta["eps"], meta["W"], meta["mu"], meta["T0"], meta["Kv"],
                           meta["Kc"], meta["p0"], pw, open_face=1, A=meta["A"], E=0.0, m=1.0,
-                          epsrhoF=meta["epsrhoF"], pi_src=meta["pi_src"])
+                          epsrhoF=meta["epsrhoF"], pi_src=meta["pi_src"], eps_c=meta.get("eps_c"))
     raise ValueError("darcy_ref has no model of a %s case" % kind)
 
 
@@ -157,7 +163,6 @@ def inflow(sl, p, ac, q, aw):
 def reference(sl, t_out, dt_ref, newton_tol=1.0e-14):
     """p at every time of t_out (ascending, > 0) by the fully implicit TR-BDF2 described above"""
     N, dx, V = sl.N, sl.dx, sl.dx
-    e = sl.eta()
     p = [sl.p0] * N
     t = 0.0
     outs = []
@@ -184,6 +189,7 @@ def reference(sl, t_out, dt_ref, newton_tol=1.0e-14):
     def stage(const, coef, tc, guess):
         """solve e p V - coef F(p; tc) = const by Newton"""
         chi = sl.chi_at(tc)
+        e = sl.eta(chi)
         ac = [sl.a(chi)] * N
         q = sl.pw(tc)
         aw = sl.a(chi)
@@ -207,7 +213,8 @@ def reference(sl, t_out, dt_ref, newton_tol=1.0e-14):
             pin = sl.rate(chin)
             pig = sl.rate(sl.chi_at(t + GAM * h))
             pi1 = sl.rate(sl.chi_at(t + h))
-            Gn = [e * x * V for x in p]
+            en = sl.eta(chin)
+            Gn = [en * x * V for x in p]
             pg, Fg = stage([Gn[i] + DD * h * (Fn[i] + pin * V) + DD * h * pig * V for i in range(N)], DD * h,
                            t + GAM * h, p)
             p, _ = stage([Gn[i] + h * WW * (Fn[i] + pin * V + Fg[i] + pig * V) + DD * h * pi1 * V for i in range(N)],
@@ -229,8 +236,8 @@ def be_step(sl, st, h):
     q = sl.pw(st["t"] + h)
     ac = [sl.a(c) for c in st["chi"]]
     aw = sl.a(st["chi"][sl.oc])
-    en = sl.eta()
-    es = [eta_star(en, x) for x in st["eta_prev"]]
+    en = [sl.eta(c) for c in st["chi"]]
+    es = [eta_star(en[i], st["eta_prev"][i]) for i in range(N)]
     chi1 = [adv(c, kap, sl.m, h) for c in st["chi"]]
     P1 = [sl.epsrhoF * (chi1[i] - st["chi"][i]) + sl.pi_src * h for i in range(N)]
     lo, dg, up = [0.0] * N, [es[i] * V / h for i in range(N)], [0.0] * N
@@ -247,16 +254,16 @@ def be_step(sl, st, h):
     rhs[c] += cw * q
     p1 = thomas(lo, dg, up, rhs)
     # Darcy_Mass_Correction: realised - predicted = 0 here (the exact propagator at frozen T in both)
-    return {"p": p1, "chi": chi1, "eta_st": es, "eta_prev": [en] * N, "t": st["t"] + h}
+    return {"p": p1, "chi": chi1, "eta_st": es, "eta_prev": en, "t": st["t"] + h}
 
 
 def be_seq(sl, dts):
     """FUSS's backward Euler on the step sequence dts (a new run: the doubled first step); {round(t, 9): p}"""
     N = sl.N
-    e = sl.eta()
+    e = sl.eta(0.0)
     st = {"p": [sl.p0] * N, "chi": [0.0] * N, "eta_st": [e] * N, "eta_prev": [e] * N, "t": 0.0}
     s1 = be_step(sl, st, dts[0])
-    st["eta_prev"] = [2.0 * e - e] * N          # 2 eta(chi^0) - eta(chi(first pass)): eta does not depend on chi here
+    st["eta_prev"] = [2.0 * e - sl.eta(c) for c in s1["chi"]]    # 2 eta(chi^0) - eta(chi of the first pass)
     del s1
     out = {}
     for h in dts:

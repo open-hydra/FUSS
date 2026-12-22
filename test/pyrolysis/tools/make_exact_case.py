@@ -23,7 +23,9 @@ k 0.4, rho_v 280; gas M 0.022, mu 3e-5, h = 1000 (T - 298.15), eps_g 0.8):
                       exchange and its own p_w), face 2 sealed; ONE reaction of phase 2 running from t = 0 in
                       every cell (threshold 250 K, A --A, E 0, order 1, F --F); the solid tables frozen
                       (factor 1e12); --pi-source the TEST ONLY constant production; K_v = K_c = 1.27e-9
-                      unless given. --nblocks N writes N unconnected copies of the slab in one deck, at the
+                      unless given; --eps-c the char porosity eps_g_c (the virgin one stays the tables' 0.8: the
+                      storage coefficient eta = eps(chi) W/(R T) moves with the reaction), --char-k a factor of the
+                      char table's k (the step dt = vnn rho_s cp_s/(k_s G) shrinks as the solid chars). --nblocks N writes N unconnected copies of the slab in one deck, at the
                       same coordinates (so every copy's geometry, and its time step, is the one-block slab's
                       bit for bit); --join 1-2 puts block 2 after block 1 along x, joined by a 101 face
                       (block 2's face 2 sealed).
@@ -114,6 +116,44 @@ def freeze_solid(path, factor):
             out.append(" ".join("%.9E" % x if i else "%.1f" % x for i, x in enumerate(v)) + "\n")
         else:
             out.append(s)
+    with open(path, "w") as fh:
+        fh.write("".join(out))
+
+
+def set_key(path, key, value):
+    """Replace the value of the one `key value` line of a pyrolysis.dat"""
+    out, n = [], 0
+    for s in open(path):
+        tok = s.split("//", 1)[0].split()
+        if len(tok) >= 2 and tok[0] == key:
+            out.append("%s %r\n" % (key, value))
+            n += 1
+        else:
+            out.append(s)
+    if n != 1:
+        die("%s: %d lines of key %s (want 1)" % (path, n, key))
+    with open(path, "w") as fh:
+        fh.write("".join(out))
+
+
+def scale_k(path, factor):
+    """Scale the k columns (ki kj kk) of every row of a solid table by `factor`"""
+    out, n = [], 0
+    for s in open(path):
+        tok = s.split()
+        if len(tok) == 8:
+            try:
+                v = [float(t) for t in tok]
+            except ValueError:
+                out.append(s)
+                continue
+            v[3] *= factor; v[4] *= factor; v[5] *= factor
+            out.append(" ".join("%.9E" % x if i else "%.1f" % x for i, x in enumerate(v)) + "\n")
+            n += 1
+        else:
+            out.append(s)
+    if n == 0:
+        die("%s: no table row" % path)
     with open(path, "w") as fh:
         fh.write("".join(out))
 
@@ -226,6 +266,20 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
             freeze_solid(os.path.join(case, "INPUT", f), args.freeze)
     if args.h_datum != 0.0:
         shift_gas_datum(os.path.join(case, "INPUT", "gas.dat"), args.h_datum)
+    # with F = 0, rho_c = rho_v and FUSS holds tau = 1 (Tau_Of, hbar_guard): the char porosity and the char k would be
+    # silently unused
+    if (args.eps_c is not None or args.char_k != 1.0) and args.F <= 0.0:
+        die("--eps-c and --char-k need --F > 0 (with F = 0 FUSS holds the virgin state, tau = 1)")
+    eps_c = eps
+    if args.eps_c is not None:
+        if not 0.0 < args.eps_c <= 1.0:
+            die("--eps-c %r is not in (0, 1]" % args.eps_c)
+        eps_c = args.eps_c
+        set_key(pyro, "eps_g_c", eps_c)
+    if args.char_k != 1.0:
+        if args.char_k <= 0.0:
+            die("--char-k %r is not > 0" % args.char_k)
+        scale_k(os.path.join(case, "INPUT", "char.dat"), args.char_k)
     pws = [float(v) for v in args.pw.split(",")] if args.pw else [args.p_wall] * nb
     if len(pws) != nb:
         die("--pw gives %d values for %d blocks" % (len(pws), nb))
@@ -328,6 +382,9 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
                 nb, nx, T0, args.face1, ", blocks 1-2 joined by 101" if join else ""),
             "one reaction of phase 2 from t = 0 (A %g /s, E 0, F %g), K_v %g, K_c %g, pi-source %g, to %g s, vnn %g" % (
                 args.A, args.F, args.Kv, args.Kc, args.pi_source, tend, args.vnn)]
+    if eps_c != eps or args.char_k != 1.0:      # (the decks without them keep their case.json byte for byte)
+        head.append("eps_g_v %g, eps_g_c %g, char k x %g" % (eps, eps_c, args.char_k))
+        meta.update({"eps_c": eps_c, "char_k": args.char_k})
     io = ["[FUSS-IO]", "sol-diter = 1", "sol-dtime = 1e30", "sol-overwrite = false", "sol-format    = tecplot ascii",
           "ini-diter     = 100000000"]
     if args.face1 == 307:
@@ -378,6 +435,10 @@ def main():
                     help="kinetic_slab: the factor of the solid tables' cp, h, k (freeze_solid; 1 keeps them as tabulated)")
     ap.add_argument("--h-datum", type=float, default=0.0,
                     help="kinetic_slab: a constant added to the gas table's h [J/kg] (a datum shift of the same gas)")
+    ap.add_argument("--eps-c", type=float, default=None,
+                    help="kinetic_slab: the char porosity eps_g_c (default the tables' eps_g_v: a constant eta)")
+    ap.add_argument("--char-k", type=float, default=1.0,
+                    help="kinetic_slab: a factor of the char table's k (default 1: the step does not depend on chi)")
     ap.add_argument("--nblocks", type=int, default=1, help="kinetic_slab: copies of the slab in the deck")
     ap.add_argument("--face1", type=int, choices=[302, 303, 306, 307], default=302,
                     help="kinetic_slab: the open face's type (306/307: a wall pressure that moves, --pw-wave)")
@@ -394,6 +455,8 @@ def main():
         args.Kc = 1.27e-9 if args.kind == "kinetic_slab" else 1.0e-11
     if args.Kv is None:
         args.Kv = 1.27e-9 if args.kind == "kinetic_slab" else 1.0e-18
+    if args.kind != "kinetic_slab" and (args.eps_c is not None or args.char_k != 1.0):
+        die("--eps-c and --char-k are kinetic_slab options")
 
     for f in mc.TABLE_FILES:
         if not os.path.isfile(os.path.join(args.tables, f)):

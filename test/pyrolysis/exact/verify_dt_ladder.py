@@ -2,6 +2,7 @@
 """verify_dt_ladder.py -- the time-step ladders of the type-2 pressure step.
 
     verify_dt_ladder.py <kind> <rung dir>... [--order P] [--be-run DIR] [--tmin T] [--ref-div N] [--self-check]
+                        [--steps] [--min-step-change X]
 
 The rungs are one make_exact_case.py case (kind pressure_transient or kinetic_slab) run at successive --vnn, coarsest
 first. Per rung, e = max over its field files with t >= t_min of max_i |p - p_ref|, divided by dp = p_w - p0 for
@@ -19,6 +20,9 @@ step sequence (darcy_ref.be_seq) against DIR's field files. Its bound is a MEASU
 With it, the non-vacuity line: the finest rung's e must be >= 10 x the validity bound (pressure_transient), so that the
 ladder measures the time error and not the replica's distance to FUSS.
 --self-check also integrates the reference at dt_ref / 2 and prints the difference (the reference's own error).
+--steps prints, per rung, the range of the step ratios h_n/h_(n-1) of its darcy.txt; --min-step-change X (implies
+--steps) also requires max_n |h_n/h_(n-1) - 1| >= X on every rung: the condition of a deck built for steps that vary
+(a property of the deck, not a tolerance on its solution).
 Python 3.6, no numpy. FUSS_GATE_SELFTEST=1 empties the order band (tools/conv_rule.py).
 """
 import argparse
@@ -57,6 +61,8 @@ def main():
     ap.add_argument("--tmin", type=float, default=None)
     ap.add_argument("--ref-div", type=int, default=32)
     ap.add_argument("--self-check", action="store_true")
+    ap.add_argument("--steps", action="store_true")
+    ap.add_argument("--min-step-change", type=float, default=None)
     a = ap.parse_args()
     if len(a.rungs) < 2:
         sys.exit("verify_dt_ladder: at least two rungs")
@@ -92,6 +98,23 @@ def main():
                                                                        unit))
     ok, text = conv_rule.check("e [%s]" % unit, errs, [1.0 / v for v in vnn], a.order)
     print("  (order) %s  %s" % (text, "PASS" if ok else "FAIL"))
+    if a.steps or a.min_step_change is not None:
+        parts, sok = [], True
+        for c, v in zip(a.rungs, vnn):
+            h = dr.darcy_steps(c)
+            rr = [y / x for x, y in zip(h[:-1], h[1:])]
+            if not rr:
+                sys.exit("verify_dt_ladder: %s has fewer than two steps" % c)
+            dev = max(abs(x - 1.0) for x in rr)
+            parts.append("vnn %g [%.6f, %.6f]" % (v, min(rr), max(rr)))
+            if a.min_step_change is not None and not dev >= a.min_step_change:
+                sok = False
+        if a.min_step_change is None:
+            print("  (steps) h_n/h_(n-1) per rung: %s" % "; ".join(parts))
+        else:
+            print("  (steps) h_n/h_(n-1) per rung: %s; max |h_n/h_(n-1) - 1| >= %g on every rung (the deck's "
+                  "condition)  %s" % ("; ".join(parts), a.min_step_change, "PASS" if sok else "FAIL"))
+            ok = ok and sok
     if a.be_run:
         bound, bunit, why = FLOOR[a.kind]
         # the replica's backward Euler on the forcing the run read (a moving p_w: its face table, interpolated as the
