@@ -148,7 +148,7 @@ periodic pair, not a coincidence of the mesh, produces the match).
 implicit TR-BDF2 + Newton replica of the same space discretisation at the finest step / 32
 (`test/pyrolysis/tools/darcy_ref.py`; `test/pyrolysis/exact/verify_dt_ladder.py`, gates `bench_dt_ladder_be`,
 `bench_dt_ladder_t1` … `t3`, `darcy_trbdf2_moving_pw`, `darcy_trbdf2_moving_eta`). The replica's backward Euler on the finest rung's own
-steps matches FUSS's to 2.5e-7 dp on the linear transient and to 3.5e-9 Pa on the slabs, within the measured floors
+steps matches FUSS's to 2.5e-7 dp on the linear transient and to 3.6e-9 Pa on the slabs, within the measured floors
 the gates allow (1e-6 dp, 1e-7 Pa).
 
 | Case | backward-euler: error, finest order | tr-bdf2: error, finest order |
@@ -160,8 +160,9 @@ the gates allow (1e-6 dp, 1e-7 Pa).
 | kinetic slab, F = 0.1, `eps_g_c` 0.95 against `eps_g_v` 0.8 (the storage coefficient moves with the reaction) | — | 6.15e-3 … 9.51e-5 Pa, 2.01 |
 | the same with the char's k × 4: the step shrinks as the solid chars, `h_n/h_(n-1)` down to 0.806 (coarsest) … 0.970 (finest) | — | 1.71e-3 … 2.48e-5 Pa, 1.99 |
 
-Cost: the solver's wall time per step (its own timer, one thread on one core, the two schemes run alternately, three
-runs each in two sets), `tr-bdf2` over backward Euler: 1.87 on `darcy/ATC2-chemistryOff-type2` (27527 steps) and 1.83
+Cost: the solver's wall time per step (its own timer, one thread pinned to one efficiency core of an Intel Core
+i9-13900K, the release build of gfortran 12.2.1, the two schemes run alternately, three runs each in two sets),
+`tr-bdf2` over backward Euler: 1.87 on `darcy/ATC2-chemistryOff-type2` (27527 steps) and 1.83
 on `lit/baum_atreya2007/full_N100` (3422 steps). Both schemes take the same steps.
 
 ## Exact-solution benchmarks of the type-2 closure

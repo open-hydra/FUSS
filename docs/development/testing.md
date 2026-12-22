@@ -181,7 +181,7 @@ case's own `verify.py` and evaluates the references as the gate does, and prints
 the numbers its gate grades. After the gates it reads, regenerate them with
 
 ```bash
-ctest --test-dir build -R '^Gate_(Pyrolysis|PyrolysisTwoLayer|Darcy0d|DarcyAtc2ChemistryOff|Bench.*|AblationAtc21)$'
+ctest --test-dir build -R '^Gate_(Pyrolysis|PyrolysisTwoLayer|Darcy0d|DarcyAtc2ChemistryOff|BenchBaumAtreya|BenchZhang2010|BenchPressureTransient|BenchTranspiration|BenchSharpFront|AblationAtc21)$'
 python3 test/pyrolysis/tools/plot_vv.py --runs build/test/runs/gates --out docs/vv/images   # --only <page>
 ```
 

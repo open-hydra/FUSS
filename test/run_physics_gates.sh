@@ -1415,13 +1415,15 @@ gate_darcy_trbdf2_restart307_moving () {
 }
 
 # trbdf2_leg GATE -- the tr-bdf2 leg of an existing gate: gate_GATE with FUSS_GATE_TRBDF2=1 (the key in every
-# type-2 deck it stages or generates), under its own bounds; KEYNUM gains the fallback steps summed over the darcy.txt
-# of its tr-bdf2 runs. Non-vacuity: at least one run printed the set-up line `time-scheme  tr-bdf2`
+# type-2 deck it stages or generates), under its own bounds; KEYNUM gains the steps that fell back (a step once, however
+# many of its blocks fell back), summed over the darcy.txt of its tr-bdf2 runs. Non-vacuity: at least one run printed
+# the set-up line `time-scheme  tr-bdf2`
 trbdf2_leg () {
   local g=$1 rc nf runs
   FUSS_GATE_TRBDF2=1 "gate_$g"; rc=$?
   runs=$(grep -rlE --include=run.log 'time-scheme +tr-bdf2' "$WORK/$g" 2>/dev/null | wc -l)
-  nf=$(find "$WORK/$g" -name darcy.txt -path '*OUTPUT*' -exec awk '!/^#/ && NF == 12 {s += $10} END {print s + 0}' {} + \
+  nf=$(find "$WORK/$g" -name darcy.txt -path '*OUTPUT*' \
+         -exec awk 'FNR == 1 {delete s} !/^#/ && NF == 12 && $10 > 0 && !($1 in s) {s[$1]; n++} END {print n + 0}' {} + \
          2>/dev/null | awk '{s += $1} END {print s + 0}')
   KEYNUM="$KEYNUM; tr-bdf2 runs $runs, fallback steps $nf"
   [ "$runs" -gt 0 ] || { KEYNUM="$KEYNUM (no tr-bdf2 run: vacuous)"; return 1; }

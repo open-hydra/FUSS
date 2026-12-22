@@ -34,7 +34,11 @@
 OUTPUT/darcy.txt of a tr-bdf2 run has twelve columns, backward Euler's six first:
   iter time block sweeps resid dp_last sweeps_g picard comp fallback pmin pmax
 (pmin, pmax: the extremes of the block's checked stage pressures / p-ref; fallback: 0/1 of the block's component).
-Every check is exact (integers, the table bounds, byte-equal values); no bound is a FUSS-measured number.
+Every check is exact (integers, the table bounds, byte-equal values) but three: blocks (b), restart (r) and
+restart307 (r) bound a tr-bdf2 difference by 10 x the same difference of a backward-Euler pair of runs, a MEASURED
+FLOOR (labelled so where printed). The factor 10 is a chosen margin: its mechanism is not named, no argument bounds
+the round-off of the tr-bdf2 pair by the backward-Euler pair's. Where the backward-Euler pair is bit-identical (0) the
+bound is exact identity.
 Every run checked must have taken the tr-bdf2 step: its log carries the set-up line `time-scheme  tr-bdf2` and its
 darcy.txt a nonzero sweeps_g (non-vacuity). Python 3.6, no numpy.
 """
@@ -152,7 +156,7 @@ def cmd_fallback(case):
     ok = ok and good
     print("  (b) end-of-step p over %d field zone(s): [%.6e, %.6e] Pa inside the gas table [%.6e, %.6e] Pa  %s" % (
         nf, pmin, pmax, lev[0], lev[-1], "PASS" if good else "FAIL"))
-    nfall = sum(r["fallback"] for r in rows)
+    nfall = len(set(r["iter"] for r in rows if r["fallback"] == 1))      # a step once, however many blocks fell back
     print("  (c) fallback steps %d of %d (reported, not bounded)" % (nfall, len(set(r["iter"] for r in rows))))
     return ok
 
