@@ -118,6 +118,7 @@ The tests of `test/input-io/` run scripts on copies of the cases. Each prints on
 | `MPIExitCodes` | `needs-mpi` | both ranks print the STOP line and exit with 1, on input, `bc.txt`, initial-condition and runtime errors |
 | `MPIRestart` | `needs-mpi` | the split restart on 2 ranks, also with two grid levels |
 | `MPIRestart307` | `needs-mpi` | the exchange history of a 307 face under `time-scheme = tr-bdf2` (a two-block slab with a moving wall pressure): 1 rank against 2 ranks with the face's block on rank 0 and on rank 1, byte for byte; the split restart on 2 ranks, the face on rank 1 (`energy-budget.txt` on its state columns, and its gas outflow total from the restart on, within a round-off bound) |
+| `MPITrbdf2Fallback` | `needs-mpi` | the fallback of `time-scheme = tr-bdf2` to backward Euler, decided per set of blocks joined by 101 faces (three blocks, two joined; a wall-pressure drop makes the joined pair fall back on the first step): 1 rank against 2 and 3 ranks with the pair split across the ranks, byte for byte, `darcy.txt` included |
 | `MPIDecompositionMap` | `needs-mpi` | reordered blocks on 2 and 4 ranks write the files of the serial run; a map for 3 ranks stops a 2-rank run |
 
 ---

@@ -215,6 +215,8 @@ if (USE_MPI)
   fuss_add_mpi_script(MPIRestart           input-io/mpi-restart.sh        300 "needs-mpi;implementation")
   # the exchange history of a 307 face under tr-bdf2 on 2 ranks (the face on rank 0 and on rank 1) and its restart there
   fuss_add_mpi_script(MPIRestart307        input-io/mpi-restart-307.sh    300 "needs-mpi;implementation")
+  # the tr-bdf2 fallback of a set of joined blocks split across 2 and 3 ranks, byte for byte against 1 rank
+  fuss_add_mpi_script(MPITrbdf2Fallback    input-io/mpi-trbdf2-fallback.sh 300 "needs-mpi;implementation")
   fuss_add_mpi_script(MPIDecompositionMap  input-io/mpi-decomposition-map.sh 300 "needs-mpi;implementation")
 endif()
 
