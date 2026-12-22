@@ -98,6 +98,9 @@ module FUSS_Advanced_Types_m
     ! extrapolates its production rate to mid-step. eta_prev, eta_st and
     ! T_prev are restarted.
     real(R8), dimension(:,:,:),   allocatable :: p_pg, p_pgO, p_new, eta_pg, eta_prev, eta_st, eta_stO, pi_pg, T_prev
+    ! plan 18 (time-scheme = tr-bdf2): p^(n-1), eta_st^(n-1) and the previous step's dt, the history of the stage
+    ! predictions (allocated only then: field list)
+    real(R8), dimension(:,:,:),   allocatable :: p_prev, eta_st_prev, dt_prev
     real(R8), dimension(:,:,:,:), allocatable :: u_pg, gam_pg
     ! FAS multigrid (coarse levels, cycle /= none): forcing and the restricted state in h
     real(R8), dimension(:,:,:), allocatable :: fas_f           ! Volume-integrated forcing P_k
@@ -157,6 +160,12 @@ module FUSS_Advanced_Types_m
     ! flux BC_Connection put into the residual, and (type 2) the Darcy mass
     ! and enthalpy fluxes of the face, written to interface-flux.txt
     real(R8) :: q_if = 0d0, qm_if = 0d0, qh_if = 0d0
+    ! plan 18 (time-scheme = tr-bdf2; set and read only then): an open face's wall value and wall tensor of the
+    ! step's three states n, gamma, n+1 (qst, gw), its b-weighted inflow over the step [kg/s] (mbar); a 101
+    ! record's b-weighted halves of the face flow (aif: this cell's Gamma, the neighbour's); a 307 face's last two
+    ! exchange values, their times and how many it holds (pwh, twh, nwh)
+    real(R8) :: qst(3) = 0d0, gw(9,3) = 0d0, mbar = 0d0, aif(2) = 0d0, pwh(2) = 0d0, twh(2) = 0d0
+    integer  :: nwh = 0
   end type FUSS_bc_type
 
   !> A pair of periodic faces (201): face f of block b takes as ghost cells the cells of face fs of block bs, moved by

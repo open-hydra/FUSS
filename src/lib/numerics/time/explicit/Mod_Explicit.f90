@@ -26,7 +26,8 @@ contains
     use FUSS_Lib_Ghost,      only: Fill_Ghost_Cell, Fill_Ghost_chi
     use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Stage, Pyrolysis_Budget_Rewind
     use FUSS_Mod_Darcy,      only: Solve_Pressure, Darcy_First_Step_Pending, &
-                                   Darcy_First_Step_History, Darcy_Restore_State, Darcy_Mass_Correction
+                                   Darcy_First_Step_History, Darcy_Restore_State, Darcy_Mass_Correction, &
+                                   Darcy_Stage_Wall_Pressures
     use FUSS_Mod_Fluxes,     only: Fluxes
     use FUSS_Mod_BC_Fluxes,  only: BC_Fluxes
     use FUSS_Mod_Newstate,   only: RK_Newstate
@@ -88,6 +89,9 @@ contains
     ! Ablating walls (plan 08): the env values at t^(n+1), before the type-2
     ! pressure solve reads the faces' p_w. Serial, outside the parallel region.
     call Ablation_Update_Env ( domain(level), t_np1 )
+    ! plan 18 (time-scheme = tr-bdf2): the open faces' wall values at t^n, t^n + gamma dt, t^(n+1)
+    ! (dt = t^(n+1) - t^n: zero in a run that does not advance the clock, whose walls then stay at t^n)
+    if ( obj_darcy%trbdf2 ) call Darcy_Stage_Wall_Pressures ( domain(level), t_n, t_np1 - t_n )
 
     !$omp parallel
 
@@ -503,7 +507,7 @@ contains
   !> Copy_State overwrites TO. Inside the parallel region.
   subroutine Darcy_Shift_History ( domain )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_sim_param
+    use FUSS_Config_Types_m, only: obj_sim_param, obj_darcy
     use FUSS_Mod_MPI, only: is_local_block
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
@@ -521,6 +525,22 @@ contains
       enddo; enddo; enddo
       !$omp end do
     enddo
+    ! plan 18 (time-scheme = tr-bdf2): p^(n-1) and eta_st^(n-1) from p_pgO and eta_stO, which still hold the
+    ! previous step's start values; dt_prev is set at the end of Solve_Pressure_TR (dtlocal holds THIS step's
+    ! dt here already: Compute_dt / Set_Global_dt ran first)
+    if ( obj_darcy%trbdf2 ) then
+      do b = 1, domain % nb
+        if (.not. is_local_block(b)) cycle
+        !$omp do collapse(3)
+        do k = 1, domain % blk(b) % dim(3)
+        do j = 1, domain % blk(b) % dim(2)
+        do i = 1, domain % blk(b) % dim(1)
+          domain % blk(b) % p_prev (i,j,k)      = domain % blk(b) % p_pgO (i,j,k)
+          domain % blk(b) % eta_st_prev (i,j,k) = domain % blk(b) % eta_stO (i,j,k)
+        enddo; enddo; enddo
+        !$omp end do
+      enddo
+    endif
 
   end subroutine Darcy_Shift_History
 

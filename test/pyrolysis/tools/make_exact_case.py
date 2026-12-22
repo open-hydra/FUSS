@@ -22,9 +22,11 @@ k 0.4, rho_v 280; gas M 0.022, mu 3e-5, h = 1000 (T - 298.15), eps_g 0.8):
                       isothermal at T0 = 298.15 K (h_g = 0), face 1 open (302 at T0, or --face1 303 with no heat
                       exchange and its own p_w), face 2 sealed; ONE reaction of phase 2 running from t = 0 in
                       every cell (threshold 250 K, A --A, E 0, order 1, F --F); the solid tables frozen
-                      (factor 1e12); --pi-source the TEST ONLY constant production. --nblocks N writes N
-                      unconnected copies of the slab in one deck (block b at y + (b - 1) 0.5 m), --join 1-2
-                      puts block 2 after block 1 along x, joined by a 101 face (block 2's face 2 sealed).
+                      (factor 1e12); --pi-source the TEST ONLY constant production; K_v = K_c = 1.27e-9
+                      unless given. --nblocks N writes N unconnected copies of the slab in one deck, at the
+                      same coordinates (so every copy's geometry, and its time step, is the one-block slab's
+                      bit for bit); --join 1-2 puts block 2 after block 1 along x, joined by a 101 face
+                      (block 2's face 2 sealed).
 
 Usage: make_exact_case.py <case-dir> --kind KIND --tables <iso-dir> [options, see --help]
 Python 3.6, no third-party modules; imports make_case.py, make_darcy_case.py, darcy_exact.py.
@@ -215,10 +217,10 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
     blocks, specs = [], []
     for b in range(1, nb + 1):
         if join and b == 2:
-            xs, yoff = [L + x for x in xs0], 0.0
+            xs = [L + x for x in xs0]
         else:
-            xs, yoff = list(xs0), 0.5 * ((b - 1) if not join or b == 1 else (b - 2))
-        ys = [yoff + DY * j for j in range(NY + 1)]
+            xs = list(xs0)
+        ys = [DY * j for j in range(NY + 1)]
         blocks.append((xs, ys, [0.0, DZ]))
         if args.face1 == 302:
             f1 = (302, mdc.VAL_FMT % T0)
@@ -297,8 +299,8 @@ def main():
     ap.add_argument("--Ts", type=float, default=1200.0)
     ap.add_argument("--Tp", type=float, default=600.0)
     ap.add_argument("--A", type=float, default=None, help="pre-exponential factor (default 1e9; kinetic_slab 0.05)")
-    ap.add_argument("--Kc", type=float, default=1.0e-11)
-    ap.add_argument("--Kv", type=float, default=1.0e-18)
+    ap.add_argument("--Kc", type=float, default=None, help="char permeability (default 1e-11; kinetic_slab 1.27e-9)")
+    ap.add_argument("--Kv", type=float, default=None, help="virgin permeability (default 1e-18; kinetic_slab 1.27e-9)")
     # kinetic_slab (also --A, --Kc, --Kv, --tend, --vnn; --ncells defaults to 16 there)
     ap.add_argument("--F", type=float, default=0.5, help="kinetic_slab: the reaction's gas fraction F")
     ap.add_argument("--pi-source", type=float, default=0.0, help="kinetic_slab: [FUSS-Darcy] pi-source (TEST ONLY)")
@@ -312,6 +314,10 @@ def main():
         args.ncells = 16 if args.kind == "kinetic_slab" else 40
     if args.A is None:
         args.A = 0.05 if args.kind == "kinetic_slab" else 1.0e9
+    if args.Kc is None:
+        args.Kc = 1.27e-9 if args.kind == "kinetic_slab" else 1.0e-11
+    if args.Kv is None:
+        args.Kv = 1.27e-9 if args.kind == "kinetic_slab" else 1.0e-18
 
     for f in mc.TABLE_FILES:
         if not os.path.isfile(os.path.join(args.tables, f)):

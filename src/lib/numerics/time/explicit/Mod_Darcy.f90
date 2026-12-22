@@ -40,6 +40,7 @@ module FUSS_Mod_Darcy
   public :: Darcy_Energy_Flux, Darcy_Residual, Darcy_Update_Velocity, Darcy_Print_Setup, Darcy_Is_Open
   public :: Darcy_First_Step_Pending, Darcy_First_Step_History, Darcy_Restore_State
   public :: Darcy_Mass_Correction
+  public :: Darcy_Stage_Wall_Pressures
 
   !> A new run's first step has no history for the mid-step extrapolations
   !> of Solve_Pressure (T_prev = T, eta^(n-1) = eta^n): Explicit_Step runs
@@ -61,6 +62,13 @@ module FUSS_Mod_Darcy
     real(R8), allocatable :: cq(:,:,:)     ! quasi-steady: gas released but not yet expelled at the step start [kg/m3]
     real(R8), allocatable :: dgx(:,:,:)    ! line-implicit: the part of dgl from the faces across the lines
     real(R8), allocatable :: cx(:,:,:,:)   ! line-implicit: C of the cross faces, (- first, + first, - second, + second)
+    ! plan 18 (time-scheme = tr-bdf2; allocated only then, in Darcy_Setup_Blocks)
+    real(R8), allocatable :: f0(:,:,:)     ! F_0 [kg/s]: net inflow at (p^n, Gamma_0), the explicit part of both stages
+    real(R8), allocatable :: xs(:,:,:)     ! X_c [kg/s]: the stage's explicit cell term, in place of pi V
+    real(R8), allocatable :: etac(:,:,:)   ! eta_c: the stage's storage coefficient [kg/m3/Pa]
+    real(R8), allocatable :: e1(:,:,:)     ! eta_1: stage 1's coefficient, the eta_st of the step
+    real(R8), allocatable :: flx(:,:,:)    ! net inflow [kg/s] of the last Assemble_Stage pass (F_gamma after stage gamma)
+    real(R8), allocatable :: af(:,:,:,:)   ! (6, cell): b-weighted one-sided face sums a_L, a_R of the cell's +i, +j, +k face
   end type darcy_work_t
   type(darcy_work_t), allocatable, save :: wk(:)
 
@@ -88,6 +96,26 @@ module FUSS_Mod_Darcy
   ! values. Group g's corrections at gdoff(g) + 1..gnpos(g), ndl in all.
   integer,  allocatable, save :: gpart(:), gconn(:), gdoff(:)
   integer,  save :: glen = 0, ndl = 0
+
+  ! plan 18 (time-scheme = tr-bdf2: obj_darcy%trbdf2, set in FUSS_setup, false under quasi-steady): the TR-BDF2
+  ! pressure step (Solve_Pressure_TR). Its constants gamma = 2 - sqrt 2, d = gamma/2, w = sqrt 2/4 (the weights
+  ! of the states n, gamma, n+1 are w, w, d), the Picard re-solves per stage (P18-D6 = PICARD1; 0 = EXTRAP).
+  real(R8), parameter :: TR_G = 2.0d0 - sqrt(2.0d0), TR_D = 1.0d0 - sqrt(0.5d0), TR_W = 0.25d0 * sqrt(2.0d0)
+  integer,  parameter :: TR_NPICARD = 1
+  ! The components of the 101 graph (P18-D3a = GROUP): the blocks joined through block connections, periodic
+  ! faces included (IO_BC reads a 201 face as a 101 record with per /= 0); cmp(b) = 1..ncmp, the same on every
+  ! rank. The backward-Euler fallback is decided per component.
+  integer,  allocatable, save :: cmp(:)
+  integer,  save :: ncmp = 0
+  ! Per block, the checks of this step's stage solves (fallb: 1 = a stage pressure outside the gas table of its
+  ! cell's material, or a stored gas eta_c p <= 0; pminb, pmaxb: the extremes of the checked pressures / p-ref),
+  ! the decision of its component (act: re-solved by backward Euler), the stage-1 residual kept for darcy.txt;
+  ! fall_blk, pmin_blk, pmax_blk are the team's reduction targets, any_fall the step's decision.
+  real(R8), allocatable, save :: fallb(:), pminb(:), pmaxb(:), resb1(:)
+  logical,  allocatable, save :: act(:)
+  real(R8), save :: fall_blk = 0.0d0, pmin_blk = 0.0d0, pmax_blk = 0.0d0, dp1 = 0.0d0
+  integer,  save :: nsw_g = 0, nsw_1 = 0, nsw_be = 0
+  logical,  save :: any_fall = .false.
 
 contains
 
@@ -222,6 +250,22 @@ contains
       wk(b)%dgx = 0.0d0 ; wk(b)%cx  = 0.0d0
     enddo
 
+    ! plan 18: the tr-bdf2 work arrays, the components of the 101 graph and the per-block checks
+    if ( obj_darcy%trbdf2 ) then
+      do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) cycle
+        ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2) ; nk = domain%blk(b)%dim(3)
+        allocate( wk(b)%f0(ni,nj,nk), wk(b)%xs(ni,nj,nk), wk(b)%etac(ni,nj,nk), wk(b)%e1(ni,nj,nk), &
+                  wk(b)%flx(ni,nj,nk), wk(b)%af(6,ni,nj,nk) )
+        wk(b)%f0 = 0.0d0 ; wk(b)%xs = 0.0d0 ; wk(b)%etac = 0.0d0 ; wk(b)%e1 = 0.0d0 ; wk(b)%flx = 0.0d0
+        wk(b)%af = 0.0d0
+      enddo
+      call Setup_Components ( domain )
+      if ( allocated(fallb) ) deallocate( fallb, pminb, pmaxb, resb1, act )
+      allocate( fallb(domain%nb), pminb(domain%nb), pmaxb(domain%nb), resb1(domain%nb), act(domain%nb) )
+      fallb = 0.0d0 ; pminb = 0.0d0 ; pmaxb = 0.0d0 ; resb1 = 0.0d0 ; act = .false.
+    endif
+
     ! a block on another rank that is the source of a connection into a block of
     ! this one (plan 11 stage 3): the energy pass reads its h_g Gamma at the
     ! source cells, which Exchange_G_Halo brings every stage
@@ -248,7 +292,7 @@ contains
   !> and is filled later by Darcy_Update_Velocity.
   subroutine Darcy_Init_Cells ( domain )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_sim_param
+    use FUSS_Config_Types_m, only: obj_sim_param, obj_darcy
     use FUSS_Lib_Pyrolysis,  only: Darcy_Cell_Coeffs
     use FUSS_Mod_MPI,        only: is_local_block
     implicit none
@@ -272,6 +316,12 @@ contains
         domain%blk(b)%gam_pg(:,i,j,k) = Pack9( Gam )
         domain%blk(b)%pi_pg(i,j,k)    = 0.0d0
         domain%blk(b)%p_pgO(i,j,k)    = domain%blk(b)%p_pg(i,j,k)
+        if ( obj_darcy%trbdf2 ) then
+          ! plan 18: the tr-bdf2 history; negative = none (a new run, or a file without it: P18-D4a ACCEPT).
+          ! dt_prev < 0 stays: Solve_Pressure_TR then takes the linear eta_gamma for one step.
+          if ( domain%blk(b)%p_prev(i,j,k)      < 0.0d0 ) domain%blk(b)%p_prev(i,j,k)      = domain%blk(b)%p_pg(i,j,k)
+          if ( domain%blk(b)%eta_st_prev(i,j,k) < 0.0d0 ) domain%blk(b)%eta_st_prev(i,j,k) = domain%blk(b)%eta_st(i,j,k)
+        endif
       enddo ; enddo ; enddo
     enddo
     first_step_pending = obj_sim_param%newrun
@@ -293,6 +343,7 @@ contains
   !> parallel region.
   subroutine Darcy_First_Step_History ( domain )
     use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_darcy
     use FUSS_Lib_Pyrolysis, only: Darcy_Cell_Coeffs
     use FUSS_Mod_MPI,       only: is_local_block
     implicit none
@@ -312,6 +363,12 @@ contains
                                 [b, i, j, k], eta_end, Gam, eps, rho_g, h )
         domain%blk(b)%T_prev(i,j,k)  = 2.0d0 * domain%blk(b)%TO(i,j,k) - domain%blk(b)%T(i,j,k)
         domain%blk(b)%eta_prev(i,j,k) = 2.0d0 * domain%blk(b)%eta_pg(i,j,k) - eta_end
+        if ( obj_darcy%trbdf2 ) then
+          ! plan 18 (section 3.6): the linear history of p and of the stored-gas coefficient for the second pass
+          ! (dt_prev = this step's dt: the first pass set it)
+          domain%blk(b)%p_prev(i,j,k)      = 2.0d0 * domain%blk(b)%p_pgO(i,j,k)   - domain%blk(b)%p_pg(i,j,k)
+          domain%blk(b)%eta_st_prev(i,j,k) = 2.0d0 * domain%blk(b)%eta_stO(i,j,k) - domain%blk(b)%eta_st(i,j,k)
+        endif
       enddo ; enddo ; enddo
       !$omp end do
     enddo
@@ -495,6 +552,7 @@ contains
     write(*,'(A,T35,L1,A,L1)') '   quasi-steady, klinkenberg', obj_darcy%quasi_steady, '  ', obj_darcy%klinkenberg
     if ( obj_darcy%pi_source > 0.0d0 ) &
       write(*,'(A,T35,ES12.4)') '   pi-source [kg/m3/s] (TEST)', obj_darcy%pi_source
+    if ( obj_darcy%trbdf2 ) write(*,'(A,T35,A)') '   time-scheme', 'tr-bdf2'
 
   end subroutine Darcy_Print_Setup
 
@@ -733,6 +791,12 @@ contains
 #ifdef USE_MPI
     real(R8) :: ctl(4)
 #endif
+
+    ! plan 18: time-scheme = tr-bdf2 (not quasi-steady) takes the TR-BDF2 step instead of the body below
+    if ( obj_darcy%trbdf2 ) then
+      call Solve_Pressure_TR ( domain, t_end )
+      return
+    endif
 
     ! 1. lagged coefficients and the gas production of this step (plan 07
     !    §3.3): pi = sum_r eps_rho_F_r [Advance_Reaction(chi^n, kappa(T*), dt) - chi^n]/dt
@@ -2159,5 +2223,911 @@ contains
     enddo
 
   end subroutine Darcy_Residual
+
+
+
+  ! ---------------------------------------------------------------------------
+  !  plan 18: the TR-BDF2 pressure step (time-scheme = tr-bdf2)
+  ! ---------------------------------------------------------------------------
+
+  !> plan 18 (P18-D3a = GROUP): the connected components of the graph whose nodes are the blocks and whose edges
+  !> are the block connections (every 101 record; IO_BC reads a periodic face 201 as one), into cmp(b) = 1..ncmp,
+  !> numbered from the lowest block of each. Not the correction groups of Setup_Groups: those join line-implicit
+  !> blocks only, and only where their lines continue or lie side by side, so two blocks a 101 face joins can sit
+  !> in different groups (or none); every group lies inside one component. Every rank builds the same map from the
+  !> full bc list. Serial (Darcy_Setup_Blocks).
+  subroutine Setup_Components ( domain )
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    ! Local
+    integer :: b, a, ii, head, tail
+    integer :: queue(domain%nb)
+
+    if ( allocated(cmp) ) deallocate( cmp )
+    allocate( cmp(domain%nb) )
+    cmp = 0 ; ncmp = 0
+    do b = 1, domain%nb
+      if ( cmp(b) /= 0 ) cycle
+      ncmp = ncmp + 1
+      cmp(b) = ncmp
+      queue(1) = b ; head = 1 ; tail = 1
+      do while ( head <= tail )
+        a = queue(head) ; head = head + 1
+        do ii = 1, domain%nbound
+          if ( domain%bc(ii)%type /= 101 ) cycle
+          if ( domain%bc(ii)%b == a .and. cmp(domain%bc(ii)%bs) == 0 ) then
+            cmp(domain%bc(ii)%bs) = ncmp ; tail = tail + 1 ; queue(tail) = domain%bc(ii)%bs
+          elseif ( domain%bc(ii)%bs == a .and. cmp(domain%bc(ii)%b) == 0 ) then
+            cmp(domain%bc(ii)%b) = ncmp ; tail = tail + 1 ; queue(tail) = domain%bc(ii)%b
+          endif
+        enddo
+      enddo
+    enddo
+
+  end subroutine Setup_Components
+
+
+  !> plan 18 (section 3.9): the wall value of every open face of this rank's blocks at the three states of the
+  !> step, qst(1:3) = q at t^n, t^n + gamma dt and t^(n+1). Serial, outside the parallel region, after
+  !> Ablation_Update_Env (which set bc%pw to the value of t^(n+1)); once per step, before the doubled first step.
+  subroutine Darcy_Stage_Wall_Pressures ( domain, t_n, dt )
+    use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    real(R8), intent(in) :: t_n, dt
+    ! Local
+    integer :: i
+
+    do i = 1, domain%nbound
+      if ( .not. Darcy_Is_Open( domain%bc(i)%type ) ) cycle
+      if ( .not. is_local_block( domain%bc(i)%b ) ) cycle
+      ! plan18:S5:moving-walls
+      domain%bc(i)%qst(:) = domain%bc(i)%pw
+    enddo
+
+  end subroutine Darcy_Stage_Wall_Pressures
+
+
+  !> plan 18 (T2, section 3.3): the predicted state of cell (i,j,k) of blk at the fraction c of a step of size dt:
+  !> p^ = p^n + c (p^n - p^(n-1)) (p^n where it falls below p^n/2 or leaves the gas table of the cell's material),
+  !> T^ = T^n + c (T^n - T^(n-1)), and T^(c/2) likewise for the rates (T^n where either falls below T^n/2 or
+  !> leaves the T range of the material's solid and gas tables), chi^ = Advance_Reaction(chi^n, kappa(T^(c/2)),
+  !> c dt), and dG = sum_r eps_rho_F_r (chi^_r - chi^n_r) [kg/m3], the gas the solid releases over c dt. The step
+  !> ratio is ignored (T7), as in T* and Eta_Star.
+  subroutine TR_Predict ( blk, m, i, j, k, c, dt, ph, Th, chh, dG )
+    use FUSS_Advanced_Types_m, only: FUSS_block_type
+    use FUSS_Config_Types_m,   only: obj_pyrolysis
+    use FUSS_Lib_Pyrolysis,    only: Reaction_Rate, Advance_Reaction
+    implicit none
+    type(FUSS_block_type), intent(in) :: blk
+    integer,  intent(in)  :: m, i, j, k
+    real(R8), intent(in)  :: c, dt
+    real(R8), intent(out) :: ph, Th, chh(:), dG
+    ! Local
+    integer  :: r
+    real(R8) :: pn, Tn, Tm, kap, Tlo, Thi
+
+    pn  = blk%p_pgO(i,j,k)
+    Tn  = blk%TO(i,j,k)
+    Tlo = real( max( obj_pyrolysis%mat(m)%Tlo_s, obj_pyrolysis%mat(m)%Tlo_g ), R8 )
+    Thi = real( min( obj_pyrolysis%mat(m)%Thi_s, obj_pyrolysis%mat(m)%Thi_g ), R8 )
+    ph  = pn + c * ( pn - blk%p_prev(i,j,k) )
+    if ( ph < 0.5d0 * pn .or. ph < obj_pyrolysis%mat(m)%p_lev(1) .or. &
+         ph > obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) ) ph = pn
+    Th  = Tn + c * ( Tn - blk%T_prev(i,j,k) )
+    if ( Th < 0.5d0 * Tn .or. Th < Tlo .or. Th >= Thi ) Th = Tn
+    Tm  = Tn + 0.5d0 * c * ( Tn - blk%T_prev(i,j,k) )
+    if ( Tm < 0.5d0 * Tn .or. Tm < Tlo .or. Tm >= Thi ) Tm = Tn
+    chh = blk%chiO(:,i,j,k)
+    dG  = 0.0d0
+    do r = obj_pyrolysis%mat_sub_offset(m-1) + 1, obj_pyrolysis%mat_sub_offset(m)
+      kap    = Reaction_Rate( m, r, Tm )
+      chh(r) = Advance_Reaction( blk%chiO(r,i,j,k), kap, obj_pyrolysis%reac(r)%m, c * dt )
+      dG     = dG + obj_pyrolysis%reac(r)%eps_rho_F * ( chh(r) - blk%chiO(r,i,j,k) )
+    enddo
+
+  end subroutine TR_Predict
+
+
+  !> plan 18 (sections 3.2-3.8): the TR-BDF2 pressure step in the stored-gas form, in place of the backward-Euler
+  !> body of Solve_Pressure when obj_darcy%trbdf2. Inside the parallel region. States 1 = (p^n, Gamma_0),
+  !> 2 = stage gamma, 3 = stage 1 (= p^(n+1)); the open faces' wall values and tensors of the three states in
+  !> bc%qst(1:3), bc%gw(:,1:3). The checks of every stage solve are kept per block (TR_Check) and reduced once
+  !> per step (TR_Decide); the components of the 101 graph that fell back (P18-D3a) are re-solved by backward
+  !> Euler from the start-of-step state (TR_Coeffs 4, Assemble_Stage mode 2 = Assemble's row), the others keep
+  !> their TR-BDF2 pressure, unchanged bit for bit (identity rows, Assemble_Stage).
+  subroutine Solve_Pressure_TR ( domain, t_end )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_ablation
+    use FUSS_Mod_MPI,        only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    real(R8), intent(in) :: t_end   ! t^(n+1), the time of the darcy.txt rows
+    ! Local
+    integer :: b, i, j, k, ip
+
+    ! the checks of this step
+    !$omp single
+    fallb = 0.0d0 ; pminb = huge(1.0d0) ; pmaxb = -huge(1.0d0)
+    nsw_g = 0 ; nsw_1 = 0 ; nsw_be = 0
+    !$omp end single
+    ! plan18:S4:sums-zero
+
+    ! state 0: Gamma_0, eta^n and pi* (Solve_Pressure's step 1), the wall tensors at q_0; F_0 = F(p^n; Gamma_0)
+    ! from one flux-only pass (p_pg = p^n: Copy_State)
+    call TR_Coeffs ( domain, 1 )
+    call TR_Gam_Halo ( domain )
+    call Fill_Ghost_p( domain )
+    call Assemble_Stage( domain, 1, 0, .false. )
+    call TR_Copy_F0 ( domain )
+    ! plan18:S4:sums-0
+
+    ! stage gamma: Gamma_gamma at the predicted state, eta_gamma (the quadratic), X_gamma = F_0 + S_gamma V/(d dt)
+    call TR_Coeffs ( domain, 2 )
+    call TR_Gam_Halo ( domain )
+    call TR_Sweeps ( domain, 2, 1, .false., nsw_g )
+    call TR_Check ( domain )
+    do ip = 1, TR_NPICARD
+      call TR_Picard ( domain, 2 )
+      call TR_Gam_Halo ( domain )
+      call TR_Sweeps ( domain, 2, 1, .false., nsw_g )
+      call TR_Check ( domain )
+    enddo
+    ! plan18:S4:sums-g
+
+    ! stage 1: Gamma_1 at the predicted state, eta_1, X_1 = (w/d)(F_0 + F_gamma) + pi* V/d; F_gamma = flx of
+    ! stage gamma's last pass, at its converged pressure
+    call TR_Coeffs ( domain, 3 )
+    call TR_Gam_Halo ( domain )
+    call TR_Sweeps ( domain, 3, 1, .false., nsw_1 )
+    call TR_Check ( domain )
+    do ip = 1, TR_NPICARD
+      call TR_Picard ( domain, 3 )
+      call TR_Gam_Halo ( domain )
+      call TR_Sweeps ( domain, 3, 1, .false., nsw_1 )
+      call TR_Check ( domain )
+    enddo
+    ! plan18:S4:sums-1
+    call TR_Keep_Stage1 ( domain )
+
+    ! the decision, once per step over every rank, per component; the components that fell back: backward Euler
+    call TR_Decide ( domain )
+    if ( any_fall ) then
+      call TR_Coeffs ( domain, 4 )
+      call TR_Gam_Halo ( domain )
+      call TR_Sweeps ( domain, 3, 2, .true., nsw_be )
+      ! plan18:S4:sums-be
+    endif
+
+    ! derived fields of p^(n+1) (Solve_Pressure's step 4); the stored-gas coefficient of the step; the history
+    call Darcy_Update_Velocity( domain )
+    ! plan18:S4:open-faces
+    call Open_Face_Fluxes( domain )
+    if ( obj_ablation%dump_interface_flux ) call Connection_Mass_Fluxes( domain )
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      !$omp do collapse(3) schedule(static) private(i,j,k)
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        if ( act(b) ) then
+          domain%blk(b)%eta_st(i,j,k) = Eta_Star( domain%blk(b)%eta_pg(i,j,k), domain%blk(b)%eta_prev(i,j,k) )
+        else
+          domain%blk(b)%eta_st(i,j,k) = wk(b)%e1(i,j,k)
+        endif
+        domain%blk(b)%eta_prev(i,j,k) = domain%blk(b)%eta_pg(i,j,k)
+        ! h' of the next step's eta_gamma quadratic: THIS step's size, taken after this step's use of the old
+        ! one (in Darcy_Shift_History dtlocal already holds the next step's size: Compute_dt runs first)
+        domain%blk(b)%dt_prev(i,j,k)  = domain%blk(b)%dtlocal(i,j,k)
+      enddo ; enddo ; enddo
+      !$omp end do
+    enddo
+
+    call TR_Log ( domain, t_end )
+
+  end subroutine Solve_Pressure_TR
+
+
+  !> plan 18: Exchange_Gam_Halo after a coefficient pass (the neighbours' Gamma of the state across the ranks), as
+  !> Solve_Pressure does once a step. Inside the parallel region.
+  subroutine TR_Gam_Halo ( domain )
+    use FUSS_Advanced_Types_m
+#ifdef USE_MPI
+    use FUSS_Mod_MPI, only: mpi_size_
+#endif
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+
+#ifdef USE_MPI
+    if ( mpi_size_ > 1 ) then
+      !$omp barrier
+      !$omp master
+      call Exchange_Gam_Halo ( domain )
+      !$omp end master
+      !$omp barrier
+    endif
+#endif
+
+  end subroutine TR_Gam_Halo
+
+
+  !> plan 18 (section 3.3): the coefficients of one state, cell by cell, then the wall tensors of the open faces.
+  !>   ic = 1  state 0: Gamma_0, eta^n, pi* as Solve_Pressure's step 1 (T*, the exact propagator); walls at (q_0,
+  !>           T^n, chi^n)
+  !>   ic = 2  stage gamma: Gamma at (p^, T^, chi^) of c = gamma; eta_1 (into e1) from the call at c = 1; eta_gamma
+  !>           the quadratic through (t^(n-1), eta_st_prev), (t^n, eta_stO), (t^(n+1), eta_1) at t^n + gamma dt,
+  !>           h' = dt_prev (the linear form (1 - gamma) eta_stO + gamma eta_1 when dt_prev <= 0, eta_st_prev <= 0,
+  !>           or the quadratic outside [min/2, 2 max] of the three); X_gamma = F_0 + S_gamma V/(d dt), S_gamma =
+  !>           dG(gamma) + pi-source gamma dt (T1); walls at (q_gamma, T^, chi^)
+  !>   ic = 3  stage 1: Gamma at the prediction of c = 1; eta_c = eta_1; X_1 = (w/d)(F_0 + F_gamma) + pi* V/d (S_1 =
+  !>           pi* dt, T1); walls at (q_1, T^, chi^)
+  !>   ic = 4  the backward-Euler re-solve, blocks of a fallen component only (act): p_pg = p^n, Gamma_0, eta^n and
+  !>           pi* again (the call of ic = 1, the same inputs: the same values), eta_c = Eta_Star(eta^n, eta^(n-1)),
+  !>           X = pi* V; the wall tensor of Assemble, at (p_w, T^n, chi^n), into slot 3 (q_1 = p_w)
+  subroutine TR_Coeffs ( domain, ic )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_darcy, obj_pyrolysis
+    use FUSS_Lib_Pyrolysis,  only: Darcy_Cell_Coeffs, Reaction_Rate, Advance_Reaction
+    use FUSS_Mod_MPI,        only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: ic
+    ! Local
+    integer  :: b, i, j, k, m, r, ii, n, Im, Jm, Km, sl
+    real(R8) :: eta, Gam(3,3), eps, rho_g, h, pi, dt, kap, Tstar, V, ph, Th, dG, e1c, eg, eq, lm1, l0, l1, x, hp
+    real(R8) :: elo, ehi
+    real(R8) :: chh( obj_pyrolysis%nsub )      ! (size 0 without reactions: legal)
+
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      if ( ic == 4 ) then
+        if ( .not. act(b) ) cycle
+      endif
+      !$omp do collapse(3) schedule(static) &
+      !$omp&   private(i,j,k,m,r,eta,Gam,eps,rho_g,h,pi,dt,kap,Tstar,V,ph,Th,dG,e1c,eg,eq,lm1,l0,l1,x,hp,elo,ehi,chh)
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        m  = nint( domain%blk(b)%matID(i,j,k) )
+        dt = domain%blk(b)%dtlocal(i,j,k)
+        V  = domain%blk(b)%vol(i,j,k)
+        select case ( ic )
+          case (1, 4)
+            pi = obj_darcy%pi_source
+            Tstar = domain%blk(b)%TO(i,j,k) + 0.5d0 * ( domain%blk(b)%TO(i,j,k) - domain%blk(b)%T_prev(i,j,k) )
+            do r = obj_pyrolysis%mat_sub_offset(m-1) + 1, obj_pyrolysis%mat_sub_offset(m)
+              kap = Reaction_Rate( m, r, Tstar )
+              pi  = pi + obj_pyrolysis%reac(r)%eps_rho_F * &
+                    ( Advance_Reaction( domain%blk(b)%chiO(r,i,j,k), kap, obj_pyrolysis%reac(r)%m, dt ) &
+                      - domain%blk(b)%chiO(r,i,j,k) ) / dt
+            enddo
+            call Darcy_Cell_Coeffs( m, domain%blk(b)%p_pgO(i,j,k), domain%blk(b)%TO(i,j,k), domain%blk(b)%chiO(:,i,j,k), &
+                                    [b, i, j, k], eta, Gam, eps, rho_g, h )
+            domain%blk(b)%eta_pg(i,j,k)   = eta
+            domain%blk(b)%gam_pg(:,i,j,k) = Pack9( Gam )
+            domain%blk(b)%pi_pg(i,j,k)    = pi
+            if ( ic == 4 ) then
+              domain%blk(b)%p_pg(i,j,k) = domain%blk(b)%p_pgO(i,j,k)
+              wk(b)%etac(i,j,k) = Eta_Star( domain%blk(b)%eta_pg(i,j,k), domain%blk(b)%eta_prev(i,j,k) )
+              wk(b)%xs(i,j,k)   = domain%blk(b)%pi_pg(i,j,k) * V
+            endif
+          case (2)
+            call TR_Predict ( domain%blk(b), m, i, j, k, 1.0d0, dt, ph, Th, chh, dG )
+            call Darcy_Cell_Coeffs( m, ph, Th, chh, [b, i, j, k], e1c, Gam, eps, rho_g, h )
+            wk(b)%e1(i,j,k) = e1c
+            call TR_Predict ( domain%blk(b), m, i, j, k, TR_G, dt, ph, Th, chh, dG )
+            call Darcy_Cell_Coeffs( m, ph, Th, chh, [b, i, j, k], eta, Gam, eps, rho_g, h )
+            domain%blk(b)%gam_pg(:,i,j,k) = Pack9( Gam )
+            eg = ( 1.0d0 - TR_G ) * domain%blk(b)%eta_stO(i,j,k) + TR_G * e1c
+            hp = domain%blk(b)%dt_prev(i,j,k)
+            if ( hp > 0.0d0 .and. domain%blk(b)%eta_st_prev(i,j,k) > 0.0d0 ) then
+              x   = TR_G * dt
+              lm1 = x * ( x - dt ) / ( hp * ( hp + dt ) )
+              l0  = ( x + hp ) * ( dt - x ) / ( hp * dt )
+              l1  = x * ( x + hp ) / ( dt * ( dt + hp ) )
+              eq  = lm1 * domain%blk(b)%eta_st_prev(i,j,k) + l0 * domain%blk(b)%eta_stO(i,j,k) + l1 * e1c
+              elo = 0.5d0 * min( domain%blk(b)%eta_st_prev(i,j,k), domain%blk(b)%eta_stO(i,j,k), e1c )
+              ehi = 2.0d0 * max( domain%blk(b)%eta_st_prev(i,j,k), domain%blk(b)%eta_stO(i,j,k), e1c )
+              if ( eq >= elo .and. eq <= ehi ) eg = eq
+            endif
+            wk(b)%etac(i,j,k) = eg
+            wk(b)%xs(i,j,k)   = wk(b)%f0(i,j,k) + ( dG + obj_darcy%pi_source * TR_G * dt ) * V / ( TR_D * dt )
+          case (3)
+            call TR_Predict ( domain%blk(b), m, i, j, k, 1.0d0, dt, ph, Th, chh, dG )
+            call Darcy_Cell_Coeffs( m, ph, Th, chh, [b, i, j, k], eta, Gam, eps, rho_g, h )
+            domain%blk(b)%gam_pg(:,i,j,k) = Pack9( Gam )
+            wk(b)%etac(i,j,k) = wk(b)%e1(i,j,k)
+            wk(b)%xs(i,j,k)   = ( TR_W / TR_D ) * ( wk(b)%f0(i,j,k) + wk(b)%flx(i,j,k) ) &
+                              + domain%blk(b)%pi_pg(i,j,k) * V / TR_D
+        end select
+      enddo ; enddo ; enddo
+      !$omp end do
+    enddo
+
+    ! the wall tensors of the state on this rank's open faces, at the face cell's state of the stage
+    sl = min( ic, 3 )
+    !$omp do schedule(dynamic) private(ii,n,b,Im,Jm,Km,m,dt,ph,Th,chh,dG,eta,Gam,eps,rho_g,h)
+    do ii = 1, domain%n_local_bc
+      n = domain%local_bc_idx(ii)
+      if ( .not. Darcy_Is_Open( domain%bc(n)%type ) ) cycle
+      b = domain%bc(n)%b
+      if ( .not. is_local_block(b) ) cycle
+      if ( ic == 4 ) then
+        if ( .not. act(b) ) cycle
+      endif
+      Im = domain%bc(n)%i ; Jm = domain%bc(n)%j ; Km = domain%bc(n)%k
+      m  = nint( domain%blk(b)%matID(Im,Jm,Km) )
+      dt = domain%blk(b)%dtlocal(Im,Jm,Km)
+      select case ( ic )
+        case (1)
+          call Darcy_Cell_Coeffs( m, domain%bc(n)%qst(1), domain%blk(b)%TO(Im,Jm,Km), domain%blk(b)%chiO(:,Im,Jm,Km), &
+                                  [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
+        case (4)
+          call Darcy_Cell_Coeffs( m, domain%bc(n)%pw, domain%blk(b)%TO(Im,Jm,Km), domain%blk(b)%chiO(:,Im,Jm,Km), &
+                                  [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
+        case default
+          call TR_Predict ( domain%blk(b), m, Im, Jm, Km, merge( TR_G, 1.0d0, ic == 2 ), dt, ph, Th, chh, dG )
+          call Darcy_Cell_Coeffs( m, domain%bc(n)%qst(ic), Th, chh, [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
+      end select
+      domain%bc(n)%gw(:,sl) = Pack9( Gam )
+    enddo
+    !$omp end do
+
+  end subroutine TR_Coeffs
+
+
+  !> plan 18 (P18-D6 = PICARD1): Gamma of the cells at the stage pressure just solved -- clamped into the gas table
+  !> of the cell's material: a pressure outside it is flagged already (TR_Check) and the step falls back, while
+  !> Gas_State would stop the run -- with T^ and chi^ of the prediction; eta_c, X_c and the wall tensors stay.
+  subroutine TR_Picard ( domain, ic )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_pyrolysis
+    use FUSS_Lib_Pyrolysis,  only: Darcy_Cell_Coeffs
+    use FUSS_Mod_MPI,        only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: ic
+    ! Local
+    integer  :: b, i, j, k, m
+    real(R8) :: eta, Gam(3,3), eps, rho_g, h, dt, ph, Th, dG, pc
+    real(R8) :: chh( obj_pyrolysis%nsub )      ! (size 0 without reactions: legal)
+
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      !$omp do collapse(3) schedule(static) private(i,j,k,m,eta,Gam,eps,rho_g,h,dt,ph,Th,dG,pc,chh)
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        m  = nint( domain%blk(b)%matID(i,j,k) )
+        dt = domain%blk(b)%dtlocal(i,j,k)
+        call TR_Predict ( domain%blk(b), m, i, j, k, merge( TR_G, 1.0d0, ic == 2 ), dt, ph, Th, chh, dG )
+        pc = min( max( domain%blk(b)%p_pg(i,j,k), obj_pyrolysis%mat(m)%p_lev(1) ), &
+                  obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) )
+        call Darcy_Cell_Coeffs( m, pc, Th, chh, [b, i, j, k], eta, Gam, eps, rho_g, h )
+        domain%blk(b)%gam_pg(:,i,j,k) = Pack9( Gam )
+      enddo ; enddo ; enddo
+      !$omp end do
+    enddo
+
+  end subroutine TR_Picard
+
+
+  !> plan 18: F_0 = the net inflow of the flux-only pass (Assemble_Stage mode 0 leaves it in flx).
+  subroutine TR_Copy_F0 ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    ! Local
+    integer :: b, i, j, k
+
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      !$omp do collapse(3) schedule(static) private(i,j,k)
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        wk(b)%f0(i,j,k) = wk(b)%flx(i,j,k)
+      enddo ; enddo ; enddo
+      !$omp end do
+    enddo
+
+  end subroutine TR_Copy_F0
+
+
+  !> plan 18 (T6, section 3.8): the checks of the stage solve just converged, per block, into fallb, pminb, pmaxb:
+  !> a pressure outside [p_lev(1), p_lev(Np)] of the cell's material, or a stored gas eta_c p <= 0, flags the
+  !> block. This rank's blocks only, no MPI: TR_Decide reduces once per step.
+  subroutine TR_Check ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_darcy, obj_pyrolysis
+    use FUSS_Mod_MPI,        only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    ! Local
+    integer  :: b, i, j, k, m
+    real(R8) :: p
+
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      !$omp single
+      fall_blk = 0.0d0 ; pmin_blk = huge(1.0d0) ; pmax_blk = -huge(1.0d0)
+      !$omp end single
+      !$omp do collapse(3) schedule(static) private(i,j,k,m,p) reduction(max: fall_blk, pmax_blk) reduction(min: pmin_blk)
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        m = nint( domain%blk(b)%matID(i,j,k) )
+        p = domain%blk(b)%p_pg(i,j,k)
+        if ( p < obj_pyrolysis%mat(m)%p_lev(1) .or. p > obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) .or. &
+             wk(b)%etac(i,j,k) * p <= 0.0d0 ) fall_blk = 1.0d0
+        pmin_blk = min( pmin_blk, p / obj_darcy%p_ref )
+        pmax_blk = max( pmax_blk, p / obj_darcy%p_ref )
+      enddo ; enddo ; enddo
+      !$omp end do
+      !$omp single
+      fallb(b) = max( fallb(b), fall_blk )
+      pminb(b) = min( pminb(b), pmin_blk )
+      pmaxb(b) = max( pmaxb(b), pmax_blk )
+      !$omp end single
+    enddo
+
+  end subroutine TR_Check
+
+
+  !> plan 18: the per-block residual (relative, as darcy.txt prints it) and the last change of stage 1's last
+  !> solve, for the rows of the blocks that keep their TR-BDF2 pressure.
+  subroutine TR_Keep_Stage1 ( domain )
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    ! Local
+    integer :: b
+
+    !$omp single
+    do b = 1, domain%nb
+      if ( rref_max > 0.0d0 ) then
+        resb1(b) = resb(b) / rref_max
+      else
+        resb1(b) = resb(b)
+      endif
+    enddo
+    dp1 = dp_max
+    !$omp end single
+
+  end subroutine TR_Keep_Stage1
+
+
+  !> plan 18 (P18-D3a = GROUP): the step's decision, ONE MAX over the ranks of every block's checks (the flags,
+  !> the pressure extremes), then per component: act(b) = some block of b's component flagged a stage. Every rank
+  !> and thread then takes the same path for every component (the flags are MAXes of 0/1 over the cells of the
+  !> SAME iterates, whose values do not depend on the thread or rank count: the module header).
+  subroutine TR_Decide ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: is_local_block
+#ifdef USE_MPI
+    use FUSS_Mod_MPI, only: mpi_size_, mpi_allreduce_max_r8_array
+#endif
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    ! Local
+    integer :: b, nb
+    real(R8), allocatable :: fc(:)
+#ifdef USE_MPI
+    real(R8), allocatable :: ctl(:)
+#endif
+
+    nb = domain%nb
+#ifdef USE_MPI
+    if ( mpi_size_ > 1 ) then
+      !$omp barrier
+      !$omp master
+      allocate( ctl(3*nb) )
+      do b = 1, nb
+        if ( is_local_block(b) ) then
+          ctl(b) = fallb(b) ; ctl(nb+b) = -pminb(b) ; ctl(2*nb+b) = pmaxb(b)
+        else
+          ctl(b) = 0.0d0 ; ctl(nb+b) = -huge(1.0d0) ; ctl(2*nb+b) = -huge(1.0d0)
+        endif
+      enddo
+      call mpi_allreduce_max_r8_array ( ctl, 3*nb )
+      fallb = ctl(1:nb) ; pminb = -ctl(nb+1:2*nb) ; pmaxb = ctl(2*nb+1:3*nb)
+      deallocate( ctl )
+      !$omp end master
+      !$omp barrier
+    endif
+#endif
+    !$omp single
+    allocate( fc(ncmp) )
+    fc = 0.0d0
+    do b = 1, nb
+      fc(cmp(b)) = max( fc(cmp(b)), fallb(b) )        ! fallb holds every block here (the MAX above, or one rank)
+    enddo
+    do b = 1, nb
+      act(b) = ( fc(cmp(b)) > 0.0d0 )
+    enddo
+    any_fall = any( act )
+    deallocate( fc )
+    !$omp end single
+
+  end subroutine TR_Decide
+
+
+  !> plan 18 (P18-D3b = LOG): the darcy.txt rows of a tr-bdf2 step (root; not on the first pass of a new run's
+  !> doubled first step, as Solve_Pressure): today's six columns first -- sweeps, resid, dp_last of the block's
+  !> last solve (stage 1, or the backward-Euler re-solve of its component on a fallback step) -- then the
+  !> stage-gamma sweeps, the Picard re-solves per stage, the block's component, its fallback (0/1) and the
+  !> extremes of the block's checked stage pressures / p-ref (the rejected stages on a fallback step).
+  subroutine TR_Log ( domain, t_end )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_io, obj_sim_param
+    use FUSS_Global_m,       only: FUSS_phase_prefix
+    use FUSS_Mod_MPI,        only: mpi_is_root
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    real(R8), intent(in) :: t_end
+    ! Local
+    integer  :: b, u, ios, nsw, ifl
+    real(R8) :: res, dpl
+    character(len=256) :: file
+
+    !$omp single
+    if ( mpi_is_root .and. .not. first_step_pending ) then
+      file = 'OUTPUT/'//trim(FUSS_phase_prefix)//'darcy.txt'
+      if ( .not. diag_started ) then
+        if ( obj_sim_param%newrun ) then
+          open( newunit=u, file=trim(file), status='replace', action='write', iostat=ios )
+          if ( ios == 0 ) write(u,'(A)') '# iter  time  block  sweeps  resid  dp_last  sweeps_g  picard  comp  fallback'// &
+            '  pmin  pmax   (time-scheme = tr-bdf2: sweeps, resid, dp_last of the block''s last solve, stage 1 or the '// &
+            'backward-Euler re-solve of its component; sweeps_g of stage gamma; pmin, pmax the extremes of the checked '// &
+            'stage pressures / p-ref)'
+        else
+          open( newunit=u, file=trim(file), status='unknown', position='append', action='write', iostat=ios )
+        endif
+        diag_started = .true.
+      else
+        open( newunit=u, file=trim(file), status='old', position='append', action='write', iostat=ios )
+      endif
+      if ( ios == 0 ) then
+        do b = 1, domain%nb
+          if ( act(b) ) then
+            nsw = nsw_be ; dpl = dp_max ; ifl = 1
+            if ( rref_max > 0.0d0 ) then
+              res = resb(b) / rref_max
+            else
+              res = resb(b)
+            endif
+          else
+            nsw = nsw_1 ; dpl = dp1 ; ifl = 0 ; res = resb1(b)
+          endif
+          write(u,'(I8,ES24.16,I6,I10,2ES16.8,I10,I4,I6,I3,2ES16.8)') domain%iter, t_end, b, nsw, res, dpl, nsw_g, &
+            TR_NPICARD, cmp(b), ifl, pminb(b), pmaxb(b)
+        enddo
+        close(u)
+      endif
+      if ( mod( domain%iter, obj_io%shell_diter ) == 0 ) &
+        write(*,'(A,I0,A,I0,A,I0)') '   [Darcy] tr-bdf2 sweeps ', nsw_g, ' + ', nsw_1, '  blocks fallen back ', count( act )
+    endif
+    !$omp end single
+
+  end subroutine TR_Log
+
+
+  !> plan 18: Assemble for a state of the TR-BDF2 step (a copy with three substitutions, section 3.2): the step dt
+  !> -> fac dt in the storage (fac = d in a stage, 1 in the backward-Euler re-solve), eta* -> eta_c (etac), pi V ->
+  !> X_c (xs); the open face's wall value and tensor from qst(ic), gw(:,ic); flx = the net inflow of the pass.
+  !> mode 0: fluxes only (F_0); 1: a TR-BDF2 stage; 2: the backward-Euler row of Assemble. masked: the blocks of
+  !> components that did not fall back (.not. act) get identity rows (dgl = dga = 1, rhs = p, nothing else), so
+  !> that Update leaves their pressure bit for bit (Thomas, Jacobi, the line and group corrections of zero rows).
+  subroutine Assemble_Stage ( domain, ic, mode, masked )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_darcy
+    use FUSS_Lib_Pyrolysis,  only: Darcy_Cell_Coeffs
+    use FUSS_Mod_MPI,        only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: ic, mode
+    logical, intent(in) :: masked
+    ! Local
+    integer  :: b, i, j, k, ni, nj, nk, bd, fc, lower, upper, ii, Im, Jm, Km, Fm, Dir
+    real(R8) :: C, E, F, Cw, Ew, s, A, q, inflow, Gw(3,3), V, dt, ast, st, r_c, etas, fac, xc
+    logical  :: skip
+
+    fac = 1.0d0
+    if ( mode == 1 ) fac = TR_D
+
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2) ; nk = domain%blk(b)%dim(3)
+      bd = obj_darcy%blk_dir(b)
+      skip = masked
+      if ( skip ) skip = .not. act(b)
+
+      !$omp do collapse(3) schedule(static) private(i,j,k)
+      do k = 1, nk ; do j = 1, nj ; do i = 1, ni
+        wk(b)%res(i,j,k) = 0.0d0 ; wk(b)%dgl(i,j,k) = 0.0d0 ; wk(b)%dga(i,j,k) = 0.0d0
+        wk(b)%rhs(i,j,k) = 0.0d0 ; wk(b)%lo(i,j,k)  = 0.0d0 ; wk(b)%hi(i,j,k)  = 0.0d0
+        wk(b)%dgx(i,j,k) = 0.0d0 ; wk(b)%cx(:,i,j,k) = 0.0d0
+        if ( skip ) then
+          wk(b)%dgl(i,j,k) = 1.0d0 ; wk(b)%dga(i,j,k) = 1.0d0 ; wk(b)%rhs(i,j,k) = domain%blk(b)%p_pg(i,j,k)
+          wk(b)%flx(i,j,k) = 0.0d0
+        endif
+      enddo ; enddo ; enddo
+      !$omp end do
+      if ( skip ) cycle
+
+      ! interior faces: each thread owns whole lines of the face direction,
+      ! so the two-cell scatter cannot race (Mod_Fluxes' collapse(2) pattern)
+      !$omp do collapse(2) schedule(static) private(i,j,k,C,E,F) reduction(max: fmax)
+      do k = 1, nk ; do j = 1, nj
+        do i = 1, ni - 1
+          call Face_Terms( domain%blk(b), domain%blk(b)%gam_pg, 1, i, j, k, C, E )
+          F = C * ( domain%blk(b)%p_pg(i+1,j,k) - domain%blk(b)%p_pg(i,j,k) ) + E
+          call Scatter( wk(b), bd, 1, i, j, k, i+1, j, k, C, E, F, &
+                        domain%blk(b)%p_pg(i,j,k), domain%blk(b)%p_pg(i+1,j,k) )
+          fmax = max( fmax, abs(F) )
+        enddo
+      enddo ; enddo
+      !$omp end do
+
+      !$omp do collapse(2) schedule(static) private(i,j,k,C,E,F) reduction(max: fmax)
+      do k = 1, nk ; do i = 1, ni
+        do j = 1, nj - 1
+          call Face_Terms( domain%blk(b), domain%blk(b)%gam_pg, 2, i, j, k, C, E )
+          F = C * ( domain%blk(b)%p_pg(i,j+1,k) - domain%blk(b)%p_pg(i,j,k) ) + E
+          call Scatter( wk(b), bd, 2, i, j, k, i, j+1, k, C, E, F, &
+                        domain%blk(b)%p_pg(i,j,k), domain%blk(b)%p_pg(i,j+1,k) )
+          fmax = max( fmax, abs(F) )
+        enddo
+      enddo ; enddo
+      !$omp end do
+
+      !$omp do collapse(2) schedule(static) private(i,j,k,C,E,F) reduction(max: fmax)
+      do j = 1, nj ; do i = 1, ni
+        do k = 1, nk - 1
+          call Face_Terms( domain%blk(b), domain%blk(b)%gam_pg, 3, i, j, k, C, E )
+          F = C * ( domain%blk(b)%p_pg(i,j,k+1) - domain%blk(b)%p_pg(i,j,k) ) + E
+          call Scatter( wk(b), bd, 3, i, j, k, i, j, k+1, C, E, F, &
+                        domain%blk(b)%p_pg(i,j,k), domain%blk(b)%p_pg(i,j,k+1) )
+          fmax = max( fmax, abs(F) )
+        enddo
+      enddo ; enddo
+      !$omp end do
+    enddo
+
+    ! boundary faces, block by block and face by face as BC_Fluxes does: a
+    ! corner cell has entries on several faces, never twice on one
+    upper = 0
+    do b = 1, domain%nb
+      do fc = 1, 6
+        lower = upper + 1
+        upper = upper + domain%n_bf(b,fc)
+        if ( .not. is_local_block(b) ) cycle
+        bd = obj_darcy%blk_dir(b)
+        skip = masked
+        if ( skip ) skip = .not. act(b)
+        !$omp do schedule(dynamic) private(ii,Im,Jm,Km,Fm,Dir,Cw,Ew,s,A,q,inflow,Gw) reduction(max: fmax)
+        do ii = lower, upper
+          if ( skip ) then
+            if ( domain%bc(ii)%type == 101 ) ccon(ii) = 0.0d0   ! no group-correction coupling from an identity row
+            cycle
+          endif
+          Im = domain%bc(ii)%i ; Jm = domain%bc(ii)%j ; Km = domain%bc(ii)%k ; Fm = domain%bc(ii)%f
+          Dir = ( Fm + 1 ) / 2
+          s = real( 1 - 2 * mod(Fm,2), R8 )
+          if ( Darcy_Is_Open( domain%bc(ii)%type ) ) then
+            q  = domain%bc(ii)%qst(ic)
+            Gw = Tensor9( domain%bc(ii)%gw(:,ic) )
+            call Wall_Terms( domain%blk(b), 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw ), &
+                             Im, Jm, Km, Fm, .true., Cw, Ew, A )
+          elseif ( domain%bc(ii)%type == 101 ) then
+            ! block-Jacobi connection (plan 08 section 2.9 (3)): the ghost
+            ! value of the previous sweep and the interior face kernel on both
+            ! blocks' data -- face metric (M + Mg)/2, face tensor from the two
+            ! cells' own lagged coefficients, both tangential stencils -- so
+            ! the two sides evaluate one flux and the gas mass is conserved
+            q = domain%bc(ii)%pg(1)
+            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%blk(b)%gam_pg(:,Im,Jm,Km), &
+                                   domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
+                                   domain%bc(ii)%ks), Cw, Ew, A )
+            ccon(ii) = Cw
+          else
+            cycle
+          endif
+          inflow = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
+          wk(b)%res(Im,Jm,Km) = wk(b)%res(Im,Jm,Km) + inflow
+          wk(b)%dga(Im,Jm,Km) = wk(b)%dga(Im,Jm,Km) + Cw
+          ! the face's conductance on the line diagonal whatever its direction
+          ! (a face across the lines too, as Scatter's; the value beyond it
+          ! from the previous sweep): line Jacobi with the full diagonal
+          wk(b)%dgl(Im,Jm,Km) = wk(b)%dgl(Im,Jm,Km) + Cw
+          wk(b)%rhs(Im,Jm,Km) = wk(b)%rhs(Im,Jm,Km) + Cw * q + s * Ew
+          fmax = max( fmax, abs(inflow) )
+        enddo
+        !$omp end do
+      enddo
+    enddo
+
+    ! cells: source and storage, the residual, the diagonals
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      skip = masked
+      if ( skip ) skip = .not. act(b)
+      !$omp single
+      resid_blk = 0.0d0
+      if ( skip ) resb(b) = 0.0d0
+      !$omp end single
+      if ( skip ) cycle
+      !$omp do collapse(3) schedule(static) private(i,j,k,V,dt,ast,st,r_c,etas,xc) reduction(max: resid_max, resid_blk, smax, floor_max)
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        V  = domain%blk(b)%vol(i,j,k)
+        dt = fac * domain%blk(b)%dtlocal(i,j,k)
+        wk(b)%flx(i,j,k) = wk(b)%res(i,j,k)
+        xc = 0.0d0
+        if ( mode == 0 ) then
+          ast = 0.0d0 ; st = 0.0d0
+        else
+          xc = wk(b)%xs(i,j,k)
+          ! Storage of the stored gas mass G (plan 07, the scheme of 2026-10-09):
+          ! G^(n+1) - G^n with G^n = eta_stO p^n the mass the previous solve left
+          ! stored and G^(n+1) = eta* p the mass this one stores, eta* = 2 eta^n -
+          ! eta^(n-1) the end-of-step coefficient extrapolated from the two
+          ! lagged equation-of-state values (eta^n on the first step). The sum
+          ! over steps telescopes, so the gas mass is conserved exactly, and E
+          ! carries this same G (FUSS_Lib_Pyrolysis, type-2 section), so no gas
+          ! mass is ever priced at the absolute h_g; G departs from the equation
+          ! of state only by the O(dt^2) error of the extrapolation, re-anchored
+          ! every step. Written as eta* (p - p^n) + (eta* - eta_stO) p^n: on a
+          ! stationary sealed field both parts are exactly zero, so the residual
+          ! is exactly zero as the stop test demands when no flux and no source
+          ! exist; the literal eta* p - G^n is not (the compiler contracts it into
+          ! a fused multiply-add and the rounding error of one product survives,
+          ! seen: 1.4e-21 kg/s on gate 4.1(a)). The reference magnitude counts
+          ! both terms whole.
+          etas = wk(b)%etac(i,j,k)
+          ast  = etas * ( V / dt )
+          st   = ( etas * ( domain%blk(b)%p_pg(i,j,k) - domain%blk(b)%p_pgO(i,j,k) ) &
+                 + ( etas - domain%blk(b)%eta_stO(i,j,k) ) * domain%blk(b)%p_pgO(i,j,k) ) * ( V / dt )
+          wk(b)%rhs(i,j,k) = wk(b)%rhs(i,j,k) + domain%blk(b)%eta_stO(i,j,k) * domain%blk(b)%p_pgO(i,j,k) * ( V / dt )
+          smax = max( smax, abs( etas * domain%blk(b)%p_pg(i,j,k) * ( V / dt ) ), &
+                            abs( domain%blk(b)%eta_stO(i,j,k) * domain%blk(b)%p_pgO(i,j,k) * ( V / dt ) ) )
+        endif
+        r_c = wk(b)%res(i,j,k) + xc - st
+        wk(b)%res(i,j,k) = r_c
+        wk(b)%dgl(i,j,k) = wk(b)%dgl(i,j,k) + ast
+        wk(b)%dga(i,j,k) = wk(b)%dga(i,j,k) + ast
+        wk(b)%rhs(i,j,k) = wk(b)%rhs(i,j,k) + xc
+        resid_max = max( resid_max, abs(r_c) )
+        resid_blk = max( resid_blk, abs(r_c) )
+        smax = max( smax, abs( xc ) )
+        floor_max = max( floor_max, 64.0d0 * epsilon(1.0d0) * wk(b)%dga(i,j,k) * abs( domain%blk(b)%p_pg(i,j,k) ) )
+      enddo ; enddo ; enddo
+      !$omp end do
+      !$omp single
+      resb(b) = resid_blk
+      !$omp end single
+    enddo
+
+  end subroutine Assemble_Stage
+
+
+  !> plan 18: one stage solve -- Solve_Pressure's steps 2 and 3 (the sweeps, their control and diagnostics over the
+  !> ranks, the failure stop), a copy with Assemble_Stage( domain, ic, mode, masked ) in place of Assemble; nsw
+  !> gains the sweeps of the solve.
+  subroutine TR_Sweeps ( domain, ic, mode, masked, nsw )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_darcy
+    use FUSS_Mod_MPI,        only: is_local_block
+#ifdef USE_MPI
+    use FUSS_Mod_MPI,        only: mpi_size_, mpi_allreduce_max_r8_array
+#endif
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in)    :: ic, mode
+    logical, intent(in)    :: masked
+    integer, intent(inout) :: nsw
+    ! Local
+    integer  :: b, i, j, k, bw, iw, jw, kw
+    real(R8) :: rw
+#ifdef USE_MPI
+    real(R8) :: ctl(4)
+#endif
+
+    ! 2. sweeps: residual of the current iterate (ghosts refreshed first),
+    !    stop test, update into p_new, copy. nsweep counts applied updates;
+    !    at least one is applied per step, so a line-implicit block solves
+    !    its lagged system exactly every step (one sweep on a 1-D line) and
+    !    the stop test judges the UPDATED iterate.
+    !$omp single
+    nsweep = 0 ; done = .false. ; dp_max = 0.0d0
+    !$omp end single
+    do
+      call Fill_Ghost_p( domain )
+      !$omp single
+      resid_max = 0.0d0 ; fmax = 0.0d0 ; smax = 0.0d0 ; floor_max = 0.0d0
+      !$omp end single
+      call Assemble_Stage( domain, ic, mode, masked )
+#ifdef USE_MPI
+      ! the sweep control over every rank (plan 11 stage 3): one decision, so every
+      ! rank sweeps the same count -- one that stopped early would leave the
+      ! others waiting in the next halo
+      if ( mpi_size_ > 1 ) then
+        !$omp barrier
+        !$omp master
+        ctl = [ resid_max, fmax, smax, floor_max ]
+        call mpi_allreduce_max_r8_array ( ctl, 4 )
+        resid_max = ctl(1) ; fmax = ctl(2) ; smax = ctl(3) ; floor_max = ctl(4)
+        !$omp end master
+        !$omp barrier
+      endif
+#endif
+      !$omp single
+      rref_max = max( fmax, smax )
+      ! The residual cannot be evaluated below the round-off of its largest
+      ! terms: each face flux C (p_R - p_L) carries an error of order
+      ! epsilon C p, so a converged line solve on a nearly uniform field at
+      ! a large permeability (gate 4.1(d): K = 1e-7 m2, fluxes vanishing as
+      ! the source dies) shows |r| ~ epsilon sum_f C_f |p| whatever the sweep
+      ! count. floor_max is that bound (64 epsilon times the largest
+      ! diagonal-times-pressure term: 16 left the 0-D case at the cap).
+      done = ( nsweep >= 1 .and. ( resid_max <= obj_darcy%tol * rref_max .or. resid_max <= floor_max ) ) &
+             .or. ( nsweep >= obj_darcy%max_iter )
+      !$omp end single
+      if ( done ) exit
+      call Update( domain )
+      !$omp single
+      nsweep = nsweep + 1
+      !$omp end single
+    enddo
+
+#ifdef USE_MPI
+    ! the diagnostics of every block for root's darcy.txt: each block's largest
+    ! residual from its own rank, the largest change of the step over the ranks
+    if ( mpi_size_ > 1 ) then
+      !$omp barrier
+      !$omp master
+      do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) resb(b) = 0.0d0
+      enddo
+      call mpi_allreduce_max_r8_array ( resb, domain%nb )
+      ctl(1) = dp_max
+      call mpi_allreduce_max_r8_array ( ctl(1:1), 1 )
+      dp_max = ctl(1)
+      !$omp end master
+      !$omp barrier
+    endif
+#endif
+
+    ! 3. failure, diagnostics (one thread; the arrays are shared)
+    !$omp single
+    if ( resid_max > obj_darcy%tol * rref_max .and. resid_max > floor_max ) then
+      rw = -1.0d0 ; bw = 0 ; iw = 0 ; jw = 0 ; kw = 0
+      do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) cycle
+        do k = 1, domain%blk(b)%dim(3) ; do j = 1, domain%blk(b)%dim(2) ; do i = 1, domain%blk(b)%dim(1)
+          if ( abs( wk(b)%res(i,j,k) ) > rw ) then
+            rw = abs( wk(b)%res(i,j,k) ) ; bw = b ; iw = i ; jw = j ; kw = k
+          endif
+        enddo ; enddo ; enddo
+      enddo
+      write(*,'(A,I0,A)') ' [ERROR] Darcy (tr-bdf2): the pressure sweeps of state ', ic, ' did not converge within max-iter'
+      write(*,'(A,I0,A,ES12.4,A,ES12.4)') '         sweeps ', nsweep, ', max |r|/R_ref = ', rw / max( rref_max, tiny(1.0d0) ), &
+        ', tol = ', obj_darcy%tol
+      write(*,'(A,ES12.4,A,ES12.4,A,ES12.4,A)') '         max |r| = ', rw, ' kg/s, R_ref = ', rref_max, &
+        ' kg/s, round-off floor = ', floor_max, ' kg/s'
+      write(*,'(A,4I6)') '         worst cell b, i, j, k =', bw, iw, jw, kw
+#ifdef USE_MPI
+      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+#endif
+      error stop 1
+    endif
+    nsw = nsw + nsweep
+    !$omp end single
+
+  end subroutine TR_Sweeps
 
 end module FUSS_Mod_Darcy

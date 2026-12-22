@@ -69,10 +69,10 @@ contains
   !> Build the list. Legacy rows always; the pyrolysis rows only when the
   !> feature is on (nsub = number of reactions over all materials); the Darcy
   !> rows (plan 07 section 3.1) only under gas-closure = type2.
-  subroutine Field_List_Init ( nsub, with_pyrolysis, with_darcy )
+  subroutine Field_List_Init ( nsub, with_pyrolysis, with_darcy, with_trbdf2 )
     implicit none
     integer, intent(in) :: nsub
-    logical, intent(in) :: with_pyrolysis, with_darcy
+    logical, intent(in) :: with_pyrolysis, with_darcy, with_trbdf2
 
     if ( allocated(list) ) deallocate(list)
     allocate( list(32) )
@@ -112,6 +112,14 @@ contains
       call add( 'gam_pg',  9,    .false., 'none',      .false., .false., .false., .true. )   ! Gamma^n = rho_g K/mu, row-major 3x3
       call add( 'pi_pg',   1,    .false., 'none',      .false., .false., .false., .true. )   ! pi_tot^n of the solve [kg/m3/s]
       call add( 'T_prev',  1,    .false., 'none',      .true.,  .true.,  .false., .true. )   ! T^(n-1) of the solve's mid-step extrapolation; the file column is T one step before T (TO)
+    endif
+
+    if ( with_darcy .and. with_trbdf2 ) then
+      ! plan 18 (time-scheme = tr-bdf2): the history of its predictions; written and read from step S7 on
+      ! name     ncomp  ghost    remap        restart  output   exchange managed
+      call add( 'p_prev',     1, .false., 'none',  .false., .false., .false., .true. )   ! p^(n-1) of p^_c; the remap moves it
+      call add( 'eta_st_prev',1, .false., 'none',  .false., .false., .false., .true. )   ! eta_st^(n-1) of the eta_gamma quadratic
+      call add( 'dt_prev',    1, .false., 'none',  .false., .false., .false., .true. )   ! the previous step's dt (h'), < 0 = none
     endif
 
   contains

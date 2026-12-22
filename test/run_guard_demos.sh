@@ -488,10 +488,36 @@ fi
 # guard stops them); each part's demos go with the step that builds it. The key goes in under the [FUSS-Darcy] header:
 # the ini edit by key name (SEC:) would rewrite [FUSS-Numerics] time-scheme, the first line that carries the name
 TRBDF2_KEY='PY:s = open("input.ini").read(); assert s.count("[FUSS-Darcy]") == 1; open("input.ini", "w").write(s.replace("[FUSS-Darcy]", "[FUSS-Darcy]\ntime-scheme = tr-bdf2", 1))'
-demo_pyro darcy_trbdf2_not_built 1 "time-scheme = tr-bdf2 is not built yet" "$DARCY_T2" "DELKEY:p-gas" \
-    "$DARCY_K1" "$DARCY_K2" "RAW:[FUSS-Darcy]
-open-bc-types = 302
-time-scheme = tr-bdf2"
+# 18a (until S5): an ablating face (demo_base_pyro: type 2, a 306 face); mesh motion on the same base
+demo_on "$BASE_ABL_PYRO" darcy_trbdf2_306 1 "is not built yet with an ablating face (306)" "$TRBDF2_KEY"
+demo_on "$BASE_ABL_PYRO" darcy_trbdf2_motion 1 "is not built yet with mesh motion" "$TRBDF2_KEY" "RAW:[FUSS-MeshMotion]
+law = nodeshift"
+# 18b (until S6): block connections (Baum & Atreya's 20-block deck, 101 faces); more than one rank (-m N > 1 only,
+# on the same deck: a one-block base can be refused by the partition before the guard; 18b prints both lines)
+demo_on "$ROOT/test/pyrolysis/lit/baum_atreya2007/full_N100_20blk" darcy_trbdf2_101 1 \
+    "is not built yet with block connections (101)" "$TRBDF2_KEY"
+if [ "$NMPI" -gt 1 ]; then
+  demo_on "$ROOT/test/pyrolysis/lit/baum_atreya2007/full_N100_20blk" darcy_trbdf2_mpi 1 \
+      "is not built yet on more than one MPI rank" "$TRBDF2_KEY"
+fi
+# 18c (until S7): a restart; leg 1 runs 3 steps without the key, leg 2 restarts them with it (newrun = false)
+demo_trbdf2_restart () {
+  local name=darcy_trbdf2_restart d="$WORK/darcy_trbdf2_restart"
+  demo_pyro darcy_trbdf2_restart 0 "Darcy pressure equation (type 2)" "$DARCY_T2" "DELKEY:p-gas" \
+      "$DARCY_K1" "$DARCY_K2" "RAW:[FUSS-Darcy]
+open-bc-types = 302"
+  [ -d "$d/OUTPUT" ] || { bad "$name: the first leg did not run"; return; }
+  sed -i 's/^newrun = .*/newrun = false/' "$d/input.ini"
+  ( cd "$d" && python3 -c "${TRBDF2_KEY#PY:}" ) || { bad "$name: the key edit failed"; return; }
+  ( cd "$d" && $SOLVE ) > "$d/run2.log" 2>&1
+  local rc=$?
+  if ! grep -qF "is not built yet on a restart (newrun = false)" "$d/run2.log"; then
+    bad "$name: expected the 18c text, not found in $d/run2.log"; tail -4 "$d/run2.log" | sed 's/^/          /'; return
+  fi
+  if [ "$rc" -ne 1 ]; then bad "$name: refused correctly but exited $rc, expected 1"; return; fi
+  pass "$name -> exit 1, $(grep -m1 -F "is not built yet on a restart" "$d/run2.log" | sed 's/^ *//')"
+}
+demo_trbdf2_restart
 # the table check: type 2 needs the permeability tensors
 demo_pyro darcy_missing_K    1 "key K_v, K_c: required by gas-closure = type2" "$DARCY_T2" "DELKEY:p-gas"
 # bc-level (Check_Pyrolysis_BC_Topology): the base's faces are 301/302/300/0, none open by default

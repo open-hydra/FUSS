@@ -239,6 +239,16 @@ contains
         case ('T_prev')
           allocate( blk % T_prev ( 1:ni, 1:nj, 1:nk ) )
           blk % T_prev = 0.0_R8
+        ! plan 18 (time-scheme = tr-bdf2): -1 = no history yet (Darcy_Init_Cells; dt_prev: Solve_Pressure_TR)
+        case ('p_prev')
+          allocate( blk % p_prev ( 1:ni, 1:nj, 1:nk ) )
+          blk % p_prev = -1.0_R8
+        case ('eta_st_prev')
+          allocate( blk % eta_st_prev ( 1:ni, 1:nj, 1:nk ) )
+          blk % eta_st_prev = -1.0_R8
+        case ('dt_prev')
+          allocate( blk % dt_prev ( 1:ni, 1:nj, 1:nk ) )
+          blk % dt_prev = -1.0_R8
         case default
           write(*,'(A)') ' [ERROR] Allocate_Block: no handler for the managed field '//trim(e%name)
           call fuss_abort ( 1 )
@@ -339,6 +349,9 @@ contains
                               deallocate(domain%blk(b)%gam_pg)
           case ('pi_pg')  ; if (allocated(domain%blk(b)%pi_pg))   deallocate(domain%blk(b)%pi_pg)
           case ('T_prev') ; if (allocated(domain%blk(b)%T_prev))  deallocate(domain%blk(b)%T_prev)
+          case ('p_prev') ; if (allocated(domain%blk(b)%p_prev))  deallocate(domain%blk(b)%p_prev)
+          case ('eta_st_prev'); if (allocated(domain%blk(b)%eta_st_prev)) deallocate(domain%blk(b)%eta_st_prev)
+          case ('dt_prev'); if (allocated(domain%blk(b)%dt_prev)) deallocate(domain%blk(b)%dt_prev)
           case default
             write(*,'(A)') ' [ERROR] deallocate_remote_computation_data: no handler for the managed field '//trim(e%name)
             call fuss_abort ( 1 )

@@ -258,7 +258,9 @@ set(_PHYSICS_GATES
   AblationNodeshiftInert:ablation_nodeshift_inert:300 AblationRemapUniform:ablation_remap_uniform:300
   AblationAtc22:ablation_atc22:3000 AblationAtc23:ablation_atc23:6600 AblationCoupled307:ablation_coupled307:300
   AblationSmoothing:ablation_smoothing:300 AblationRecedingFront:ablation_receding_front:300
-  PeriodicMotion:periodic_motion:300 PeriodicReceding:periodic_receding:300 PeriodicDarcy:periodic_darcy:300)
+  PeriodicMotion:periodic_motion:300 PeriodicReceding:periodic_receding:300 PeriodicDarcy:periodic_darcy:300
+  BenchDtLadderT1:bench_dt_ladder_t1:300 BenchDtLadderT2:bench_dt_ladder_t2:300 BenchDtLadderT3:bench_dt_ladder_t3:300
+  DarcyTrbdf2Fallback:darcy_trbdf2_fallback:300 DarcyTrbdf2Groups:darcy_trbdf2_groups:300)
 # fuss_add_physics_gate(NAME GATE TIMEOUT [options]): Gate_<NAME> runs the gate GATE of run_physics_gates.sh
 function(fuss_add_physics_gate NAME GATE TIMEOUT)
   fuss_add_gate(Gate_${NAME} ${TIMEOUT} "gate;physics;verification"
@@ -276,6 +278,8 @@ endforeach()
 fuss_add_physics_gate(RecedingAll receding 3600 -a)
 # the cross-thread leg of pyrolysis (energy_audit at 1 and FUSS_GATE_THREADS threads, byte for byte)
 set_tests_properties(Gate_Pyrolysis PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
+# the cross-thread leg of the tr-bdf2 fallback gate (G-THR: 1 and FUSS_GATE_THREADS threads, byte for byte)
+set_tests_properties(Gate_DarcyTrbdf2Fallback PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
 
 # The other gate scripts, 1 thread; TIMEOUT as above (local-disk walls of 2026-11-26: restart 27 s, guard demos 16 s,
 # determinism 21 s; the MPI gates on sprop2, 2026-11-27, alone and beside other tests: Gate_MPI 161-173 s, Gate_RestartMPI

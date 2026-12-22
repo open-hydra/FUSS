@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 40 names in the order
+#               case proves; CASES (-h prints it) holds the 45 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -137,6 +137,15 @@
 #                                kinetic slab's source label), G-T3 (its conductance lag), vnn 0.25 .. 0.03125
 #                                against the python replica's fully implicit reference (verify_dt_ladder.py):
 #                                first order, and RED under the second-order rule. Not under CTest. ~1 min.
+#                 bench_dt_ladder_t1/t2/t3, darcy_trbdf2_fallback, darcy_trbdf2_groups -- plan 18, time-scheme =
+#                                tr-bdf2: the three ladders second order (t2 also G-103: a coupled face as
+#                                the exit carries the 302 rung's pressure exactly); G-P (a wall-pressure drop:
+#                                the first step falls back, its logged stage minimum below the gas table)
+#                                with G-THR (1 vs FUSS_GATE_XTHREADS threads byte for byte, tridiag and
+#                                pseudo); G-GRP (two unconnected blocks: only the block whose wall dropped
+#                                falls back, the other keeps the one-block run's pressure exactly).
+#               FUSS_GATE_TRBDF2=1 puts `[FUSS-Darcy] time-scheme = tr-bdf2` into every type-2 deck that
+#               stage and gen_case write (the tr-bdf2 legs of the existing gates, plan 18).
 #
 #               UNDER CTEST (test/CMakeLists.txt, label gate): one test Gate_<Name>
 #               per name, `-b <the tree's FUSS> -w <FUSS_GATE_WORK>/Gate_<Name> -c
@@ -258,7 +267,8 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        ablation_nodeshift_inert ablation_remap_uniform ablation_atc22 ablation_atc23 ablation_coupled307
        ablation_smoothing ablation_receding_front
        periodic_motion periodic_receding periodic_darcy
-       bench_dt_ladder_be)
+       bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
+       darcy_trbdf2_groups)
 
 while test $# -gt 0; do
   case $1 in
@@ -361,6 +371,15 @@ stage () {
   mkdir -p "$dest/OUTPUT" "$dest/bin"
   cp "$BINSNAP/FUSS" "$dest/bin/FUSS"
   touch -d '+1 hour' "$dest/bin/FUSS"
+  trbdf2_variant "$dest"
+}
+
+# trbdf2_variant DEST -- with FUSS_GATE_TRBDF2=1 (the tr-bdf2 legs of existing gates, plan 18): the key in DEST's
+# deck when it is a type-2 deck (gas-closure = type2); nothing otherwise, and nothing without the variable
+trbdf2_variant () {
+  [ "${FUSS_GATE_TRBDF2:-0}" = 1 ] || return 0
+  grep -Eq '^gas-closure *= *type2' "$1/input.ini" || return 0
+  trbdf2_key "$1/input.ini"
 }
 
 # solve DEST NTHREADS -- run FUSS.sh in DEST, log to DEST/run.log, return rc
@@ -969,6 +988,7 @@ gen_case () {
   mkdir -p "$dest/OUTPUT" "$dest/bin"
   cp "$BINSNAP/FUSS" "$dest/bin/FUSS"
   touch -d '+1 hour' "$dest/bin/FUSS"
+  trbdf2_variant "$dest"
 }
 
 # bench_ladder KIND NAME N... -- generate and run an exact-solution ladder, then verify_exact.py
@@ -996,6 +1016,7 @@ gate_bench_pressure_transient () { bench_ladder pressure_transient bench_pressur
 # `[FUSS-Numerics] time-scheme = RK3`, which a first-match edit of `time-scheme =` would rewrite.
 trbdf2_key () {
   local ini=$1 n
+  grep -Eq '^time-scheme *= *tr-bdf2' "$ini" && return 0
   n=$(grep -c '^\[FUSS-Darcy\][[:space:]]*$' "$ini")
   case "$n" in
     0) printf '\n[FUSS-Darcy]\ntime-scheme = tr-bdf2\n' >> "$ini" ;;
@@ -1004,29 +1025,39 @@ trbdf2_key () {
   esac
 }
 
-# dt_ladder NAME SCHEME KIND GENERATOR-ARGS... -- the time-step ladder of plan 18 at fixed mesh: vnn 0.25, 0.125, 0.0625,
-# 0.03125 of one make_exact_case.py case, SCHEME be (the key absent) or trbdf2; rung r of pressure_transient (G-T1)
-# writes its snapshots by iteration count (iter-threshold 5 2^r, sol-diter 2^r), so every rung writes t = 0.5 L^2/D;
-# kinetic_slab writes every step (its generator's [FUSS-IO]). Sets LADDER to the rung folders, coarsest first.
+# dt_rung DEST SCHEME KIND VNN M GENERATOR-ARGS... -- one rung of a time-step ladder of plan 18: a make_exact_case.py
+# case at --vnn VNN, SCHEME be (the key absent) or trbdf2 (trbdf2_key; the run must print the set-up line
+# `time-scheme  tr-bdf2`); pressure_transient (G-T1) writes its snapshots by iteration count (iter-threshold 5 M,
+# sol-diter M), so every rung of a ladder with M = 2^r writes t = 0.5 L^2/D; kinetic_slab writes every step
+dt_rung () {
+  local dest=$1 scheme=$2 kind=$3 v=$4 m=$5 rc; shift 5
+  FUSS_GATE_TRBDF2=0 gen_case make_exact_case.py "$dest" --kind "$kind" --tables "$ROOT/test/pyrolysis/exact/tables" \
+    --vnn "$v" "$@" || { KEYNUM="$(basename "$dest"): generator failed (see $dest.gen.log)"; return 1; }
+  if [ "$kind" = pressure_transient ]; then
+    sed -i -e 's/^time-threshold = .*/time-threshold = 1e30/' -e "s/^iter-threshold = .*/iter-threshold = $((5 * m))/" \
+           -e "s/^sol-dtime .*/sol-dtime = 1e30\nsol-diter = $m/" "$dest/input.ini"
+  fi
+  if [ "$scheme" = trbdf2 ]; then trbdf2_key "$dest/input.ini" || { KEYNUM="$(basename "$dest"): no key"; return 1; }; fi
+  solve "$dest" "$NTHREADS"; rc=$?
+  if [ "$rc" -ne 0 ] || grep -q '\[ERROR\]' "$dest/run.log"; then
+    KEYNUM="$(basename "$dest"): solver exit $rc  (see $dest/run.log)"; return 1
+  fi
+  if [ "$scheme" = trbdf2 ] && ! grep -Eq 'time-scheme +tr-bdf2' "$dest/run.log"; then
+    KEYNUM="$(basename "$dest"): no set-up line 'time-scheme  tr-bdf2' (see $dest/run.log)"; return 1
+  fi
+}
+
+# dt_ladder NAME SCHEME KIND GENERATOR-ARGS... -- the ladder vnn 0.25, 0.125, 0.0625, 0.03125 of dt_rung at fixed
+# mesh, in $WORK/NAME; sets LADDER to the rung folders, coarsest first
 dt_ladder () {
   local name=$1 scheme=$2 kind=$3; shift 3
-  local dest="$WORK/$name" v m=1 rc
+  local dest="$WORK/$name" v m=1
   rm -rf "$dest"; mkdir -p "$dest"
   LADDER=()
   for v in 0.25 0.125 0.0625 0.03125; do
-    gen_case make_exact_case.py "$dest/vnn$v" --kind "$kind" --tables "$ROOT/test/pyrolysis/exact/tables" --vnn "$v" "$@" \
-      || { KEYNUM="$name vnn$v: generator failed (see $dest/vnn$v.gen.log)"; return 1; }
-    if [ "$kind" = pressure_transient ]; then
-      sed -i -e 's/^time-threshold = .*/time-threshold = 1e30/' -e "s/^iter-threshold = .*/iter-threshold = $((5 * m))/" \
-             -e "s/^sol-dtime .*/sol-dtime = 1e30\nsol-diter = $m/" "$dest/vnn$v/input.ini"
-      m=$((2 * m))
-    fi
-    if [ "$scheme" = trbdf2 ]; then trbdf2_key "$dest/vnn$v/input.ini" || { KEYNUM="$name: no key"; return 1; }; fi
-    solve "$dest/vnn$v" "$NTHREADS"; rc=$?
-    if [ "$rc" -ne 0 ] || grep -q '\[ERROR\]' "$dest/vnn$v/run.log"; then
-      KEYNUM="$name vnn$v: solver exit $rc  (see $dest/vnn$v/run.log)"; return 1
-    fi
+    dt_rung "$dest/vnn$v" "$scheme" "$kind" "$v" "$m" "$@" || return 1
     LADDER+=("$dest/vnn$v")
+    m=$((2 * m))
   done
 }
 
@@ -1055,6 +1086,105 @@ gate_bench_dt_ladder_be () {
     fi
   done
   KEYNUM=$(printf '%s; ' "${k[@]}")
+}
+
+# dt_ladder_trbdf2 NAME T -- the tr-bdf2 leg of G-T<T> (plan 18): second order (tools/conv_rule.py, p = 2) against the
+# replica's fully implicit reference; the validity line on a BACKWARD-EULER run of the finest rung (the replica's
+# backward Euler on that run's own steps), so the replica is FUSS's space discretisation
+dt_ladder_trbdf2 () {
+  local name=$1 t=$2 spec kind rc
+  case $t in 1) spec=("${DT_T1[@]}") ;; 2) spec=("${DT_T2[@]}") ;; 3) spec=("${DT_T3[@]}") ;; esac
+  kind=${spec[0]}
+  dt_ladder "$name" trbdf2 "${spec[@]}" || return 1
+  dt_rung "$WORK/$name/be_vnn0.03125" be "$kind" 0.03125 8 "${spec[@]:1}" || return 1
+  python3 "$ROOT/test/pyrolysis/exact/verify_dt_ladder.py" "$kind" "${LADDER[@]}" --order 2 \
+    --be-run "$WORK/$name/be_vnn0.03125" > "$WORK/$name/verify.log" 2>&1; rc=$?
+  KEYNUM=$(grep -E '\((order|validity|non-vacuity)\)' "$WORK/$name/verify.log" \
+             | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/ \(measured floor[^)]*\)\)?//' | tr -s ' ' | paste -sd ';' -)
+  return $rc
+}
+
+# the tr-bdf2 legs of G-T1 (the linear transient), G-T2 (the source label) and G-T3 (the conductance lag)
+gate_bench_dt_ladder_t1 () { dt_ladder_trbdf2 bench_dt_ladder_t1 1; }
+gate_bench_dt_ladder_t3 () { dt_ladder_trbdf2 bench_dt_ladder_t3 3; }
+# G-T2, and G-103: its finest rung with face 1 a coupled face (103, standalone, open-bc-types = 103; q = p-wall in both)
+# carries the 302 rung's p_pg in every field file, exactly (the same q and wall Gamma; h_g = 0 at T0)
+gate_bench_dt_ladder_t2 () {
+  local name=bench_dt_ladder_t2 rc k1 d
+  dt_ladder_trbdf2 "$name" 2; rc=$?
+  k1=$KEYNUM
+  [ "$rc" -eq 0 ] || return 1
+  d="$WORK/$name/t2_103"
+  gen_case make_exact_case.py "$d" --kind kinetic_slab --tables "$ROOT/test/pyrolysis/exact/tables" --vnn 0.03125 \
+    "${DT_T2[@]:1}" || { KEYNUM="$k1; G-103: generator failed"; return 1; }
+  python3 "$TOOLS/set_face_bc.py" "$d/INPUT/bc.txt" 1 1 103 "1 1 1 1 1 1 1 1 1" > /dev/null \
+    || { KEYNUM="$k1; G-103: set_face_bc.py failed"; return 1; }
+  sed -i 's/^open-bc-types = .*/open-bc-types = 103/' "$d/input.ini"
+  trbdf2_key "$d/input.ini" || return 1
+  solve "$d" "$NTHREADS"; rc=$?
+  if [ "$rc" -ne 0 ] || ! grep -Eq 'time-scheme +tr-bdf2' "$d/run.log"; then
+    KEYNUM="$k1; G-103: solver exit $rc  (see $d/run.log)"; return 1
+  fi
+  python3 "$TOOLS/trbdf2_checks.py" same p_pg "$WORK/$name/vnn0.03125" "$d" > "$d/verify.log" 2>&1; rc=$?
+  KEYNUM="$k1; G-103 $(grep -m1 'identical in' "$d/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//')"
+  return $rc
+}
+
+# G-P and G-THR (plan 18): a wall-pressure drop to p0/2 at t = 0 on the kinetic slab with no production: the first
+# step's stage gamma (the trapezoid, R(-inf) = -1) puts the face cell near 2 q - p0 = 0, below the gas table, so that
+# step falls back to backward Euler (fallback 1 and the logged stage minimum below p_lev(1), exact); every end-of-step
+# p inside the table; no stop. Then the G-T2 finest rung and this case, solver tridiag and pseudo, at 1 and
+# FUSS_GATE_XTHREADS (4) threads: every OUTPUT file byte-identical
+gate_darcy_trbdf2_fallback () {
+  local dest="$WORK/darcy_trbdf2_fallback" rc c s nt d args xt=${FUSS_GATE_XTHREADS:-4} k1 n=0
+  rm -rf "$dest"; mkdir -p "$dest"
+  dt_rung "$dest/gp" trbdf2 kinetic_slab 0.0625 1 --F 0 --p-wall 50662.5 --tend 8.5 || return 1
+  python3 "$TOOLS/trbdf2_checks.py" fallback "$dest/gp" > "$dest/gp/verify.log" 2>&1; rc=$?
+  k1=$(grep -E '^  \((a|b|c)\)' "$dest/gp/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//' | paste -sd ';' -)
+  [ "$rc" -eq 0 ] || { KEYNUM="G-P $k1"; return 1; }
+  for c in gp t2; do
+    for s in tridiag pseudo; do
+      for nt in 1 "$xt"; do
+        d="$dest/thr_${c}_${s}_p$nt"
+        if [ "$c" = gp ]; then args=(--vnn 0.0625 --F 0 --p-wall 50662.5 --tend 8.5); else args=(--vnn 0.03125 "${DT_T2[@]:1}"); fi
+        gen_case make_exact_case.py "$d" --kind kinetic_slab --tables "$ROOT/test/pyrolysis/exact/tables" "${args[@]}" \
+          || { KEYNUM="G-P $k1; G-THR: generator failed"; return 1; }
+        trbdf2_key "$d/input.ini" || return 1
+        sed -i "s/^solver = tridiag$/solver = $s/" "$d/input.ini"
+        solve "$d" "$nt"; rc=$?
+        if [ "$rc" -ne 0 ] || ! python3 "$TOOLS/trbdf2_checks.py" nonvacuous "$d" > "$d/verify.log" 2>&1; then
+          KEYNUM="G-P $k1; G-THR $(basename "$d"): solver exit $rc or not a tr-bdf2 run  (see $d/run.log, verify.log)"
+          return 1
+        fi
+      done
+    done
+  done
+  for c in gp t2; do
+    for s in tridiag pseudo; do
+      if ! diff -r "$dest/thr_${c}_${s}_p1/OUTPUT" "$dest/thr_${c}_${s}_p$xt/OUTPUT" > "$dest/thr_${c}_${s}.diff" 2>&1; then
+        KEYNUM="G-P $k1; G-THR $c $s: OUTPUT differs between 1 and $xt threads (see $dest/thr_${c}_${s}.diff)"
+        return 1
+      fi
+      n=$((n + $(find "$dest/thr_${c}_${s}_p1/OUTPUT" -type f | wc -l)))
+    done
+  done
+  KEYNUM="G-P $k1; G-THR: 4 cases (G-P, G-T2 finest; tridiag, pseudo) identical at 1 and $xt threads ($n files)"
+}
+
+# G-GRP leg A (plan 18, P18-D3a = GROUP): two unconnected blocks, two components; the wall pressure of block 1 drops
+# to p0/2, block 2's stays p0: on the first step block 1 falls back and block 2 keeps its TR-BDF2 step, whose p_pg
+# equals the one-block run's at every output (exact; one sweep per solve on both, so the shared sweep loop gives
+# block 2 the same iterations; the copies share the one-block slab's coordinates, so its time step)
+gate_darcy_trbdf2_groups () {
+  local dest="$WORK/darcy_trbdf2_groups" rc
+  rm -rf "$dest"; mkdir -p "$dest"
+  dt_rung "$dest/legA" trbdf2 kinetic_slab 0.0625 1 --F 0 --nblocks 2 --face1 303 --pw 50662.5,101325 --tend 8.5 \
+    || return 1
+  dt_rung "$dest/one" trbdf2 kinetic_slab 0.0625 1 --F 0 --nblocks 1 --face1 303 --pw 101325 --tend 8.5 || return 1
+  python3 "$TOOLS/trbdf2_checks.py" groups "$dest/legA" "$dest/one" > "$dest/verify.log" 2>&1; rc=$?
+  KEYNUM=$(grep -E '^  \((a|b|c)\)' "$dest/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/: first offender.*//' \
+             | paste -sd ';' -)
+  return $rc
 }
 
 # exact steady transpiration (exponential T, Darcy mdot): 2nd order since the

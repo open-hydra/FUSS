@@ -45,7 +45,7 @@ contains
     ! obj_darcy%enabled (gas-closure = type2) is derived in FUSS_Wrap_Setup
     ! right after Read_Inifile, before Check_Input, for the same reason as
     ! obj_irs%enabled: the guards must see it.
-    call Field_List_Init( obj_pyrolysis%nsub, obj_pyrolysis%enabled, obj_darcy%enabled )
+    call Field_List_Init( obj_pyrolysis%nsub, obj_pyrolysis%enabled, obj_darcy%enabled, obj_darcy%trbdf2 )
     if ( obj_pyrolysis%enabled ) call Pyrolysis_Assign_Setup()
     if ( obj_darcy%enabled )     call Darcy_Assign_Setup()
 
