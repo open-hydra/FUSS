@@ -158,6 +158,10 @@ the gates allow (1e-6 dp, 1e-7 Pa).
 | kinetic slab, F = 0.001, `K_c = 2 K_v` (the conductance) | 3.30 … 0.399 Pa, 1.02 | 5.02e-5 … 7.85e-7 Pa, 2.01 |
 | moving wall pressure, 306 and 307 faces, `vnn` 0.125 … 0.015625 | 2.03e-2 … 2.54e-3 Pa, 1.00 | 306: 7.36e-4 … 1.14e-5 Pa, 2.01; 307: 3.55e-3 … 5.46e-5 Pa, 2.01 |
 
+Cost: the solver's wall time per step (its own timer, one thread on one core, the two schemes run alternately, three
+runs each in two sets), `tr-bdf2` over backward Euler: 1.87 on `darcy/ATC2-chemistryOff-type2` (27527 steps) and 1.83
+on `lit/baum_atreya2007/full_N100` (3422 steps). Both schemes take the same steps.
+
 ## Exact-solution benchmarks of the type-2 closure
 
 Three problems with closed-form or numerically-exact solutions that the cases above check only at

@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 55 names in the order
+#               case proves; CASES (-h prints it) holds the 60 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -155,6 +155,9 @@
 #                 darcy_trbdf2_blocks -- plan 18 G-B: Baum & Atreya one block vs 20 blocks, both tr-bdf2.
 #                 darcy_trbdf2_restart -- plan 18 G-R: restart continuity of tr-bdf2 on ATC2-chemistryOff-type2,
 #                                the restart without the history columns, the two crossings' NOTICEs.
+#                 darcy_0d_trbdf2, bench_pressure_transient_trbdf2, bench_transpiration_trbdf2,
+#                 bench_sharp_front_trbdf2, darcy_atc2_chemistry_off_trbdf2 -- plan 18's CORE legs: those gates with
+#                                the key in their type-2 decks, their own bounds.
 #               FUSS_GATE_TRBDF2=1 puts `[FUSS-Darcy] time-scheme = tr-bdf2` into every type-2 deck that
 #               stage and gen_case write (the tr-bdf2 legs of the existing gates, plan 18).
 #
@@ -282,7 +285,8 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
        ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform
        darcy_trbdf2_pricing darcy_trbdf2_blocks
-       darcy_trbdf2_restart)
+       darcy_trbdf2_restart darcy_0d_trbdf2 bench_pressure_transient_trbdf2 bench_transpiration_trbdf2
+       bench_sharp_front_trbdf2 darcy_atc2_chemistry_off_trbdf2)
 
 while test $# -gt 0; do
   case $1 in
@@ -1371,6 +1375,12 @@ gate_bench_baum_atreya_trbdf2 () { trbdf2_leg bench_baum_atreya; }
 # G-M (plan 18): the remap of the tr-bdf2 history (p_prev, eta_st_prev) on the receding mesh -- remap_uniform's
 # closures and receding_front's type-2 run (t2) with the key, their own bounds; G-307: coupled307's two input paths of
 # one 307/306 problem, every OUTPUT file identical, with the key in all six runs
+# the P18-D5 CORE legs (plan 18, S9): each gate with the key, its own bounds; KEYNUM gains the fallback steps
+gate_darcy_0d_trbdf2 () { trbdf2_leg darcy_0d; }
+gate_bench_pressure_transient_trbdf2 () { trbdf2_leg bench_pressure_transient; }
+gate_bench_transpiration_trbdf2 () { trbdf2_leg bench_transpiration; }
+gate_bench_sharp_front_trbdf2 () { trbdf2_leg bench_sharp_front; }
+gate_darcy_atc2_chemistry_off_trbdf2 () { trbdf2_leg darcy_atc2_chemistry_off; }
 gate_ablation_remap_uniform_trbdf2 () { trbdf2_leg ablation_remap_uniform; }
 gate_ablation_receding_front_trbdf2 () { trbdf2_leg ablation_receding_front; }
 # G-307 with the key, then G-R307 (the restart of a 307 face with its exchange history)
