@@ -108,7 +108,8 @@ module FUSS_Mod_Darcy
   integer,  allocatable, save :: cmp(:)
   integer,  save :: ncmp = 0
   ! Per block, the checks of this step's stage solves (fallb: 1 = a stage pressure outside the gas table of its
-  ! cell's material, or a stored gas eta_c p <= 0; pminb, pmaxb: the extremes of the checked pressures / p-ref),
+  ! cell's material, or a stored gas eta_c p <= 0; 2 = a stage pressure that is not finite, 3 = an eta_c that is not
+  ! finite beside a finite pressure; pminb, pmaxb: the extremes of the checked finite pressures / p-ref),
   ! the decision of its component (act: re-solved by backward Euler), the stage-1 residual kept for darcy.txt;
   ! fall_blk, pmin_blk, pmax_blk are the team's reduction targets, any_fall the step's decision.
   real(R8), allocatable, save :: fallb(:), pminb(:), pmaxb(:), resb1(:)
@@ -116,6 +117,7 @@ module FUSS_Mod_Darcy
   real(R8), save :: fall_blk = 0.0d0, pmin_blk = 0.0d0, pmax_blk = 0.0d0, dp1 = 0.0d0
   integer,  save :: nsw_g = 0, nsw_1 = 0, nsw_be = 0
   logical,  save :: any_fall = .false.
+  logical,  save :: nan_noticed = .false.     ! TR_Log's NOTICE of a stage value that is not finite, once per run
 
 contains
 
@@ -2344,6 +2346,7 @@ contains
     use FUSS_Advanced_Types_m, only: FUSS_block_type
     use FUSS_Config_Types_m,   only: obj_pyrolysis
     use FUSS_Lib_Pyrolysis,    only: Reaction_Rate, Advance_Reaction
+    use FUSS_Finite_m,         only: Not_Finite
     implicit none
     type(FUSS_block_type), intent(in) :: blk
     integer,  intent(in)  :: m, i, j, k
@@ -2360,11 +2363,15 @@ contains
     Tlo = real( max( obj_pyrolysis%mat(m)%Tlo_s, obj_pyrolysis%mat(m)%Tlo_g ), R8 )
     Thi = real( min( obj_pyrolysis%mat(m)%Thi_s, obj_pyrolysis%mat(m)%Thi_g ), R8 )
     ph  = pn + cr * ( pn - blk%p_prev(i,j,k) )
+    ! a NaN or an infinity passes every comparison below as false: tested apart, by its bits (Not_Finite)
+    if ( Not_Finite( ph ) ) ph = pn
     if ( ph < 0.5d0 * pn .or. ph < obj_pyrolysis%mat(m)%p_lev(1) .or. &
          ph > obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) ) ph = pn
     Th  = Tn + cr * ( Tn - blk%T_prev(i,j,k) )
+    if ( Not_Finite( Th ) ) Th = Tn
     if ( Th < 0.5d0 * Tn .or. Th < Tlo .or. Th >= Thi ) Th = Tn
     Tm  = Tn + 0.5d0 * cr * ( Tn - blk%T_prev(i,j,k) )
+    if ( Not_Finite( Tm ) ) Tm = Tn
     if ( Tm < 0.5d0 * Tn .or. Tm < Tlo .or. Tm >= Thi ) Tm = Tn
     chh = blk%chiO(:,i,j,k)
     dG  = 0.0d0
@@ -2689,11 +2696,14 @@ contains
 
   !> The checks of the stage solve just converged, per block, into fallb, pminb, pmaxb:
   !> a pressure outside [p_lev(1), p_lev(Np)] of the cell's material, or a stored gas eta_c p <= 0, flags the
-  !> block. This rank's blocks only, no MPI: TR_Decide reduces once per step.
+  !> block with 1, a pressure that is not finite with 2, an eta_c that is not finite beside a finite pressure with 3
+  !> (2 and 3: TR_Log's NOTICE; pminb, pmaxb take the finite pressures).
+  !> This rank's blocks only, no MPI: TR_Decide reduces once per step.
   subroutine TR_Check ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_darcy, obj_pyrolysis
     use FUSS_Mod_MPI,        only: is_local_block
+    use FUSS_Finite_m,       only: Not_Finite
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
     ! Local
@@ -2711,10 +2721,22 @@ contains
       do i = 1, domain%blk(b)%dim(1)
         m = nint( domain%blk(b)%matID(i,j,k) )
         p = domain%blk(b)%p_pg(i,j,k)
-        if ( p < obj_pyrolysis%mat(m)%p_lev(1) .or. p > obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) .or. &
-             wk(b)%etac(i,j,k) * p <= 0.0d0 ) fall_blk = 1.0d0
-        pmin_blk = min( pmin_blk, p / obj_darcy%p_ref )
-        pmax_blk = max( pmax_blk, p / obj_darcy%p_ref )
+        ! a NaN or an infinity passes every comparison below as false: the pressure, then the stored-gas coefficient
+        ! eta_c of a finite pressure, are tested first and apart, by their bits. No input reaches these tests (the
+        ! history is refused at read, the predictions guarded): each is covered by a plant run once (a NaN set into
+        ! one stage pressure, then into one eta_c), not by a permanent test
+        if ( Not_Finite( p ) ) then
+          fall_blk = max( fall_blk, 2.0d0 )
+        else
+          if ( Not_Finite( wk(b)%etac(i,j,k) ) ) then
+            fall_blk = max( fall_blk, 3.0d0 )
+          elseif ( p < obj_pyrolysis%mat(m)%p_lev(1) .or. p > obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) .or. &
+                   wk(b)%etac(i,j,k) * p <= 0.0d0 ) then
+            fall_blk = max( fall_blk, 1.0d0 )
+          endif
+          pmin_blk = min( pmin_blk, p / obj_darcy%p_ref )
+          pmax_blk = max( pmax_blk, p / obj_darcy%p_ref )
+        endif
       enddo ; enddo ; enddo
       !$omp end do
       !$omp single
@@ -2822,8 +2844,24 @@ contains
     integer  :: b, u, ios, nsw, ifl
     real(R8) :: res, dpl
     character(len=256) :: file
+    character(len=64)  :: what
 
     !$omp single
+    ! a stage pressure, or the eta_c of a finite one, that is not finite (TR_Check's 2, 3; the larger is named when a
+    ! block has both; fallb holds every block here, as in TR_Decide)
+    if ( mpi_is_root .and. .not. nan_noticed ) then
+      do b = 1, domain%nb
+        if ( fallb(b) >= 2.0d0 ) then
+          what = 'a stage pressure'
+          if ( fallb(b) >= 3.0d0 ) what = 'the stored-gas coefficient eta_c of a cell'
+          write(*,'(A,I0,A,A,A,I0,A,I0,A)') ' [NOTICE] Darcy tr-bdf2, step ', domain%iter, ': ', trim(what), &
+            ' of block ', b, ' is not finite (NaN or infinity); its set of blocks (comp ', cmp(b), &
+            ') falls back to backward Euler (this notice once per run; darcy.txt pmin, pmax: the finite stage pressures)'
+          nan_noticed = .true.
+          exit
+        endif
+      enddo
+    endif
     if ( mpi_is_root .and. .not. first_step_pending ) then
       file = 'OUTPUT/'//trim(FUSS_phase_prefix)//'darcy.txt'
       if ( .not. diag_started ) then
@@ -3010,7 +3048,8 @@ contains
       if ( skip ) resb(b) = 0.0d0
       !$omp end single
       if ( skip ) cycle
-      !$omp do collapse(3) schedule(static) private(i,j,k,V,dt,ast,st,r_c,etas,xc) reduction(max: resid_max, resid_blk, smax, floor_max)
+      !$omp do collapse(3) schedule(static) private(i,j,k,V,dt,ast,st,r_c,etas,xc) &
+      !$omp&   reduction(max: resid_max, resid_blk, smax, floor_max)
       do k = 1, domain%blk(b)%dim(3)
       do j = 1, domain%blk(b)%dim(2)
       do i = 1, domain%blk(b)%dim(1)
@@ -3492,10 +3531,10 @@ contains
             ! computed this stage (bc%Tw_face; the cell's where no wall BC set
             ! one: a coupled face, 103), carried by the face mass flux of the pressure solve itself
             ! (Open_Face_Fluxes' expression): edot_pg = h_g(p_w, T_w) mdot_pg.
-            ! Before 2026-10-13 the face value averaged h Gamma of the cell with
-            ! h_g(p_w, T_cell) Gamma_w: the enthalpy at the cell temperature, an
-            ! O(dx) flux error that made open faces first order (exact steady
-            ! transpiration, test/pyrolysis/exact/transpiration).
+            ! Not the mean of the cell's h Gamma and h_g(p_w, T_cell) Gamma_w: the
+            ! enthalpy at the cell temperature is an O(dx) flux error that makes
+            ! open faces first order (exact steady transpiration,
+            ! test/pyrolysis/exact/transpiration).
             Tf = domain%blk(b)%T(Im,Jm,Km)
             if ( domain%bc(ii)%Tw_face > 0.0d0 ) Tf = domain%bc(ii)%Tw_face
             call Gas_State( m, q, Tf, W, h, mu, [b, Im, Jm, Km] )

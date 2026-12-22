@@ -422,7 +422,8 @@ contains
     !> integers that raises no floating-point exception: a test by comparison would stop a build that traps the invalid
     !> operations (the DEBUG build) with SIGFPE at the first such operation on the value, and -ffast-math cannot fold the
     !> test away. Each rank checks the values it holds; the ranks decide together (mpi_stop_if_any), the first rank that
-    !> found a value writes it, and every rank stops: exit code 1, in every build.
+    !> found a value writes it, and every rank stops: exit code 1, in every build. Under time-scheme = tr-bdf2 also the
+    !> three history columns of a restart (p_prev, eta_st_prev, dt_prev; -1 where the file carries none).
     subroutine Check_IC_Values ( domain )
       use FUSS_Advanced_Types_m
       use FUSS_Finite_m, only: Not_Finite
@@ -456,6 +457,20 @@ contains
             exit blocks
           endif
         enddo; enddo; enddo
+        if ( obj_darcy%trbdf2 .and. allocated( domain%blk(b)%p_prev ) ) then
+          do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
+            if ( Not_Finite( domain%blk(b)%p_prev(i,j,k) ) ) then
+              write(what,'(A,I0,A,2(I0,A),I0)') 'p_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              exit blocks
+            elseif ( Not_Finite( domain%blk(b)%eta_st_prev(i,j,k) ) ) then
+              write(what,'(A,I0,A,2(I0,A),I0)') 'eta_st_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              exit blocks
+            elseif ( Not_Finite( domain%blk(b)%dt_prev(i,j,k) ) ) then
+              write(what,'(A,I0,A,2(I0,A),I0)') 'dt_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              exit blocks
+            endif
+          enddo; enddo; enddo
+        endif
       enddo blocks
 
       call mpi_stop_if_any ( len_trim(what) > 0, 'initial condition error (see above)', &

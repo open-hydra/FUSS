@@ -778,20 +778,25 @@ contains
               case ('p_prev')
                 col = col + 1
                 if ( obj_sim_param%iter_from_call >= 1 ) then
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_pgO(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_pgO(1:IOfield%block(b)%Ni, &
+                    1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
                 else
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_prev(1:IOfield%block(b)%Ni, &
+                    1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
                 endif
               case ('eta_st_prev')
                 col = col + 1
                 if ( obj_sim_param%iter_from_call >= 1 ) then
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_stO(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_stO(1:IOfield%block(b)%Ni, &
+                    1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
                 else
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_st_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_st_prev(1:IOfield%block(b)%Ni, &
+                    1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
                 endif
               case ('dt_prev')
                 col = col + 1
-                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%dt_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%dt_prev(1:IOfield%block(b)%Ni, &
+                  1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
               case default
                 write(*,'(A)') ' [ERROR] Write_vtk_tec: no handler for the output field '//trim(e%name)
                 call fuss_abort ( 1 )

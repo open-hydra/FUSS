@@ -287,13 +287,39 @@ demo_on () {
   local base=$1 name=$2 expect_rc=$3 expect=$4; shift 4
   local d="$WORK/$name"
 
+  demo_copy "$base" "$d"
+  demo_edits "$d" "$@"
+
+  ( cd "$d" && $SOLVE ) > "$d/run.log" 2>&1
+  local rc=$?
+
+  if ! grep -qF "$expect" "$d/run.log" || [ "$rc" -ne "$expect_rc" ]; then
+    if mpi_refused "$d/run.log" "$rc"; then refused "$name -> exit 1, $MPI_REF_TEXT"; return; fi
+  fi
+  if ! grep -qF "$expect" "$d/run.log"; then
+    bad "$name: expected \"$expect\", not found in $d/run.log"
+    tail -4 "$d/run.log" | sed 's/^/          /'
+    return
+  fi
+  if [ "$rc" -ne "$expect_rc" ]; then
+    bad "$name: refused correctly but exited $rc, expected $expect_rc"
+    return
+  fi
+  pass "$name -> exit $rc, $(grep -m1 -F "$expect" "$d/run.log" | sed 's/^ *//')"
+}
+# demo_copy BASE DIR: a fresh copy of the base deck in DIR, three steps, this run's executable
+demo_copy () {
+  local base=$1 d=$2
   rm -rf "$d"; mkdir -p "$d"
   cp -r "$base/INPUT" "$base/MESH" "$base/input.ini" "$base/FUSS.sh" "$d/"
   cp "$base"/*.dat "$d/" 2>/dev/null || true
   sed -i "s|^MASTERDIR=.*|MASTERDIR=$MASTERDIR|" "$d/FUSS.sh"
   mkdir -p "$d/OUTPUT" "$d/bin"
   sed -i 's/^iter-threshold = .*/iter-threshold = 3/' "$d/input.ini"
-
+}
+# demo_edits DIR EDIT...: the edits of demo_on (the forms above) on the copy in DIR
+demo_edits () {
+  local d=$1; shift
   local kv sec rest
   for kv in "$@"; do
     case "${kv%%:*}" in
@@ -380,23 +406,6 @@ else:
 open(p, "w").write(s)
 PYINI
   done
-
-  ( cd "$d" && $SOLVE ) > "$d/run.log" 2>&1
-  local rc=$?
-
-  if ! grep -qF "$expect" "$d/run.log" || [ "$rc" -ne "$expect_rc" ]; then
-    if mpi_refused "$d/run.log" "$rc"; then refused "$name -> exit 1, $MPI_REF_TEXT"; return; fi
-  fi
-  if ! grep -qF "$expect" "$d/run.log"; then
-    bad "$name: expected \"$expect\", not found in $d/run.log"
-    tail -4 "$d/run.log" | sed 's/^/          /'
-    return
-  fi
-  if [ "$rc" -ne "$expect_rc" ]; then
-    bad "$name: refused correctly but exited $rc, expected $expect_rc"
-    return
-  fi
-  pass "$name -> exit $rc, $(grep -m1 -F "$expect" "$d/run.log" | sed 's/^ *//')"
 }
 
 # `irs-beta > 0` alone also enables IRS (Assign_Setup promotes
@@ -786,6 +795,59 @@ demo_abl_restart abl_restart_dup_row  "a second row for the same face" \
     "$ABL_ROWS; open(p, 'w').write('\n'.join(h + r + r) + '\n')"
 demo_abl_restart abl_restart_no_row   "no row for the 306 face of bc.txt record" \
     "$ABL_ROWS; open(p, 'w').write('\n'.join(h) + '\n')"
+
+# the tr-bdf2 restart state: a 3-step run of the pyrolysing base with face 2 a 307 face (its exchange values from the
+# TEST ONLY coupled-env-file) under time-scheme = tr-bdf2; a file of OUTPUT edited (the solution the restart reads, or
+# bc306-state.dat), newrun = false, the restart under tr-bdf2 (tr) or backward Euler (be: the key removed). Each broken
+# value is the only fault of its file: without its refusal the restart runs (the prediction guards a NaN p_prev, a
+# NaN dt_prev or eta_st_prev selects the linear eta_gamma, a short 307 row reads as no history)
+demo_tr_restart () {   # $1 = name, $2 = expected exit code, $3 = expected text, $4 = file of OUTPUT, $5 = edit (sys.argv[1] = that file), $6 = tr|be
+  local name=$1 rcw=$2 expect=$3 f=$4 edit=$5 sch=$6 d="$WORK/$1"
+  demo_copy "$BASE_ABL_PYRO" "$d"
+  # (time-scheme is also a key of [FUSS-Numerics], RK3 there: the key goes under the deck's one [FUSS-Darcy] by hand)
+  demo_edits "$d" "BCFACE:2:307:$L307" "FILE:INPUT/cenv.dat:$CENV" "$CENV_KEY" \
+    "PY:s = open('input.ini').read(); assert s.count('[FUSS-Darcy]\n') == 1; open('input.ini', 'w').write(s.replace('[FUSS-Darcy]\n', '[FUSS-Darcy]\ntime-scheme = tr-bdf2\n'))"
+  ( cd "$d" && $SOLVE ) > "$d/run1.log" 2>&1
+  local rc1=$?
+  if [ "$rc1" -ne 0 ] || ! grep -Eq 'time-scheme +tr-bdf2' "$d/run1.log"; then
+    if mpi_refused "$d/run1.log" "$rc1"; then refused "$name -> exit 1, $MPI_REF_TEXT"; return; fi
+    bad "$name: the first leg failed or ran without tr-bdf2 (see $d/run1.log)"; return
+  fi
+  python3 -c "$edit" "$d/OUTPUT/$f" > "$d/edit.log" 2>&1 || { bad "$name: the edit of OUTPUT/$f failed (see $d/edit.log)"; return; }
+  sed -i 's/^newrun = .*/newrun = false/' "$d/input.ini"
+  [ "$sch" = be ] && sed -i '/^time-scheme = tr-bdf2$/d' "$d/input.ini"
+  ( cd "$d" && $SOLVE ) > "$d/run.log" 2>&1
+  local rc=$?
+  if ! grep -qF "$expect" "$d/run.log" || [ "$rc" -ne "$rcw" ]; then
+    if mpi_refused "$d/run.log" "$rc"; then refused "$name -> exit 1, $MPI_REF_TEXT"; return; fi
+  fi
+  if ! grep -qF "$expect" "$d/run.log"; then
+    bad "$name: expected \"$expect\", not found in $d/run.log"; tail -4 "$d/run.log" | sed 's/^/          /'; return
+  fi
+  if [ "$rc" -ne "$rcw" ]; then bad "$name: refused correctly but exited $rc, expected $rcw"; return; fi
+  pass "$name -> exit $rc, $(grep -m1 -F "$expect" "$d/run.log" | sed 's/^ *//')"
+}
+TEC_SET="import subprocess, sys; sys.exit(subprocess.call([sys.executable, '$ROOT/test/pyrolysis/tools/set_tec_value.py', sys.argv[1]"
+# the solution's three tr-bdf2 history columns (Check_IC_Values)
+demo_tr_restart trbdf2_restart_p_prev_nan 1 "holds a value that is not finite (NaN or infinity): p_prev of block 1, cell i, j, k = 3, 1, 1" \
+    field.tec "$TEC_SET, 'p_prev', '1', '3', 'NaN']))" tr
+demo_tr_restart trbdf2_restart_eta_st_prev_nan 1 "holds a value that is not finite (NaN or infinity): eta_st_prev of block 1, cell i, j, k = 1, 1, 1" \
+    field.tec "$TEC_SET, 'eta_st_prev', '1', '1', 'NaN']))" tr
+demo_tr_restart trbdf2_restart_dt_prev_inf 1 "holds a value that is not finite (NaN or infinity): dt_prev of block 1, cell i, j, k = 20, 1, 1" \
+    field.tec "$TEC_SET, 'dt_prev', '1', '20', 'Infinity']))" tr
+# the 307 row's exchange history (Setup_Ablation): a truncated row, nwh out of 0..2, a value that is not finite; and
+# the file read by backward Euler (a NOTICE, the history not read): a file written under tr-bdf2 is read by a
+# backward-Euler run, so that a run can go back to the default scheme
+demo_tr_restart trbdf2_restart_307_truncated 1 "a 307 row holds 10 values, or 15 with the tr-bdf2 exchange history (nwh pw_1 pw_2 t_1 t_2): this one holds 12" \
+    bc306-state.dat "$ABL_ROWS; t = r[0].split(); open(p, 'w').write('\n'.join(h + [' '.join(t[:12])] + r[1:]) + '\n')" tr
+demo_tr_restart trbdf2_restart_307_nwh 1 "nwh, the count of the tr-bdf2 exchange history, is not 0, 1 or 2" \
+    bc306-state.dat "$ABL_ROWS; t = r[0].split(); t[10] = '3.0'; open(p, 'w').write('\n'.join(h + [' '.join(t)] + r[1:]) + '\n')" tr
+demo_tr_restart trbdf2_restart_307_pw_nan 1 "the tr-bdf2 exchange history holds a value that is not finite (NaN or infinity): pw_1" \
+    bc306-state.dat "$ABL_ROWS; t = r[0].split(); t[11] = 'NaN'; open(p, 'w').write('\n'.join(h + [' '.join(t)] + r[1:]) + '\n')" tr
+demo_tr_restart trbdf2_restart_307_t_inf 1 "the tr-bdf2 exchange history holds a value that is not finite (NaN or infinity): t_2" \
+    bc306-state.dat "$ABL_ROWS; t = r[0].split(); t[14] = 'Infinity'; open(p, 'w').write('\n'.join(h + [' '.join(t)] + r[1:]) + '\n')" tr
+demo_tr_restart trbdf2_restart_307_be 0 "carries the tr-bdf2 exchange history of the 307 faces: time-scheme = backward-euler does not read it" \
+    bc306-state.dat "pass" be
 
 # ---------------------------------------------------------------------------
 # Plan 10 (2026-10-15): latent defects closed. Same contract (text and exit code).

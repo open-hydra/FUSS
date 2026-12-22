@@ -202,14 +202,16 @@ contains
     use FUSS_Config_Types_m, only: obj_ablation, obj_darcy
     use FUSS_Global_m,       only: FUSS_phase_prefix
     use FUSS_Mod_MPI,        only: mpi_is_root
+    use FUSS_Finite_m,       only: Not_Finite
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     logical,                intent(in)    :: newrun
     ! Local
     character(len=512) :: file, line
-    integer  :: u, ios, ln, i, b, ii, jj, kk, f, nrows
+    integer  :: u, ios, ln, i, b, ii, jj, kk, f, nrows, nval, q
     real(R8) :: v(5), vh(5)
-    logical  :: blocks, nohist
+    logical  :: blocks, nohist, behist
+    character(len=4), parameter :: hname(5) = [ 'nwh ', 'pw_1', 'pw_2', 't_1 ', 't_2 ' ]
     logical, allocatable :: seen(:)
 
     ! TEST ONLY coupled-env-file: the exchange values of the 307 faces
@@ -244,7 +246,7 @@ contains
     endif
     allocate( seen(domain%nbound) )
     seen = .false.
-    nohist = .false.
+    nohist = .false. ; behist = .false.
     ln = 0 ; nrows = 0
     do
       read( u, '(A)', iostat=ios ) line
@@ -274,22 +276,41 @@ contains
       domain%bc(i)%beta    = v(4)
       domain%bc(i)%Bpg_lag = v(5)
       domain%bc(i)%Tw_face = v(2)
-      ! time-scheme = tr-bdf2: a 307 row's exchange history nwh pw_1 pw_2 t_1 t_2 after the five values;
-      ! a row without it (a file of a backward-euler run): none, the first step takes the step-end value
-      if ( obj_darcy%trbdf2 .and. domain%bc(i)%type == 307 ) then
-        read( line, *, iostat=ios ) b, ii, jj, kk, f, v, vh
-        if ( ios == 0 ) then
-          domain%bc(i)%nwh = nint( vh(1) )
-          domain%bc(i)%pwh = vh(2:3) ; domain%bc(i)%twh = vh(4:5)
-        else
-          domain%bc(i)%nwh = 0
-          nohist = .true.
+      ! a 307 row holds the ten values, or fifteen with the exchange history nwh pw_1 pw_2 t_1 t_2 that
+      ! time-scheme = tr-bdf2 writes; time-scheme = tr-bdf2 reads it (a row without it, of a backward-euler run: none,
+      ! the first step takes the step-end value), backward-euler does not
+      if ( domain%bc(i)%type == 307 ) then
+        nval = Row_Values( line )
+        if ( nval /= 10 .and. nval /= 15 ) then
+          write(line,'(A,I0,A)') 'a 307 row holds 10 values, or 15 with the tr-bdf2 exchange history '// &
+            '(nwh pw_1 pw_2 t_1 t_2): this one holds ', nval, ' (truncated?)'
+          call Fail( trim(line) )
+        endif
+        if ( nval == 15 .and. .not. obj_darcy%trbdf2 ) behist = .true.
+        if ( obj_darcy%trbdf2 ) then
+          if ( nval == 15 ) then
+            read( line, *, iostat=ios ) b, ii, jj, kk, f, v, vh
+            if ( ios /= 0 ) call Fail( 'expected "b i j k f s_total Tw_prev sdot beta Bpg_lag nwh pw_1 pw_2 t_1 t_2"' )
+            do q = 1, 5
+              if ( Not_Finite( vh(q) ) ) call Fail( 'the tr-bdf2 exchange history holds a value that is not finite '// &
+                '(NaN or infinity): '//trim(hname(q)) )
+            enddo
+            if ( vh(1) /= 0.0d0 .and. vh(1) /= 1.0d0 .and. vh(1) /= 2.0d0 ) &
+              call Fail( 'nwh, the count of the tr-bdf2 exchange history, is not 0, 1 or 2' )
+            domain%bc(i)%nwh = nint( vh(1) )
+            domain%bc(i)%pwh = vh(2:3) ; domain%bc(i)%twh = vh(4:5)
+          else
+            domain%bc(i)%nwh = 0
+            nohist = .true.
+          endif
         endif
       endif
     enddo
     close( u )
-    if ( nohist .and. mpi_is_root ) write(*,'(A)') ' [NOTICE] '//trim(file)//' carries no tr-bdf2 exchange history of the 307 faces: '// &
-      'their first step takes the step-end value'
+    if ( nohist .and. mpi_is_root ) write(*,'(A)') ' [NOTICE] '//trim(file)// &
+      ' carries no tr-bdf2 exchange history of the 307 faces: their first step takes the step-end value'
+    if ( behist .and. mpi_is_root ) write(*,'(A)') ' [NOTICE] '//trim(file)// &
+      ' carries the tr-bdf2 exchange history of the 307 faces: time-scheme = backward-euler does not read it'
     do i = 1, domain%nbound
       if ( ( domain%bc(i)%type == 306 .or. domain%bc(i)%type == 307 ) .and. .not. seen(i) ) then
         write(*,'(A,I0,A)') ' [ERROR] '//trim(file)//': no row for the 306 face of bc.txt record ', i, &
@@ -305,6 +326,21 @@ contains
       write(*,'(A,I0,A)') ' [ERROR] '//trim(file)//' line ', ln, ': '//reason
       call mpi_stop_all ( 'ablating wall set-up error (see above)' )
     end subroutine Fail
+
+    !> The number of list-directed values on a line: blank-, tab- or comma-separated tokens (as IO_BC's Count_Tokens).
+    pure integer function Row_Values ( text ) result ( n )
+      character(len=*), intent(in) :: text
+      integer :: c
+      logical :: intok
+      n = 0 ; intok = .false.
+      do c = 1, len_trim(text)
+        if ( text(c:c) == ' ' .or. text(c:c) == ',' .or. text(c:c) == char(9) ) then
+          intok = .false.
+        elseif ( .not. intok ) then
+          n = n + 1 ; intok = .true.
+        endif
+      enddo
+    end function Row_Values
 
   end subroutine Setup_Ablation
 
