@@ -40,7 +40,7 @@ module FUSS_Mod_Darcy
   public :: Darcy_Energy_Flux, Darcy_Residual, Darcy_Update_Velocity, Darcy_Print_Setup, Darcy_Is_Open
   public :: Darcy_First_Step_Pending, Darcy_First_Step_History, Darcy_Restore_State
   public :: Darcy_Mass_Correction
-  public :: Darcy_Stage_Wall_Pressures
+  public :: Darcy_Stage_Wall_Pressures, Darcy_Energy_Flux_TR
 
   !> A new run's first step has no history for the mid-step extrapolations
   !> of Solve_Pressure (T_prev = T, eta^(n-1) = eta^n): Explicit_Step runs
@@ -2353,7 +2353,7 @@ contains
     fallb = 0.0d0 ; pminb = huge(1.0d0) ; pmaxb = -huge(1.0d0)
     nsw_g = 0 ; nsw_1 = 0 ; nsw_be = 0
     !$omp end single
-    ! plan18:S4:sums-zero
+    call Face_Sums_Zero ( domain, .false. )
 
     ! state 0: Gamma_0, eta^n and pi* (Solve_Pressure's step 1), the wall tensors at q_0; F_0 = F(p^n; Gamma_0)
     ! from one flux-only pass (p_pg = p^n: Copy_State)
@@ -2362,7 +2362,7 @@ contains
     call Fill_Ghost_p( domain )
     call Assemble_Stage( domain, 1, 0, .false. )
     call TR_Copy_F0 ( domain )
-    ! plan18:S4:sums-0
+    call Face_Sums_Accumulate ( domain, 1, TR_W, .false. )
 
     ! stage gamma: Gamma_gamma at the predicted state, eta_gamma (the quadratic), X_gamma = F_0 + S_gamma V/(d dt)
     call TR_Coeffs ( domain, 2 )
@@ -2375,7 +2375,7 @@ contains
       call TR_Sweeps ( domain, 2, 1, .false., nsw_g )
       call TR_Check ( domain )
     enddo
-    ! plan18:S4:sums-g
+    call Face_Sums_Accumulate ( domain, 2, TR_W, .false. )
 
     ! stage 1: Gamma_1 at the predicted state, eta_1, X_1 = (w/d)(F_0 + F_gamma) + pi* V/d; F_gamma = flx of
     ! stage gamma's last pass, at its converged pressure
@@ -2389,7 +2389,7 @@ contains
       call TR_Sweeps ( domain, 3, 1, .false., nsw_1 )
       call TR_Check ( domain )
     enddo
-    ! plan18:S4:sums-1
+    call Face_Sums_Accumulate ( domain, 3, TR_D, .false. )
     call TR_Keep_Stage1 ( domain )
 
     ! the decision, once per step over every rank, per component; the components that fell back: backward Euler
@@ -2398,14 +2398,13 @@ contains
       call TR_Coeffs ( domain, 4 )
       call TR_Gam_Halo ( domain )
       call TR_Sweeps ( domain, 3, 2, .true., nsw_be )
-      ! plan18:S4:sums-be
+      call Face_Sums_Zero ( domain, .true. )
+      call Face_Sums_Accumulate ( domain, 3, 1.0d0, .true. )   ! the backward-Euler state alone, weight 1
     endif
 
     ! derived fields of p^(n+1) (Solve_Pressure's step 4); the stored-gas coefficient of the step; the history
     call Darcy_Update_Velocity( domain )
-    ! plan18:S4:open-faces
-    call Open_Face_Fluxes( domain )
-    if ( obj_ablation%dump_interface_flux ) call Connection_Mass_Fluxes( domain )
+    call Open_Face_Fluxes_TR( domain )
     do b = 1, domain%nb
       if ( .not. is_local_block(b) ) cycle
       !$omp do collapse(3) schedule(static) private(i,j,k)
@@ -3129,5 +3128,344 @@ contains
     !$omp end single
 
   end subroutine TR_Sweeps
+
+
+  !> plan 18 (T3): Face_Terms with the face tensor Gf given (a one-sided half, Gamma_L/2 or Gamma_R/2: Darcy_Face
+  !> is linear in it), the same stencil.
+  subroutine Face_Terms_G ( blk, Gf, d, i, j, k, C, E )
+    use FUSS_Advanced_Types_m, only: FUSS_block_type
+    use FUSS_Lib_Diffusive_Tensor, only: Darcy_Face
+    implicit none
+    type(FUSS_block_type), intent(in) :: blk
+    real(R8), intent(in)  :: Gf(3,3)
+    integer,  intent(in)  :: d, i, j, k
+    real(R8), intent(out) :: C, E
+
+    select case ( d )
+      case (1)
+        ! (Gf given)
+        call Darcy_Face( Gf, blk%dir(1)%f(i,j,k)%n, blk%dir(1)%f(i,j,k)%A, &
+                         blk%p_pg(i,j-1,k), blk%p_pg(i,j+1,k), blk%p_pg(i+1,j-1,k), blk%p_pg(i+1,j+1,k), &
+                         blk%p_pg(i,j,k-1), blk%p_pg(i,j,k+1), blk%p_pg(i+1,j,k-1), blk%p_pg(i+1,j,k+1), &
+                         blk%M(i,j,k)%c, blk%M(i+1,j,k)%c, 1, 2, 3, C, E )
+      case (2)
+        ! (Gf given)
+        call Darcy_Face( Gf, blk%dir(2)%f(i,j,k)%n, blk%dir(2)%f(i,j,k)%A, &
+                         blk%p_pg(i-1,j,k), blk%p_pg(i+1,j,k), blk%p_pg(i-1,j+1,k), blk%p_pg(i+1,j+1,k), &
+                         blk%p_pg(i,j,k-1), blk%p_pg(i,j,k+1), blk%p_pg(i,j+1,k-1), blk%p_pg(i,j+1,k+1), &
+                         blk%M(i,j,k)%c, blk%M(i,j+1,k)%c, 2, 1, 3, C, E )
+      case default
+        ! (Gf given)
+        call Darcy_Face( Gf, blk%dir(3)%f(i,j,k)%n, blk%dir(3)%f(i,j,k)%A, &
+                         blk%p_pg(i-1,j,k), blk%p_pg(i+1,j,k), blk%p_pg(i-1,j,k+1), blk%p_pg(i+1,j,k+1), &
+                         blk%p_pg(i,j-1,k), blk%p_pg(i,j+1,k), blk%p_pg(i,j-1,k+1), blk%p_pg(i,j+1,k+1), &
+                         blk%M(i,j,k)%c, blk%M(i,j,k+1)%c, 3, 1, 2, C, E )
+    end select
+
+  end subroutine Face_Terms_G
+
+
+  !> plan 18 (T3, section 3.5): zero the step's b-weighted face sums of this rank's blocks -- af of the interior
+  !> faces, bc%mbar of the open faces, bc%aif of the connections; masked: of the blocks of the components that fell
+  !> back only (their sums restart with the backward-Euler re-solve). Inside the parallel region.
+  subroutine Face_Sums_Zero ( domain, masked )
+    use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    logical, intent(in) :: masked
+    ! Local
+    integer :: b, i, j, k, ii, n
+    logical :: skip
+
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      skip = masked
+      if ( skip ) skip = .not. act(b)
+      if ( skip ) cycle
+      !$omp do collapse(3) schedule(static) private(i,j,k)
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        wk(b)%af(:,i,j,k) = 0.0d0
+      enddo ; enddo ; enddo
+      !$omp end do
+    enddo
+    !$omp do schedule(static) private(ii,n,b,skip)
+    do ii = 1, domain%n_local_bc
+      n = domain%local_bc_idx(ii)
+      b = domain%bc(n)%b
+      if ( .not. is_local_block(b) ) cycle
+      skip = masked
+      if ( skip ) skip = .not. act(b)
+      if ( skip ) cycle
+      domain%bc(n)%mbar = 0.0d0
+      domain%bc(n)%aif  = 0.0d0
+    enddo
+    !$omp end do
+
+  end subroutine Face_Sums_Zero
+
+
+  !> plan 18 (T3, section 3.5): add bwt times the face flows of state ic (the current p_pg, its ghosts, gam_pg and the
+  !> open faces' qst(ic), gw(:,ic)) to the step's face sums. An interior face's flow is split into its two one-sided
+  !> halves, a_L = F(Gamma_L/2) and a_R = F(Gamma_R/2) (Darcy_Face is linear in the face tensor: a_L + a_R is the
+  !> face flow of Assemble_Stage to round-off), so that Darcy_Energy_Flux_TR prices each half at its own cell's
+  !> enthalpy, as Darcy_Energy_Flux's face tensor (h_L Gamma_L + h_R Gamma_R)/2 does; a connection likewise (aif:
+  !> this cell's half, the neighbour's); an open face its whole inflow (mbar). Weights w, w, d for the states 0,
+  !> gamma, 1 of a TR-BDF2 step (their sum is 1: mbar dt is the gas the step moves through the face); 1 for the
+  !> backward-Euler state alone. Inside the parallel region; each cell writes only its own +d faces.
+  subroutine Face_Sums_Accumulate ( domain, ic, bwt, masked )
+    use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer,  intent(in) :: ic
+    real(R8), intent(in) :: bwt
+    logical,  intent(in) :: masked
+    ! Local
+    integer  :: b, i, j, k, ni, nj, nk, ii, n, Im, Jm, Km, Fm
+    real(R8) :: C, E, Cw, Ew, A, s, q, aL, aR, Gw(3,3)
+    real(R8), parameter :: zero9(9) = 0.0d0
+    logical  :: skip
+
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      skip = masked
+      if ( skip ) skip = .not. act(b)
+      if ( skip ) cycle
+      ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2) ; nk = domain%blk(b)%dim(3)
+      !$omp do collapse(3) schedule(static) private(i,j,k,C,E,aL,aR)
+      do k = 1, nk ; do j = 1, nj ; do i = 1, ni
+        if ( i < ni ) then
+          call Face_Terms_G( domain%blk(b), 0.5d0 * Tensor9( domain%blk(b)%gam_pg(:,i,j,k) ), 1, i, j, k, C, E )
+          aL = C * ( domain%blk(b)%p_pg(i+1,j,k) - domain%blk(b)%p_pg(i,j,k) ) + E
+          call Face_Terms_G( domain%blk(b), 0.5d0 * Tensor9( domain%blk(b)%gam_pg(:,i+1,j,k) ), 1, i, j, k, C, E )
+          aR = C * ( domain%blk(b)%p_pg(i+1,j,k) - domain%blk(b)%p_pg(i,j,k) ) + E
+          wk(b)%af(1,i,j,k) = wk(b)%af(1,i,j,k) + bwt * aL
+          wk(b)%af(2,i,j,k) = wk(b)%af(2,i,j,k) + bwt * aR
+        endif
+        if ( j < nj ) then
+          call Face_Terms_G( domain%blk(b), 0.5d0 * Tensor9( domain%blk(b)%gam_pg(:,i,j,k) ), 2, i, j, k, C, E )
+          aL = C * ( domain%blk(b)%p_pg(i,j+1,k) - domain%blk(b)%p_pg(i,j,k) ) + E
+          call Face_Terms_G( domain%blk(b), 0.5d0 * Tensor9( domain%blk(b)%gam_pg(:,i,j+1,k) ), 2, i, j, k, C, E )
+          aR = C * ( domain%blk(b)%p_pg(i,j+1,k) - domain%blk(b)%p_pg(i,j,k) ) + E
+          wk(b)%af(3,i,j,k) = wk(b)%af(3,i,j,k) + bwt * aL
+          wk(b)%af(4,i,j,k) = wk(b)%af(4,i,j,k) + bwt * aR
+        endif
+        if ( k < nk ) then
+          call Face_Terms_G( domain%blk(b), 0.5d0 * Tensor9( domain%blk(b)%gam_pg(:,i,j,k) ), 3, i, j, k, C, E )
+          aL = C * ( domain%blk(b)%p_pg(i,j,k+1) - domain%blk(b)%p_pg(i,j,k) ) + E
+          call Face_Terms_G( domain%blk(b), 0.5d0 * Tensor9( domain%blk(b)%gam_pg(:,i,j,k+1) ), 3, i, j, k, C, E )
+          aR = C * ( domain%blk(b)%p_pg(i,j,k+1) - domain%blk(b)%p_pg(i,j,k) ) + E
+          wk(b)%af(5,i,j,k) = wk(b)%af(5,i,j,k) + bwt * aL
+          wk(b)%af(6,i,j,k) = wk(b)%af(6,i,j,k) + bwt * aR
+        endif
+      enddo ; enddo ; enddo
+      !$omp end do
+    enddo
+
+    !$omp do schedule(dynamic) private(ii,n,b,Im,Jm,Km,Fm,s,q,Gw,Cw,Ew,A,aL,aR,skip)
+    do ii = 1, domain%n_local_bc
+      n = domain%local_bc_idx(ii)
+      b = domain%bc(n)%b
+      if ( .not. is_local_block(b) ) cycle
+      skip = masked
+      if ( skip ) skip = .not. act(b)
+      if ( skip ) cycle
+      Im = domain%bc(n)%i ; Jm = domain%bc(n)%j ; Km = domain%bc(n)%k ; Fm = domain%bc(n)%f
+      s = real( 1 - 2 * mod(Fm,2), R8 )
+      if ( Darcy_Is_Open( domain%bc(n)%type ) ) then
+        q  = domain%bc(n)%qst(ic)
+        Gw = Tensor9( domain%bc(n)%gw(:,ic) )
+        call Wall_Terms( domain%blk(b), 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw ), &
+                         Im, Jm, Km, Fm, .true., Cw, Ew, A )
+        domain%bc(n)%mbar = domain%bc(n)%mbar + bwt * ( Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew )
+      elseif ( domain%bc(n)%type == 101 ) then
+        q = domain%bc(n)%pg(1)
+        call Connection_Terms( domain%blk(b), domain%bc(n), domain%blk(b)%gam_pg(:,Im,Jm,Km), zero9, Cw, Ew, A )
+        aL = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
+        call Connection_Terms( domain%blk(b), domain%bc(n), zero9, &
+                               domain%blk(domain%bc(n)%bs)%gam_pg(:,domain%bc(n)%is,domain%bc(n)%js,domain%bc(n)%ks), &
+                               Cw, Ew, A )
+        aR = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
+        domain%bc(n)%aif(1) = domain%bc(n)%aif(1) + bwt * aL
+        domain%bc(n)%aif(2) = domain%bc(n)%aif(2) + bwt * aR
+      endif
+    enddo
+    !$omp end do
+
+  end subroutine Face_Sums_Accumulate
+
+
+  !> plan 18 (T3): Open_Face_Fluxes of a TR-BDF2 step: the mass flux leaving every open face is the step's
+  !> b-weighted inflow, bc%mdot_pg = - mbar / A (mbar dt the gas the step moved through the face: the energy budget's
+  !> M_gas_out then closes the stored-gas balance of the TR-BDF2 step); with dump-interface-flux the connections'
+  !> qm_if = aif(1) + aif(2) likewise (Connection_Mass_Fluxes' quantity of the step).
+  subroutine Open_Face_Fluxes_TR ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_ablation
+    use FUSS_Lib_BC_Fluxes,  only: Face_Index
+    use FUSS_Mod_MPI,        only: is_local_block
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    ! Local
+    integer  :: ii, n, b, Dir, Fi, Fj, Fk, Im, Jm, Km
+
+    !$omp do schedule(dynamic) private(ii,n,b,Dir,Fi,Fj,Fk,Im,Jm,Km)
+    do ii = 1, domain%n_local_bc
+      n = domain%local_bc_idx(ii)
+      b = domain%bc(n)%b
+      if ( .not. is_local_block(b) ) cycle
+      if ( Darcy_Is_Open( domain%bc(n)%type ) ) then
+        Im = domain%bc(n)%i ; Jm = domain%bc(n)%j ; Km = domain%bc(n)%k
+        call Face_Index( domain%bc(n)%f, Dir, Im, Jm, Km, Fi, Fj, Fk )
+        domain%bc(n)%mdot_pg = - domain%bc(n)%mbar / domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A
+      elseif ( domain%bc(n)%type == 101 .and. obj_ablation%dump_interface_flux ) then
+        domain%bc(n)%qm_if = domain%bc(n)%aif(1) + domain%bc(n)%aif(2)
+      endif
+    enddo
+    !$omp end do
+
+  end subroutine Open_Face_Fluxes_TR
+
+
+  !> plan 18 (T3, T4, section 3.5): Darcy_Energy_Flux of a TR-BDF2 step, a copy with the face flux h_L a_L + h_R a_R
+  !> of the b-weighted one-sided face sums (Face_Sums_Accumulate), h = h_g at the stage's own pressure p_s = p^n +
+  !> c_in (p^(n+1) - p^n) (c_in the time fraction of the stage's input state) and T_s, carried in slot 1 of wk%g
+  !> (Exchange_G_Halo moves it); an open face h_g(q_s, T_w) times its b-weighted inflow; a 101 record h_loc a_loc +
+  !> h_nb a_nb. The copied description of Darcy_Energy_Flux follows.
+  !> The gas-enthalpy flux of the energy equation under type 2 (plan 07 §3.5;
+  !> PATO's fvc::laplacian(GammaHg, p)): + div(h_g Gamma grad p) added to
+  !> blk%R with the convention of Diffusive_Flux (Res1 -= Flux, Res2 += Flux),
+  !> the face tensor (g_L + g_R)/2 with g = h_g(p^(n+1), T_stage) Gamma^n; on
+  !> an open face h_g(p_w, T_wall) times the pressure solve's face mass flux
+  !> (T_wall from the face's BC routine, bc%Tw_face). Called by Pyrolysis_Stage in place of the type-1 line
+  !> integral, after BC_Fluxes, inside the parallel region. bc%edot_pg records
+  !> the enthalpy flux leaving each open face for the energy budget.
+  subroutine Darcy_Energy_Flux_TR ( domain, i_rk )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_time_scheme
+    use FUSS_Lib_RK,        only: RK_stage
+    use FUSS_Lib_BC_Fluxes, only: Face_Index
+    use FUSS_Lib_Pyrolysis, only: Gas_State
+    use FUSS_Mod_MPI,       only: is_local_block
+#ifdef USE_MPI
+    use FUSS_Mod_MPI,       only: mpi_size_
+#endif
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: i_rk
+    ! Local
+    integer  :: b, i, j, k, ni, nj, nk, fc, lower, upper, ii, Im, Jm, Km, Fm, m, st, Dir, Fi, Fj, Fk
+    real(R8) :: F, s, A, q, inflow, W, h, mu, Tf, cin, ccur, ps
+
+    ! the time fraction of the stage's input state (Lib_Newstate's c_prev): SSP RK3 0, 1, 1/2; Heun 0, 1
+    cin = 0.0d0 ; ccur = 0.0d0
+    do st = 1, i_rk
+      cin  = ccur
+      ccur = RK_stage( st, obj_time_scheme%n_RK, ccur, 0.0d0, 1.0d0 )
+    enddo
+
+    do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
+      ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2) ; nk = domain%blk(b)%dim(3)
+
+      !$omp do collapse(3) schedule(static) private(i,j,k,m,W,h,mu,ps)
+      do k = 1, nk ; do j = 1, nj ; do i = 1, ni
+        m = nint( domain%blk(b)%matID(i,j,k) )
+        ps = domain%blk(b)%p_pgO(i,j,k) + cin * ( domain%blk(b)%p_pg(i,j,k) - domain%blk(b)%p_pgO(i,j,k) )
+        call Gas_State( m, ps, domain%blk(b)%T(i,j,k), W, h, mu, [b, i, j, k] )
+        wk(b)%g(:,i,j,k) = 0.0d0
+        wk(b)%g(1,i,j,k) = h
+      enddo ; enddo ; enddo
+      !$omp end do
+
+      !$omp do collapse(2) schedule(static) private(i,j,k,F)
+      do k = 1, nk ; do j = 1, nj
+        do i = 1, ni - 1
+          F = wk(b)%g(1,i,j,k) * wk(b)%af(1,i,j,k) + wk(b)%g(1,i+1,j,k) * wk(b)%af(2,i,j,k)
+          domain%blk(b)%R(i,j,k)   = domain%blk(b)%R(i,j,k)   - F
+          domain%blk(b)%R(i+1,j,k) = domain%blk(b)%R(i+1,j,k) + F
+        enddo
+      enddo ; enddo
+      !$omp end do
+
+      !$omp do collapse(2) schedule(static) private(i,j,k,F)
+      do k = 1, nk ; do i = 1, ni
+        do j = 1, nj - 1
+          F = wk(b)%g(1,i,j,k) * wk(b)%af(3,i,j,k) + wk(b)%g(1,i,j+1,k) * wk(b)%af(4,i,j,k)
+          domain%blk(b)%R(i,j,k)   = domain%blk(b)%R(i,j,k)   - F
+          domain%blk(b)%R(i,j+1,k) = domain%blk(b)%R(i,j+1,k) + F
+        enddo
+      enddo ; enddo
+      !$omp end do
+
+      !$omp do collapse(2) schedule(static) private(i,j,k,F)
+      do j = 1, nj ; do i = 1, ni
+        do k = 1, nk - 1
+          F = wk(b)%g(1,i,j,k) * wk(b)%af(5,i,j,k) + wk(b)%g(1,i,j,k+1) * wk(b)%af(6,i,j,k)
+          domain%blk(b)%R(i,j,k)   = domain%blk(b)%R(i,j,k)   - F
+          domain%blk(b)%R(i,j,k+1) = domain%blk(b)%R(i,j,k+1) + F
+        enddo
+      enddo ; enddo
+      !$omp end do
+    enddo
+
+#ifdef USE_MPI
+    ! the neighbours' h_g Gamma of this stage across the ranks (plan 11 stage 3),
+    ! for the connection rows below
+    if ( mpi_size_ > 1 ) then
+      !$omp barrier
+      !$omp master
+      call Exchange_G_Halo ( domain )
+      !$omp end master
+      !$omp barrier
+    endif
+#endif
+
+    upper = 0
+    do b = 1, domain%nb
+      do fc = 1, 6
+        lower = upper + 1
+        upper = upper + domain%n_bf(b,fc)
+        if ( .not. is_local_block(b) ) cycle
+        !$omp do schedule(dynamic) private(ii,Im,Jm,Km,Fm,m,s,A,q,inflow,W,h,mu,Tf,Dir,Fi,Fj,Fk)
+        do ii = lower, upper
+          Im = domain%bc(ii)%i ; Jm = domain%bc(ii)%j ; Km = domain%bc(ii)%k ; Fm = domain%bc(ii)%f
+          s = real( 1 - 2 * mod(Fm,2), R8 )
+          if ( Darcy_Is_Open( domain%bc(ii)%type ) ) then
+            q = domain%bc(ii)%qst(1) + cin * ( domain%bc(ii)%qst(3) - domain%bc(ii)%qst(1) )   ! q_s (T4)
+            m = nint( domain%blk(b)%matID(Im,Jm,Km) )
+            ! The gas crosses the face at the wall temperature its BC routine
+            ! computed this stage (bc%Tw_face; the cell's where no wall BC set
+            ! one: a coupled face, 103), carried by the face mass flux of the pressure solve itself
+            ! (Open_Face_Fluxes' expression): edot_pg = h_g(p_w, T_w) mdot_pg.
+            ! Before 2026-10-13 the face value averaged h Gamma of the cell with
+            ! h_g(p_w, T_cell) Gamma_w: the enthalpy at the cell temperature, an
+            ! O(dx) flux error that made open faces first order (exact steady
+            ! transpiration, test/pyrolysis/exact/transpiration).
+            Tf = domain%blk(b)%T(Im,Jm,Km)
+            if ( domain%bc(ii)%Tw_face > 0.0d0 ) Tf = domain%bc(ii)%Tw_face
+            call Gas_State( m, q, Tf, W, h, mu, [b, Im, Jm, Km] )
+            call Face_Index( Fm, Dir, Im, Jm, Km, Fi, Fj, Fk )
+            A = domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A
+            inflow = h * domain%bc(ii)%mbar
+            domain%blk(b)%R(Im,Jm,Km) = domain%blk(b)%R(Im,Jm,Km) - inflow
+            domain%bc(ii)%edot_pg = - inflow / A
+          elseif ( domain%bc(ii)%type == 101 ) then
+            ! the gas enthalpy flux of the connection: Connection_Terms on the
+            ! two cells' h Gamma of this stage (plan 08 section 2.9 (3))
+            inflow = wk(b)%g(1,Im,Jm,Km) * domain%bc(ii)%aif(1) &
+                   + wk(domain%bc(ii)%bs)%g(1,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks) * domain%bc(ii)%aif(2)
+            domain%blk(b)%R(Im,Jm,Km) = domain%blk(b)%R(Im,Jm,Km) - inflow
+            domain%bc(ii)%qh_if = inflow
+          endif
+        enddo
+        !$omp end do
+      enddo
+    enddo
+
+  end subroutine Darcy_Energy_Flux_TR
 
 end module FUSS_Mod_Darcy

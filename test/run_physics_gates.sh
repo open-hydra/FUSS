@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 45 names in the order
+#               case proves; CASES (-h prints it) holds the 47 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -144,6 +144,8 @@
 #                                with G-THR (1 vs FUSS_GATE_XTHREADS threads byte for byte, tridiag and
 #                                pseudo); G-GRP (two unconnected blocks: only the block whose wall dropped
 #                                falls back, the other keeps the one-block run's pressure exactly).
+#                 bench_baum_atreya_trbdf2, darcy_mass_balance_1d_trbdf2 -- plan 18 G-L, the gas ledgers
+#                                under tr-bdf2 (the cases' own bounds; see their functions).
 #               FUSS_GATE_TRBDF2=1 puts `[FUSS-Darcy] time-scheme = tr-bdf2` into every type-2 deck that
 #               stage and gen_case write (the tr-bdf2 legs of the existing gates, plan 18).
 #
@@ -268,7 +270,7 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        ablation_smoothing ablation_receding_front
        periodic_motion periodic_receding periodic_darcy
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
-       darcy_trbdf2_groups)
+       darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2)
 
 while test $# -gt 0; do
   case $1 in
@@ -1169,6 +1171,42 @@ gate_darcy_trbdf2_fallback () {
     done
   done
   KEYNUM="G-P $k1; G-THR: 4 cases (G-P, G-T2 finest; tridiag, pseudo) identical at 1 and $xt threads ($n files)"
+}
+
+# trbdf2_leg GATE -- the tr-bdf2 leg of an existing gate (plan 18): gate_GATE with FUSS_GATE_TRBDF2=1 (the key in every
+# type-2 deck it stages or generates), under its own bounds; KEYNUM gains the fallback steps summed over the darcy.txt
+# of its tr-bdf2 runs. Non-vacuity: at least one run printed the set-up line `time-scheme  tr-bdf2`
+trbdf2_leg () {
+  local g=$1 rc nf runs
+  FUSS_GATE_TRBDF2=1 "gate_$g"; rc=$?
+  runs=$(grep -rlE --include=run.log 'time-scheme +tr-bdf2' "$WORK/$g" 2>/dev/null | wc -l)
+  nf=$(find "$WORK/$g" -name darcy.txt -path '*OUTPUT*' -exec awk '!/^#/ && NF == 12 {s += $10} END {print s + 0}' {} + \
+         2>/dev/null | awk '{s += $1} END {print s + 0}')
+  KEYNUM="$KEYNUM; tr-bdf2 runs $runs, fallback steps $nf"
+  [ "$runs" -gt 0 ] || { KEYNUM="$KEYNUM (no tr-bdf2 run: vacuous)"; return 1; }
+  return $rc
+}
+
+# G-L (plan 18): the gas ledgers of the tr-bdf2 step -- Baum & Atreya's gas-mass ledger "to round-off" (its own
+# verify), and mass_balance_1d's checks (i) the face fluxes, (ii) the budget's outflow and (iii) the energy identity,
+# with their own bounds; its (iv) "exactly 1 sweep per step" is the backward-Euler step's count (one tridiag solve), so
+# the tr-bdf2 leg asks instead for one sweep per solve: sweeps 2 and sweeps_g 2 (two solves per stage, PICARD1)
+gate_bench_baum_atreya_trbdf2 () { trbdf2_leg bench_baum_atreya; }
+gate_darcy_mass_balance_1d_trbdf2 () {
+  local src="$DARCY/mass_balance_1d" dest="$WORK/darcy_mass_balance_1d_trbdf2" rc bad sw
+  rm -rf "$dest"; mkdir -p "$dest"
+  stage "$src" "$dest/b2"
+  trbdf2_key "$dest/b2/input.ini" || return 1
+  solve "$dest/b2" "$NTHREADS"; rc=$?
+  if [ "$rc" -ne 0 ] || ! grep -Eq 'time-scheme +tr-bdf2' "$dest/b2/run.log"; then
+    KEYNUM="b2: solver exit $rc or no tr-bdf2 set-up line  (see $dest/b2/run.log)"; return 1
+  fi
+  darcy_verify "" "$src/verify.py" "$dest/b2"
+  bad=$(grep -E '^  \((i|ii|iii|iv)\) ' "$dest/b2/verify.log" | grep -v 'sweeps - 1' | grep -c 'FAIL$')
+  sw=$(awk '!/^#/ && ($4 != 2 || $7 != 2) {n++} END {print n + 0}' "$dest/b2/OUTPUT/darcy.txt")
+  KEYNUM="$(grep -E '^  \((i|ii|iii)\) ' "$dest/b2/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//' | tr -s ' ' \
+             | paste -sd ';' -); rows without one sweep per solve $sw"
+  [ "$bad" -eq 0 ] && [ "$sw" -eq 0 ]
 }
 
 # G-GRP leg A (plan 18, P18-D3a = GROUP): two unconnected blocks, two components; the wall pressure of block 1 drops

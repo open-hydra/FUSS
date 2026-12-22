@@ -452,11 +452,11 @@ contains
   !> faces (bc%mdot_pg, bc%edot_pg; bc order is the fixed order of bc.txt).
   subroutine Pyrolysis_Stage2 ( domain, i_rk )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_pyrolysis, obj_time_scheme
+    use FUSS_Config_Types_m, only: obj_pyrolysis, obj_time_scheme, obj_darcy
     use FUSS_Lib_Pyrolysis,  only: Reaction_Rate, Advance_Reaction
     use FUSS_Lib_RK,         only: RK_stage
     use FUSS_Lib_BC_Fluxes,  only: Face_Index
-    use FUSS_Mod_Darcy,      only: Darcy_Energy_Flux, Darcy_Is_Open
+    use FUSS_Mod_Darcy,      only: Darcy_Energy_Flux, Darcy_Is_Open, Darcy_Energy_Flux_TR
     use FUSS_Mod_MPI,        only: is_local_block
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
@@ -486,7 +486,12 @@ contains
       !$omp end do
     enddo
 
-    call Darcy_Energy_Flux( domain )
+    ! plan 18: the gas enthalpy flux of the b-weighted face flows of the TR-BDF2 step, h at the stage's pressure
+    if ( obj_darcy%trbdf2 ) then
+      call Darcy_Energy_Flux_TR( domain, i_rk )
+    else
+      call Darcy_Energy_Flux( domain )
+    endif
 
     !$omp single
     if ( .not. allocated(bud) ) call Budget_Allocate ( domain%nb )
