@@ -18,6 +18,13 @@ k 0.4, rho_v 280; gas M 0.022, mu 3e-5, h = 1000 (T - 298.15), eps_g 0.8):
                       2 sealed (301 q 0); ONE reaction, phase 2, F = 0.5 (rho_c = 220), E = 0, A = --A,
                       order 1, threshold T = Tp: the solid decomposes at once where T >= Tp. --closure
                       type2 (K_c, K_v, open-bc-types 302) or type1 (outflow-direction -i).
+  kinetic_slab        the dt-ladder slab of plan 18 (no exact solution: its reference is darcy_ref.py): 16 cells,
+                      isothermal at T0 = 298.15 K (h_g = 0), face 1 open (302 at T0, or --face1 303 with no heat
+                      exchange and its own p_w), face 2 sealed; ONE reaction of phase 2 running from t = 0 in
+                      every cell (threshold 250 K, A --A, E 0, order 1, F --F); the solid tables frozen
+                      (factor 1e12); --pi-source the TEST ONLY constant production. --nblocks N writes N
+                      unconnected copies of the slab in one deck (block b at y + (b - 1) 0.5 m), --join 1-2
+                      puts block 2 after block 1 along x, joined by a 101 face (block 2's face 2 sealed).
 
 Usage: make_exact_case.py <case-dir> --kind KIND --tables <iso-dir> [options, see --help]
 Python 3.6, no third-party modules; imports make_case.py, make_darcy_case.py, darcy_exact.py.
@@ -127,12 +134,143 @@ def single_reaction(path, Tp, A, F):
         fh.write("".join(out))
 
 
+def phase2_eps_rho(path):
+    """epsI[2] rhoI[2] of a pyrolysis.dat: the gas mass one unit of reaction progress of phase 2 releases per volume / F"""
+    return float(read_key(path, "epsI[2]")) * float(read_key(path, "rhoI[2]"))
+
+
+def write_tec_blocks(path, blocks, cell_vars):
+    """a Tecplot BLOCK file with one zone per block: blocks[b] = (title, xs, ys, zs); cell_vars = [(name, value)]"""
+    if cell_vars:
+        out = [' VARIABLES ="x" "y" "z" %s' % " ".join(n for n, v in cell_vars)]
+        varloc = "VARLOCATION=([1-3]=NODAL,[4-%d]=CELLCENTERED)" % (3 + len(cell_vars))
+    else:
+        out = [' VARIABLES ="x" "y" "z"']
+        varloc = "VARLOCATION=([1-3]=NODAL)"
+    for title, xs, ys, zs in blocks:
+        ni, nj, nk = len(xs), len(ys), len(zs)
+        out.append(" ZONE  T = %s, I=%d, J=%d, K=%d, DATAPACKING=BLOCK, %s,"
+                   " SOLUTIONTIME=0.000000000000000E+000, STRANDID = 0" % (title, ni, nj, nk, varloc))
+        for axis in range(3):
+            for k in range(nk):
+                for j in range(nj):
+                    for i in range(ni):
+                        out.append(" %.15E" % (xs[i], ys[j], zs[k])[axis])
+        for n, v in cell_vars:
+            for _ in range((ni - 1) * (nj - 1) * (nk - 1)):
+                out.append(" %.15E" % v)
+    with open(path, "w") as fh:
+        fh.write("\n".join(out) + "\n")
+
+
+def write_bc_blocks(path, nx, ny, specs):
+    """bc.txt of several blocks, block-major, faces 1..6 in order (mdc.write_bc's record order per block);
+    specs[b-1][f] = function(i, j, k) -> (type, value-line or None)"""
+    out = []
+    for b, spec in enumerate(specs, 1):
+        def rec(i, j, k, f):
+            typ, line = spec[f](i, j, k)
+            out.append("%8d%8d%8d%8d%8d%8d" % (b, i, j, k, f, typ))
+            if line is not None:
+                out.append(line)
+        for j in range(1, ny + 1):
+            rec(1, j, 1, 1)
+        for j in range(1, ny + 1):
+            rec(nx, j, 1, 2)
+        for i in range(1, nx + 1):
+            rec(i, 1, 1, 3)
+        for i in range(1, nx + 1):
+            rec(i, ny, 1, 4)
+        for f in (5, 6):
+            for j in range(1, ny + 1):
+                for i in range(1, nx + 1):
+                    rec(i, j, 1, f)
+    with open(path, "w") as fh:
+        fh.write("\n".join(out) + "\n")
+
+
+def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
+    """the kinetic_slab kind (plan 18): INPUT/, MESH/ and the [FUSS-*] sections; returns (head, sections, meta)"""
+    T0 = 298.15
+    nx = args.ncells
+    nb = args.nblocks
+    single_reaction(pyro, 250.0, args.A, args.F)
+    mdc.write_permeability(pyro, [args.Kv, 0, 0, 0, args.Kv, 0, 0, 0, args.Kv],
+                           [args.Kc, 0, 0, 0, args.Kc, 0, 0, 0, args.Kc])
+    for f in ("virgin.dat", "char.dat"):
+        freeze_solid(os.path.join(case, "INPUT", f), 1.0e12)
+    pws = [float(v) for v in args.pw.split(",")] if args.pw else [args.p_wall] * nb
+    if len(pws) != nb:
+        die("--pw gives %d values for %d blocks" % (len(pws), nb))
+    if args.face1 == 302 and args.pw:
+        die("--pw needs --face1 303 (a 302 face takes [FUSS-Darcy] p-wall)")
+    join = None
+    if args.join:
+        join = tuple(int(v) for v in args.join.split("-"))
+        if join != (1, 2) or nb < 2:
+            die("--join supports 1-2 with --nblocks >= 2")
+    sealed = (301, mdc.VAL_FMT % 0.0)
+    xs0 = [L * i / nx for i in range(nx + 1)]
+    xs0[-1] = L
+    blocks, specs = [], []
+    for b in range(1, nb + 1):
+        if join and b == 2:
+            xs, yoff = [L + x for x in xs0], 0.0
+        else:
+            xs, yoff = list(xs0), 0.5 * ((b - 1) if not join or b == 1 else (b - 2))
+        ys = [yoff + DY * j for j in range(NY + 1)]
+        blocks.append((xs, ys, [0.0, DZ]))
+        if args.face1 == 302:
+            f1 = (302, mdc.VAL_FMT % T0)
+        else:
+            f1 = (303, mdc.VAL4_FMT % (0.0, 0.0, T0, pws[b - 1]))
+        spec = {1: (lambda i, j, k, v=f1: v), 2: (lambda i, j, k: sealed),
+                3: (lambda i, j, k: (300, None)), 4: (lambda i, j, k: (300, None)),
+                5: (lambda i, j, k: (0, None)), 6: (lambda i, j, k: (0, None))}
+        if join and b == 1:
+            spec[2] = lambda i, j, k: (101, "%8d%8d%8d%8d%8d%8d%8d%8d%8d" % (2, 1, j, k, 1, 1, 0, 0, 1))
+        if join and b == 2:
+            spec[1] = lambda i, j, k: (101, "%8d%8d%8d%8d%8d%8d%8d%8d%8d" % (1, nx, j, k, 2, 1, 0, 0, 1))
+        specs.append(spec)
+    if nb == 1:
+        xs, ys, zs = blocks[0]
+        write_ic_T(os.path.join(case, "INPUT", "ic.tec"), xs, ys, zs, [T0] * nx)
+        mdc.write_ic(os.path.join(case, "MESH", "mesh.tec"), xs, ys, zs, "Block1", False, 0.0)
+        mdc.write_bc(os.path.join(case, "INPUT", "bc.txt"), nx, NY, specs[0])
+    else:
+        write_tec_blocks(os.path.join(case, "INPUT", "ic.tec"),
+                         [("B%d-SP" % b, xs, ys, zs) for b, (xs, ys, zs) in enumerate(blocks, 1)],
+                         [("T", T0), ("matID", 1.0)])
+        write_tec_blocks(os.path.join(case, "MESH", "mesh.tec"),
+                         [("Block%d" % b, xs, ys, zs) for b, (xs, ys, zs) in enumerate(blocks, 1)], [])
+        write_bc_blocks(os.path.join(case, "INPUT", "bc.txt"), nx, NY, specs)
+    darcy = ["[FUSS-Darcy]"]
+    if args.pi_source > 0.0:
+        darcy.append("pi-source = %r" % args.pi_source)
+    darcy += ["solver = tridiag", "tol = 1e-12", "max-iter = 100000", "p-init = %.1f" % P0,
+              "p-wall = %.1f" % args.p_wall, "open-bc-types = %d" % args.face1, "quasi-steady = false"]
+    tend = args.tend if args.tend is not None else 60.8
+    timing = ["res-threshold = 1e-30", "time-threshold = %.15g" % tend, "iter-threshold = 100000000"]
+    epsrhoF = args.F * phase2_eps_rho(pyro)
+    meta = {"T0": T0, "A": args.A, "F": args.F, "epsrhoF": epsrhoF, "Kv": args.Kv, "Kc": args.Kc,
+            "pi_src": args.pi_source, "pw": pws, "p_wall": args.p_wall, "face1": args.face1, "nblocks": nb,
+            "join": args.join or "", "t_end": tend}
+    head = ["Isothermal kinetic slab, the dt ladders of plan 18 (reference: test/pyrolysis/tools/darcy_ref.py)",
+            "%d block(s) of %d cells, T0 %.2f K (h_g = 0), face 1 open (%d), face 2 sealed%s," % (
+                nb, nx, T0, args.face1, ", blocks 1-2 joined by 101" if join else ""),
+            "one reaction of phase 2 from t = 0 (A %g /s, E 0, F %g), K_v %g, K_c %g, pi-source %g, to %g s, vnn %g" % (
+                args.A, args.F, args.Kv, args.Kc, args.pi_source, tend, args.vnn)]
+    io = ["[FUSS-IO]", "sol-diter = 1", "sol-dtime = 1e30", "sol-overwrite = false", "sol-format    = tecplot ascii",
+          "ini-diter     = 100000000"]
+    return head, timing, darcy, io, meta
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("case_dir")
-    ap.add_argument("--kind", required=True, choices=["pressure_transient", "transpiration", "sharp_front"])
+    ap.add_argument("--kind", required=True, choices=["pressure_transient", "transpiration", "sharp_front", "kinetic_slab"])
     ap.add_argument("--tables", required=True)
-    ap.add_argument("--ncells", type=int, default=40)
+    ap.add_argument("--ncells", type=int, default=None, help="cells along x (default 40; kinetic_slab 16)")
     ap.add_argument("--vnn", type=float, default=0.25)
     ap.add_argument("--fuss-sh", default=mc.DONOR_FUSS_SH)
     ap.add_argument("--masterdir", default=None, help="absolute MASTERDIR for FUSS.sh (a case outside the tree)")
@@ -158,10 +296,22 @@ def main():
     ap.add_argument("--T0", type=float, default=300.0)
     ap.add_argument("--Ts", type=float, default=1200.0)
     ap.add_argument("--Tp", type=float, default=600.0)
-    ap.add_argument("--A", type=float, default=1.0e9)
+    ap.add_argument("--A", type=float, default=None, help="pre-exponential factor (default 1e9; kinetic_slab 0.05)")
     ap.add_argument("--Kc", type=float, default=1.0e-11)
     ap.add_argument("--Kv", type=float, default=1.0e-18)
+    # kinetic_slab (also --A, --Kc, --Kv, --tend, --vnn; --ncells defaults to 16 there)
+    ap.add_argument("--F", type=float, default=0.5, help="kinetic_slab: the reaction's gas fraction F")
+    ap.add_argument("--pi-source", type=float, default=0.0, help="kinetic_slab: [FUSS-Darcy] pi-source (TEST ONLY)")
+    ap.add_argument("--p-wall", type=float, default=P0, help="kinetic_slab: [FUSS-Darcy] p-wall (the 302 face's p_w)")
+    ap.add_argument("--nblocks", type=int, default=1, help="kinetic_slab: copies of the slab in the deck")
+    ap.add_argument("--face1", type=int, choices=[302, 303], default=302, help="kinetic_slab: the open face's type")
+    ap.add_argument("--pw", default=None, help="kinetic_slab --face1 303: p_w of each block, comma separated")
+    ap.add_argument("--join", default=None, help="kinetic_slab: 1-2 joins block 1's face 2 to block 2's face 1 (101)")
     args = ap.parse_args()
+    if args.ncells is None:
+        args.ncells = 16 if args.kind == "kinetic_slab" else 40
+    if args.A is None:
+        args.A = 0.05 if args.kind == "kinetic_slab" else 1.0e9
 
     for f in mc.TABLE_FILES:
         if not os.path.isfile(os.path.join(args.tables, f)):
@@ -239,6 +389,9 @@ def main():
         head = ["Steady transpiration through a porous slab (exact: darcy_exact.py 2)",
                 "%d cells, K %.6g m2, p_in %.6g Pa at x = 0, p_out %.6g Pa at x = L, mdot %.6g kg/m2/s, Pe %.4f," % (nx, K, args.pin, args.pout, md, Pe),
                 "Robin (h %g, Tref %g) at x = 0 and (h %g, Tref %g) at x = L; T(0) = the exact profile, to %.6g s" % (args.h1, args.T1, args.h2, args.T2, tend)]
+    elif kind == "kinetic_slab":
+        head, timing, darcy, io, km = kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha)
+        meta.update(km)
     else:
         F = 0.5
         single_reaction(pyro, args.Tp, args.A, F)
@@ -265,11 +418,12 @@ def main():
                 "%d cells, T0 %g K, surface %g K (302) from t = 0, instant decomposition at Tp %g K (A %g, E 0)," % (nx, args.T0, args.Ts, args.Tp, args.A),
                 "rho_v %g -> rho_c %g, closure %s, K_c %g, K_v %g, lam %.8f, to %g s" % (rho_v, rho_c, args.closure, Kc, Kv, lam, tend)]
 
-    write_ic_T(os.path.join(case, "INPUT", "ic.tec"), xs, ys, zs, Tcells)
-    mdc.write_ic(os.path.join(case, "MESH", "mesh.tec"), xs, ys, zs, "Block1", False, 0.0)
-    spec.update({3: lambda i, j, k: (300, None), 4: lambda i, j, k: (300, None),
-                 5: lambda i, j, k: (0, None), 6: lambda i, j, k: (0, None)})
-    mdc.write_bc(os.path.join(case, "INPUT", "bc.txt"), nx, NY, spec)
+    if kind != "kinetic_slab":
+        write_ic_T(os.path.join(case, "INPUT", "ic.tec"), xs, ys, zs, Tcells)
+        mdc.write_ic(os.path.join(case, "MESH", "mesh.tec"), xs, ys, zs, "Block1", False, 0.0)
+        spec.update({3: lambda i, j, k: (300, None), 4: lambda i, j, k: (300, None),
+                     5: lambda i, j, k: (0, None), 6: lambda i, j, k: (0, None)})
+        mdc.write_bc(os.path.join(case, "INPUT", "bc.txt"), nx, NY, spec)
     with open(os.path.join(case, "INPUT", "phase.txt"), "w") as fh:
         fh.write("solid phase\n%s 1\n" % name)
     mc.write_properties_dat(os.path.join(case, "INPUT", "properties.dat"), name, virgin, rho_v)
@@ -280,8 +434,11 @@ def main():
               "integration-variables = cons", ""] + pyro_sec
     if darcy:
         lines += [""] + darcy
-    lines += ["", "[FUSS-IO]", "sol-dtime     = %.15g" % sol_dt, "sol-overwrite = false", "sol-format    = tecplot ascii",
-              "ini-diter     = 100000000"]
+    if kind == "kinetic_slab":
+        lines += [""] + io
+    else:
+        lines += ["", "[FUSS-IO]", "sol-dtime     = %.15g" % sol_dt, "sol-overwrite = false",
+                  "sol-format    = tecplot ascii", "ini-diter     = 100000000"]
     with open(os.path.join(case, "input.ini"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
 

@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 37 names in the order
+#               case proves; CASES (-h prints it) holds the 40 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -132,6 +132,11 @@
 #                                atc23, coupled307, smoothing, receding_front.
 #                 periodic_*  -- plan 14 S9d Part B, periodic faces (201): periodic_motion,
 #                                periodic_receding, periodic_darcy.
+#                 bench_dt_ladder_be -- plan 18, the backward-Euler legs of the pressure step's time
+#                                ladders G-T1 (pressure_transient N320, D/alpha 40960, dp 1 Pa), G-T2 (the
+#                                kinetic slab's source label), G-T3 (its conductance lag), vnn 0.25 .. 0.03125
+#                                against the python replica's fully implicit reference (verify_dt_ladder.py):
+#                                first order, and RED under the second-order rule. Not under CTest. ~1 min.
 #
 #               UNDER CTEST (test/CMakeLists.txt, label gate): one test Gate_<Name>
 #               per name, `-b <the tree's FUSS> -w <FUSS_GATE_WORK>/Gate_<Name> -c
@@ -252,7 +257,8 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        ablation_zero_blowing ablation_seb_closure ablation_306_static ablation_atc21
        ablation_nodeshift_inert ablation_remap_uniform ablation_atc22 ablation_atc23 ablation_coupled307
        ablation_smoothing ablation_receding_front
-       periodic_motion periodic_receding periodic_darcy)
+       periodic_motion periodic_receding periodic_darcy
+       bench_dt_ladder_be)
 
 while test $# -gt 0; do
   case $1 in
@@ -984,6 +990,72 @@ bench_ladder () {
 
 # exact transient Darcy pressure (frozen T): 2nd order in space at vnn 0.25 (0.5 before plan 14 S7)
 gate_bench_pressure_transient () { bench_ladder pressure_transient bench_pressure_transient 20 40 80; }
+
+# trbdf2_key INI -- `[FUSS-Darcy] time-scheme = tr-bdf2` in a deck: inserted right after its one [FUSS-Darcy] header,
+# or a [FUSS-Darcy] block appended to a deck that has none. Never by key name: every type-2 deck also carries
+# `[FUSS-Numerics] time-scheme = RK3`, which a first-match edit of `time-scheme =` would rewrite.
+trbdf2_key () {
+  local ini=$1 n
+  n=$(grep -c '^\[FUSS-Darcy\][[:space:]]*$' "$ini")
+  case "$n" in
+    0) printf '\n[FUSS-Darcy]\ntime-scheme = tr-bdf2\n' >> "$ini" ;;
+    1) sed -i 's/^\[FUSS-Darcy\][[:space:]]*$/[FUSS-Darcy]\ntime-scheme = tr-bdf2/' "$ini" ;;
+    *) echo "trbdf2_key: $ini has $n [FUSS-Darcy] headers" >&2; return 1 ;;
+  esac
+}
+
+# dt_ladder NAME SCHEME KIND GENERATOR-ARGS... -- the time-step ladder of plan 18 at fixed mesh: vnn 0.25, 0.125, 0.0625,
+# 0.03125 of one make_exact_case.py case, SCHEME be (the key absent) or trbdf2; rung r of pressure_transient (G-T1)
+# writes its snapshots by iteration count (iter-threshold 5 2^r, sol-diter 2^r), so every rung writes t = 0.5 L^2/D;
+# kinetic_slab writes every step (its generator's [FUSS-IO]). Sets LADDER to the rung folders, coarsest first.
+dt_ladder () {
+  local name=$1 scheme=$2 kind=$3; shift 3
+  local dest="$WORK/$name" v m=1 rc
+  rm -rf "$dest"; mkdir -p "$dest"
+  LADDER=()
+  for v in 0.25 0.125 0.0625 0.03125; do
+    gen_case make_exact_case.py "$dest/vnn$v" --kind "$kind" --tables "$ROOT/test/pyrolysis/exact/tables" --vnn "$v" "$@" \
+      || { KEYNUM="$name vnn$v: generator failed (see $dest/vnn$v.gen.log)"; return 1; }
+    if [ "$kind" = pressure_transient ]; then
+      sed -i -e 's/^time-threshold = .*/time-threshold = 1e30/' -e "s/^iter-threshold = .*/iter-threshold = $((5 * m))/" \
+             -e "s/^sol-dtime .*/sol-dtime = 1e30\nsol-diter = $m/" "$dest/vnn$v/input.ini"
+      m=$((2 * m))
+    fi
+    if [ "$scheme" = trbdf2 ]; then trbdf2_key "$dest/vnn$v/input.ini" || { KEYNUM="$name: no key"; return 1; }; fi
+    solve "$dest/vnn$v" "$NTHREADS"; rc=$?
+    if [ "$rc" -ne 0 ] || grep -q '\[ERROR\]' "$dest/vnn$v/run.log"; then
+      KEYNUM="$name vnn$v: solver exit $rc  (see $dest/vnn$v/run.log)"; return 1
+    fi
+    LADDER+=("$dest/vnn$v")
+  done
+}
+
+# the G-T1/G-T2/G-T3 cases of plan 18 (section 8): generator arguments
+DT_T1=(pressure_transient --ncells 320 --diff-ratio 40960 --dp 1)
+DT_T2=(kinetic_slab --F 0.5 --Kv 1.27e-9 --Kc 1.27e-9 --tend 60.8)
+DT_T3=(kinetic_slab --F 0.001 --Kv 1.27e-9 --Kc 2.54e-9 --pi-source 3 --tend 60.8)
+
+# the backward-Euler legs of G-T1..G-T3 (plan 18): first order, and RED under the second-order rule the tr-bdf2 legs
+# pass. PASS = verify_dt_ladder.py passes with p = 1 and fails with p = 2 on each ladder (the validity line against the
+# replica's backward Euler on the finest rung's own steps in both)
+gate_bench_dt_ladder_be () {
+  local t k=() rc1 rc2 kind spec
+  for t in 1 2 3; do
+    case $t in 1) spec=("${DT_T1[@]}") ;; 2) spec=("${DT_T2[@]}") ;; 3) spec=("${DT_T3[@]}") ;; esac
+    kind=${spec[0]}
+    dt_ladder "dt_ladder_be_t$t" be "${spec[@]}" || return 1
+    python3 "$ROOT/test/pyrolysis/exact/verify_dt_ladder.py" "$kind" "${LADDER[@]}" --order 1 --be-run "${LADDER[3]}" \
+      > "$WORK/dt_ladder_be_t$t/verify_p1.log" 2>&1; rc1=$?
+    python3 "$ROOT/test/pyrolysis/exact/verify_dt_ladder.py" "$kind" "${LADDER[@]}" --order 2 --be-run "${LADDER[3]}" \
+      > "$WORK/dt_ladder_be_t$t/verify_p2.log" 2>&1; rc2=$?
+    k+=("G-T$t BE: $(grep '(order)' "$WORK/dt_ladder_be_t$t/verify_p1.log" | sed -E 's/^ *\(order\) //; s/; falls.*order on the finest pair/, finest order/; s/ in \[.*//')")
+    if [ "$rc1" -ne 0 ] || [ "$rc2" -eq 0 ]; then
+      KEYNUM="G-T$t BE: p = 1 rc $rc1 (want 0), p = 2 rc $rc2 (want 1)  (see $WORK/dt_ladder_be_t$t/verify_p*.log)"
+      return 1
+    fi
+  done
+  KEYNUM=$(printf '%s; ' "${k[@]}")
+}
 
 # exact steady transpiration (exponential T, Darcy mdot): 2nd order since the
 # open-face gas enthalpy is taken at the wall temperature (was 1st order)
