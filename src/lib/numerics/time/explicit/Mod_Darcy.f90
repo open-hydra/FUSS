@@ -2330,12 +2330,16 @@ contains
   end subroutine Darcy_Stage_Wall_Pressures
 
 
-  !> The predicted state of cell (i,j,k) of blk at the fraction c of a step of size dt:
-  !> p^ = p^n + c (p^n - p^(n-1)) (p^n where it falls below p^n/2 or leaves the gas table of the cell's material),
-  !> T^ = T^n + c (T^n - T^(n-1)), and T^(c/2) likewise for the rates (T^n where either falls below T^n/2 or
-  !> leaves the T range of the material's solid and gas tables), chi^ = Advance_Reaction(chi^n, kappa(T^(c/2)),
-  !> c dt), and dG = sum_r eps_rho_F_r (chi^_r - chi^n_r) [kg/m3], the gas the solid releases over c dt. The step
-  !> ratio is ignored, as in T* and Eta_Star.
+  !> The predicted state of cell (i,j,k) of blk at the fraction c of a step of size dt, extrapolated from the last two
+  !> step ends with the step ratio r = dt/dt_prev (r = 1 while dt_prev <= 0): p^ = p^n + c r (p^n - p^(n-1)) (p^n
+  !> where it falls below p^n/2 or leaves the gas table of the cell's material), T^ = T^n + c r (T^n - T^(n-1)), and
+  !> T^(c/2) likewise for the rates (T^n where either falls below T^n/2 or leaves the T range of the material's solid
+  !> and gas tables), chi^ = Advance_Reaction(chi^n, kappa(T^(c/2)), c dt), and dG = sum_r eps_rho_F_r (chi^_r -
+  !> chi^n_r) [kg/m3], the gas the solid releases over c dt. Without r a jump of the step leaves an O(dt) error in
+  !> eta_1 = eta(T^), the next step's stored coefficient: on darcy/heated0d_type2 with the step doubled by a restart,
+  !> against the same deck at vnn/64, the pressure after the jump fell at orders 0.76, 0.63, 0.40 over four halvings
+  !> of the step without r, and at 1.88, 2.29 (then at the reference's floor) with r here and in the production's T*
+  !> (TR_Coeffs); the time-step ladders, whose steps are constant or move smoothly, moved by at most 0.2 %.
   subroutine TR_Predict ( blk, m, i, j, k, c, dt, ph, Th, chh, dG )
     use FUSS_Advanced_Types_m, only: FUSS_block_type
     use FUSS_Config_Types_m,   only: obj_pyrolysis
@@ -2347,18 +2351,20 @@ contains
     real(R8), intent(out) :: ph, Th, chh(:), dG
     ! Local
     integer  :: r
-    real(R8) :: pn, Tn, Tm, kap, Tlo, Thi
+    real(R8) :: pn, Tn, Tm, kap, Tlo, Thi, cr
 
+    cr  = c
+    if ( blk%dt_prev(i,j,k) > 0.0d0 ) cr = c * ( dt / blk%dt_prev(i,j,k) )
     pn  = blk%p_pgO(i,j,k)
     Tn  = blk%TO(i,j,k)
     Tlo = real( max( obj_pyrolysis%mat(m)%Tlo_s, obj_pyrolysis%mat(m)%Tlo_g ), R8 )
     Thi = real( min( obj_pyrolysis%mat(m)%Thi_s, obj_pyrolysis%mat(m)%Thi_g ), R8 )
-    ph  = pn + c * ( pn - blk%p_prev(i,j,k) )
+    ph  = pn + cr * ( pn - blk%p_prev(i,j,k) )
     if ( ph < 0.5d0 * pn .or. ph < obj_pyrolysis%mat(m)%p_lev(1) .or. &
          ph > obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) ) ph = pn
-    Th  = Tn + c * ( Tn - blk%T_prev(i,j,k) )
+    Th  = Tn + cr * ( Tn - blk%T_prev(i,j,k) )
     if ( Th < 0.5d0 * Tn .or. Th < Tlo .or. Th >= Thi ) Th = Tn
-    Tm  = Tn + 0.5d0 * c * ( Tn - blk%T_prev(i,j,k) )
+    Tm  = Tn + 0.5d0 * cr * ( Tn - blk%T_prev(i,j,k) )
     if ( Tm < 0.5d0 * Tn .or. Tm < Tlo .or. Tm >= Thi ) Tm = Tn
     chh = blk%chiO(:,i,j,k)
     dG  = 0.0d0
@@ -2493,8 +2499,8 @@ contains
 
 
   !> The coefficients of one state, cell by cell, then the wall tensors of the open faces.
-  !>   ic = 1  state 0: Gamma_0, eta^n, pi* as Solve_Pressure's step 1 (T*, the exact propagator); walls at (q_0,
-  !>           T^n, chi^n)
+  !>   ic = 1  state 0: Gamma_0, eta^n, pi* as Solve_Pressure's step 1 (the exact propagator), but T* with the step
+  !>           ratio, T* = T^n + (r/2) (T^n - T^(n-1)), as in TR_Predict; walls at (q_0, T^n, chi^n)
   !>   ic = 2  stage gamma: Gamma at (p^, T^, chi^) of c = gamma; eta_1 (into e1) from the call at c = 1; eta_gamma
   !>           the quadratic through (t^(n-1), eta_st_prev), (t^n, eta_stO), (t^(n+1), eta_1) at t^n + gamma dt,
   !>           h' = dt_prev (the linear form (1 - gamma) eta_stO + gamma eta_1 when dt_prev <= 0, eta_st_prev <= 0,
@@ -2503,7 +2509,7 @@ contains
   !>   ic = 3  stage 1: Gamma at the prediction of c = 1; eta_c = eta_1; X_1 = (w/d)(F_0 + F_gamma) + pi* V/d (S_1 =
   !>           pi* dt); walls at (q_1, T^, chi^)
   !>   ic = 4  the backward-Euler re-solve, blocks of a fallen component only (act): p_pg = p^n, Gamma_0, eta^n and
-  !>           pi* again (the call of ic = 1, the same inputs: the same values), eta_c = Eta_Star(eta^n, eta^(n-1)),
+  !>           pi* of Solve_Pressure (T* without the step ratio: backward Euler's own row), eta_c = Eta_Star(eta^n, eta^(n-1)),
   !>           X = pi* V; the wall tensor of Assemble, at (p_w, T^n, chi^n), into slot 3 (q_1 = p_w)
   subroutine TR_Coeffs ( domain, ic )
     use FUSS_Advanced_Types_m
@@ -2516,7 +2522,7 @@ contains
     ! Local
     integer  :: b, i, j, k, m, r, ii, n, Im, Jm, Km, sl
     real(R8) :: eta, Gam(3,3), eps, rho_g, h, pi, dt, kap, Tstar, V, ph, Th, dG, e1c, eg, eq, lm1, l1, x, hp
-    real(R8) :: elo, ehi
+    real(R8) :: elo, ehi, hr
     real(R8) :: chh( obj_pyrolysis%nsub )      ! (size 0 without reactions: legal)
 
     do b = 1, domain%nb
@@ -2525,7 +2531,7 @@ contains
         if ( .not. act(b) ) cycle
       endif
       !$omp do collapse(3) schedule(static) &
-      !$omp&   private(i,j,k,m,r,eta,Gam,eps,rho_g,h,pi,dt,kap,Tstar,V,ph,Th,dG,e1c,eg,eq,lm1,l1,x,hp,elo,ehi,chh)
+      !$omp&   private(i,j,k,m,r,eta,Gam,eps,rho_g,h,pi,dt,kap,Tstar,V,ph,Th,dG,e1c,eg,eq,lm1,l1,x,hp,elo,ehi,chh,hr)
       do k = 1, domain%blk(b)%dim(3)
       do j = 1, domain%blk(b)%dim(2)
       do i = 1, domain%blk(b)%dim(1)
@@ -2535,7 +2541,9 @@ contains
         select case ( ic )
           case (1, 4)
             pi = obj_darcy%pi_source
-            Tstar = domain%blk(b)%TO(i,j,k) + 0.5d0 * ( domain%blk(b)%TO(i,j,k) - domain%blk(b)%T_prev(i,j,k) )
+            hr = 1.0d0
+            if ( ic == 1 .and. domain%blk(b)%dt_prev(i,j,k) > 0.0d0 ) hr = dt / domain%blk(b)%dt_prev(i,j,k)
+            Tstar = domain%blk(b)%TO(i,j,k) + ( 0.5d0 * hr ) * ( domain%blk(b)%TO(i,j,k) - domain%blk(b)%T_prev(i,j,k) )
             do r = obj_pyrolysis%mat_sub_offset(m-1) + 1, obj_pyrolysis%mat_sub_offset(m)
               kap = Reaction_Rate( m, r, Tstar )
               pi  = pi + obj_pyrolysis%reac(r)%eps_rho_F * &

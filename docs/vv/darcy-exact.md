@@ -155,7 +155,7 @@ the gates allow (1e-6 dp, 1e-7 Pa).
 |------|-------------------------------------|------------------------------|
 | linear transient, 320 cells, `t = 0.5 τ` | 5.07e-2 … 6.96e-3 dp, 0.98 | 1.19e-3 … 1.75e-5 dp, 2.00 |
 | kinetic slab, F = 0.5 (the source) | 2.68 … 0.328 Pa, 0.99 | 2.97e-2 … 4.48e-4 Pa, 1.99 |
-| kinetic slab, F = 0.001, `K_c = 2 K_v` (the conductance) | 3.30 … 0.399 Pa, 1.02 | 5.02e-5 … 7.85e-7 Pa, 2.01 |
+| kinetic slab, F = 0.001, `K_c = 2 K_v` (the conductance) | 3.30 … 0.399 Pa, 1.02 | 5.02e-5 … 7.87e-7 Pa, 2.01 |
 | moving wall pressure, 306 and 307 faces, `vnn` 0.125 … 0.015625 | 2.03e-2 … 2.54e-3 Pa, 1.00 | 306: 7.36e-4 … 1.14e-5 Pa, 2.01; 307: 3.55e-3 … 5.46e-5 Pa, 2.01 |
 | kinetic slab, F = 0.1, `eps_g_c` 0.95 against `eps_g_v` 0.8 (the storage coefficient moves with the reaction) | — | 6.15e-3 … 9.51e-5 Pa, 2.01 |
 | the same with the char's k × 4: the step shrinks as the solid chars, `h_n/h_(n-1)` down to 0.806 (coarsest) … 0.970 (finest) | — | 1.71e-3 … 2.48e-5 Pa, 1.99 |
