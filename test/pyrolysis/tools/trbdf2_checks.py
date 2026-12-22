@@ -22,6 +22,12 @@
                                                    backward-Euler pair's difference (measured floor); the restart
                                                    without p_prev, eta_st_prev, dt_prev differs at its first output
                                                    by >= 100 x that floor
+    trbdf2_checks.py alter307 <state file> pressure|time|count
+                                                   edit a 307 row's exchange history in a bc306-state.dat in place:
+                                                   pw_1 + 1 Pa, t_1 moved back by half its interval, or nwh 2 -> 1
+    trbdf2_checks.py restart307m <cont> <rst> <first leg's field.tec> <first leg's bc306-state.dat> <alt>...
+                                                   the restart of a 307 face under a moving wall pressure: the restarted
+                                                   run = the continuous one (exact); each altered history changes it
     trbdf2_checks.py same <var> <case A> <case B>  every field file of A and B carries the same <var> (exact)
     trbdf2_checks.py nonvacuous <case>             the run took the tr-bdf2 step (set-up line, sweeps_g > 0)
 
@@ -515,6 +521,73 @@ def cmd_restart307(cont, rst, cont_be, rst_be, t0file, cross):
     return ok
 
 
+def history_rows(path):
+    """the 307 rows of a bc306-state.dat that carry the exchange history (5 + 10 values), as token lists"""
+    return [l.split() for l in open(path) if l.strip() and not l.startswith("#") and len(l.split()) == 15]
+
+
+def cmd_alter307(path, what):
+    """one change of every history row of a bc306-state.dat (in place), written in the file's own format"""
+    out, n = [], 0
+    for line in open(path):
+        tok = line.split()
+        if line.startswith("#") or len(tok) != 15:
+            out.append(line)
+            continue
+        v = [float(x) for x in tok[5:]]
+        if v[5] != 2.0:
+            die("alter307: a row with nwh %r (the alterations need two history values)" % v[5])
+        if what == "pressure":
+            v[6] += 1.0
+        elif what == "time":
+            v[8] -= 0.5 * (v[9] - v[8])
+        elif what == "count":
+            v[5] = 1.0
+        else:
+            die("alter307: unknown alteration %s" % what)
+        out.append("".join("%8s" % t for t in tok[:5]) + "".join("%24.16E" % x for x in v) + "\n")
+        n += 1
+    if n == 0:
+        die("alter307: %s has no 307 row with a history" % path)
+    open(path, "w").write("".join(out))
+    print("alter307: %s on %d row(s) of %s" % (what, n, path))
+    return True
+
+
+def cmd_restart307m(cont, rst, t0file, state1, *alts):
+    """the restart of a 307 face's exchange history under a moving wall pressure: the first leg's bc306-state.dat holds
+    two different exchange values (the history carries information); the restarted run's outputs = the continuous
+    run's (exact: a restart is bit-identical, 17-digit files); a restart whose history was altered (a pressure, a time,
+    the count) differs from the continuous run (the restarted step reads the history)"""
+    ok = True
+    t0 = leg1_time(t0file)
+    for c in (cont, rst) + alts:
+        nonvacuous(c, read_darcy12(c))
+    rows = history_rows(state1)
+    good = bool(rows) and all(float(r[10]) == 2.0 and float(r[11]) != float(r[12]) for r in rows)
+    ok = ok and good
+    print("  (h) the first leg's bc306-state.dat: %d 307 row(s), nwh 2, two different held pressures (%s)  %s" % (
+        len(rows), ", ".join("%s / %s" % (r[11], r[12]) for r in rows[:1]), "PASS" if good else "FAIL"))
+    d = leg2_diff(cont, rst, t0)
+    if d is None:
+        print("  (r) the restarted outputs have no partner of the same time in the continuous run  FAIL")
+        return False
+    for q, name in ((1, "p_pg [Pa]"), (2, "T [K]")):
+        w = max(r[q] for r in d)
+        good = w == 0.0
+        ok = ok and good
+        print("  (r) max|%s continuous - restarted| over %d outputs: %.3e (exact identity)  %s" % (
+            name, len(d), w, "PASS" if good else "FAIL"))
+    for a in alts:
+        da = leg2_diff(cont, a, t0)
+        good = da is not None and max(r[1] for r in da) > 0.0
+        ok = ok and good
+        print("  (a) %s: the restart with the altered history differs from the continuous run: first restarted output "
+              "%.3e Pa, max %.3e Pa  %s" % (os.path.basename(os.path.normpath(a)), da[0][1] if da else float("nan"),
+                                            max(r[1] for r in da) if da else float("nan"), "PASS" if good else "FAIL"))
+    return ok
+
+
 def cmd_same(var, ca, cb):
     fa, fb = field_files(ca), field_files(cb)
     if not fa or [os.path.basename(f) for f in fa] != [os.path.basename(f) for f in fb]:
@@ -553,6 +626,10 @@ def main(argv):
         ok = cmd_restart(*argv[1:])
     elif argv[0] == "restart307" and len(argv) == 7:
         ok = cmd_restart307(*argv[1:])
+    elif argv[0] == "alter307" and len(argv) == 3:
+        ok = cmd_alter307(argv[1], argv[2])
+    elif argv[0] == "restart307m" and len(argv) >= 6:
+        ok = cmd_restart307m(*argv[1:])
     elif argv[0] == "same" and len(argv) == 4:
         ok = cmd_same(argv[1], argv[2], argv[3])
     elif argv[0] == "nonvacuous" and len(argv) == 2:

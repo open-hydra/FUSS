@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 60 names in the order
+#               case proves; CASES (-h prints it) holds the 61 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -155,6 +155,8 @@
 #                 darcy_trbdf2_blocks -- plan 18 G-B: Baum & Atreya one block vs 20 blocks, both tr-bdf2.
 #                 darcy_trbdf2_restart -- plan 18 G-R: restart continuity of tr-bdf2 on ATC2-chemistryOff-type2,
 #                                the restart without the history columns, the two crossings' NOTICEs.
+#                 darcy_trbdf2_restart307_moving -- the restart of a 307 face's exchange history under a moving
+#                                wall pressure: exact, and each altered history value changes the restarted run.
 #                 darcy_0d_trbdf2, bench_pressure_transient_trbdf2, bench_transpiration_trbdf2,
 #                 bench_sharp_front_trbdf2, darcy_atc2_chemistry_off_trbdf2 -- plan 18's CORE legs: those gates with
 #                                the key in their type-2 decks, their own bounds.
@@ -285,8 +287,8 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
        ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform
        darcy_trbdf2_pricing darcy_trbdf2_blocks
-       darcy_trbdf2_restart darcy_0d_trbdf2 bench_pressure_transient_trbdf2 bench_transpiration_trbdf2
-       bench_sharp_front_trbdf2 darcy_atc2_chemistry_off_trbdf2)
+       darcy_trbdf2_restart darcy_trbdf2_restart307_moving darcy_0d_trbdf2 bench_pressure_transient_trbdf2
+       bench_transpiration_trbdf2 bench_sharp_front_trbdf2 darcy_atc2_chemistry_off_trbdf2)
 
 while test $# -gt 0; do
   case $1 in
@@ -1351,6 +1353,38 @@ trbdf2_restart_307 () {
   done
   python3 "$TOOLS/trbdf2_checks.py" restart307 "$dest/cont_tr" "$dest/rst_tr" "$dest/cont_be" "$dest/rst_be" \
     "$dest/rst_tr/leg1_field.tec" "$dest/cross_be_tr" > "$dest/verify.log" 2>&1
+}
+
+# the restart of a 307 face's exchange history under a MOVING wall pressure: the slab of the moving-wall ladders, its
+# face 1 a 307 face (p_w = p0 (1 + 0.02 sin(2 pi t / 20)) from the TEST ONLY coupled-env-file), tr-bdf2, vnn 0.0625:
+# 2N steps straight vs N + restart N (N = 10), exact identity; three restarts from the first leg's state with its
+# history altered (pw_1 + 1 Pa, t_1 moved back, nwh 2 -> 1) must each change the restarted run
+gate_darcy_trbdf2_restart307_moving () {
+  local dest="$WORK/darcy_trbdf2_restart307_moving" d a rc
+  rm -rf "$dest"; mkdir -p "$dest"
+  FUSS_GATE_TRBDF2=0 gen_case make_exact_case.py "$dest/base" --kind kinetic_slab \
+    --tables "$ROOT/test/pyrolysis/exact/tables" --vnn 0.0625 --F 0 --face1 307 --tend 30 \
+    || { KEYNUM="generator failed (see $dest/base.gen.log)"; return 1; }
+  trbdf2_key "$dest/base/input.ini" || { KEYNUM="no key"; return 1; }
+  for d in cont rst; do cp -r "$dest/base" "$dest/$d"; done
+  rst_set "$dest/cont" $((2 * RST_N)) true; rst_leg "$dest/cont" run.log || return 1
+  rst_set "$dest/rst" "$RST_N" true; rst_leg "$dest/rst" run1.log || return 1
+  cp "$dest/rst/OUTPUT/field.tec" "$dest/rst/leg1_field.tec"
+  cp "$dest/rst/OUTPUT/bc306-state.dat" "$dest/rst/leg1_bc306-state.dat"
+  for a in pressure time count; do
+    cp -r "$dest/rst" "$dest/alt_$a"
+    python3 "$TOOLS/trbdf2_checks.py" alter307 "$dest/alt_$a/OUTPUT/bc306-state.dat" "$a" > "$dest/alt_$a/alter.log" 2>&1 \
+      || { KEYNUM="alter307 $a failed (see $dest/alt_$a/alter.log)"; return 1; }
+  done
+  for d in rst alt_pressure alt_time alt_count; do
+    rst_set "$dest/$d" "$RST_N" false; rst_leg "$dest/$d" run2.log || return 1
+  done
+  python3 "$TOOLS/trbdf2_checks.py" restart307m "$dest/cont" "$dest/rst" "$dest/rst/leg1_field.tec" \
+    "$dest/rst/leg1_bc306-state.dat" "$dest/alt_pressure" "$dest/alt_time" "$dest/alt_count" > "$dest/verify.log" 2>&1
+  rc=$?
+  KEYNUM="$(grep -E '^  \((h|r|a)\)' "$dest/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//' | paste -sd ';' -)"
+  [ -n "$KEYNUM" ] || KEYNUM="no verdict (see $dest/verify.log)"
+  return $rc
 }
 
 # trbdf2_leg GATE -- the tr-bdf2 leg of an existing gate (plan 18): gate_GATE with FUSS_GATE_TRBDF2=1 (the key in every
