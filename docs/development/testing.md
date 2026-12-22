@@ -117,7 +117,7 @@ The tests of `test/input-io/` run scripts on copies of the cases. Each prints on
 | `MPIRuntimeInput` | `needs-mpi` | a missing or different `input.ini` in the folder of rank 1 changes nothing |
 | `MPIExitCodes` | `needs-mpi` | both ranks print the STOP line and exit with 1, on input, `bc.txt`, initial-condition and runtime errors |
 | `MPIRestart` | `needs-mpi` | the split restart on 2 ranks, also with two grid levels |
-| `MPIRestart307` | `needs-mpi` | the exchange history of a 307 face under `time-scheme = tr-bdf2` (a two-block slab with a moving wall pressure): 1 rank against 2 ranks with the face's block on rank 0 and on rank 1, byte for byte; the split restart on 2 ranks, the face on rank 1 (`energy-budget.txt` on its state columns) |
+| `MPIRestart307` | `needs-mpi` | the exchange history of a 307 face under `time-scheme = tr-bdf2` (a two-block slab with a moving wall pressure): 1 rank against 2 ranks with the face's block on rank 0 and on rank 1, byte for byte; the split restart on 2 ranks, the face on rank 1 (`energy-budget.txt` on its state columns, and its gas outflow total from the restart on, within a round-off bound) |
 | `MPIDecompositionMap` | `needs-mpi` | reordered blocks on 2 and 4 ranks write the files of the serial run; a map for 3 ranks stops a 2-rank run |
 
 ---

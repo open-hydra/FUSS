@@ -3,9 +3,11 @@
 # times, which the root gathers from the rank that owns the face and writes to bc306-state.dat) across MPI ranks. The
 # slab of the moving-wall restart gate (face 1 a 307 face, its wall pressure from the test-only coupled-env-file) cut into
 # two blocks of 8 x 2 x 1 cells: 2N steps on one rank and on two, the 307 face's block on rank 0 (the default partition)
-# and on rank 1 (a decomposition map), give the same files byte for byte; on two ranks with the face on rank 1, N steps
-# and a restart that runs N more give the files of the 2N straight steps (energy-budget.txt on its state columns: its
-# heat and mass totals count from the start of each run, as its header says). N = 10.
+# and on rank 1 (a decomposition map), give the same files byte for byte, energy-budget.txt included; on two ranks with
+# the face on rank 1, N steps and a restart that runs N more give the files of the 2N straight steps, energy-budget.txt
+# on its state columns (its heat and mass totals count from the start of each run, as its header says), and its gas
+# outflow total restarts at 0 and ends at the straight run's increase over the restarted steps, within the round-off
+# bound of budget_restart.py. N = 10.
 #   usage: mpi-restart-307.sh <FUSS binary> <work folder>
 BIN=$(readlink -f "$1"); WORK=$(readlink -m "$2"); source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 T=$(cd "$HERE/.." && pwd); N=10; base="$WORK/base"
@@ -61,4 +63,6 @@ b=$(awk 'FNR == 1 {f++} /^#/ {next} f == 1 {a[$1] = $2 " " $3 " " $8; next}
       "$WORK/rank1/OUTPUT/energy-budget.txt" "$WORK/restart/OUTPUT/energy-budget.txt")
 case_result restart-2-ranks $((n != 0 || b != 0)) \
   "$n differing files besides energy-budget.txt, $b times of energy-budget.txt whose state differs, against the straight run"
+python3 "$HERE/budget_restart.py" "$WORK/rank1" "$WORK/restart" > "$WORK/budget.log" 2>&1
+case_result restart-budget $? "$(tail -1 "$WORK/budget.log")"
 finish
