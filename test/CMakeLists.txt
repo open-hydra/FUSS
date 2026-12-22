@@ -267,6 +267,7 @@ set(_PHYSICS_GATES
   DarcyTrbdf2Fallback:darcy_trbdf2_fallback:300 DarcyTrbdf2Groups:darcy_trbdf2_groups:300
   BenchBaumAtreyaTrbdf2:bench_baum_atreya_trbdf2:300 DarcyMassBalance1dTrbdf2:darcy_mass_balance_1d_trbdf2:300
   DarcyTrbdf2MovingPw:darcy_trbdf2_moving_pw:300 DarcyTrbdf2MovingEta:darcy_trbdf2_moving_eta:300
+  DarcyTrbdf2StepJump:darcy_trbdf2_step_jump:900
   AblationRemapUniformTrbdf2:ablation_remap_uniform_trbdf2:300
   AblationRecedingFrontTrbdf2:ablation_receding_front_trbdf2:300 AblationCoupled307Trbdf2:ablation_coupled307_trbdf2:300
   DarcyTrbdf2Uniform:darcy_trbdf2_uniform:300 DarcyTrbdf2Pricing:darcy_trbdf2_pricing:300

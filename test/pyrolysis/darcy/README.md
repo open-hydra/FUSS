@@ -45,4 +45,5 @@ Physics gates (also CTest tests, `ctest -L gate`): `test/run_physics_gates.sh -c
 against 1); `periodic_static`/`periodic_static1` by `test/run_mpi_gate.sh` (2 ranks, the periodic pair
 split across ranks) and by `test/run_guard_demos.sh` (a periodic face runs under `gas-closure = type2`
 when the permeability tensor is invariant under the pair's rotation, and is refused otherwise).
-`heated0d_type2` is also a leg of `test/run_restart_gate.sh`.
+`heated0d_type2` is also a leg of `test/run_restart_gate.sh`, and the deck of the gate
+`darcy_trbdf2_step_jump` (one step-size jump under `time-scheme = tr-bdf2`, by a restart at twice the step).

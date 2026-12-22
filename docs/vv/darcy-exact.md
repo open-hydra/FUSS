@@ -147,7 +147,8 @@ periodic pair, not a coincidence of the mesh, produces the match).
 `[FUSS-Darcy] time-scheme` at fixed mesh, the step halved three times (`vnn` 0.25 to 0.03125), against a fully
 implicit TR-BDF2 + Newton replica of the same space discretisation at the finest step / 32
 (`test/pyrolysis/tools/darcy_ref.py`; `test/pyrolysis/exact/verify_dt_ladder.py`, gates `bench_dt_ladder_be`,
-`bench_dt_ladder_t1` … `t3`, `darcy_trbdf2_moving_pw`, `darcy_trbdf2_moving_eta`). The replica's backward Euler on the finest rung's own
+`bench_dt_ladder_t1` … `t3`, `darcy_trbdf2_moving_pw`, `darcy_trbdf2_moving_eta`; the step-size jump below: `darcy_trbdf2_step_jump`).
+The replica's backward Euler on the finest rung's own
 steps matches FUSS's to 2.5e-7 dp on the linear transient and to 3.6e-9 Pa on the slabs, within the measured floors
 the gates allow (1e-6 dp, 1e-7 Pa).
 
@@ -159,6 +160,27 @@ the gates allow (1e-6 dp, 1e-7 Pa).
 | moving wall pressure, 306 and 307 faces, `vnn` 0.125 … 0.015625 | 2.03e-2 … 2.54e-3 Pa, 1.00 | 306: 7.36e-4 … 1.14e-5 Pa, 2.01; 307: 3.55e-3 … 5.46e-5 Pa, 2.01 |
 | kinetic slab, F = 0.1, `eps_g_c` 0.95 against `eps_g_v` 0.8 (the storage coefficient moves with the reaction) | — | 6.15e-3 … 9.51e-5 Pa, 2.01 |
 | the same with the char's k × 4: the step shrinks as the solid chars, `h_n/h_(n-1)` down to 0.806 (coarsest) … 0.970 (finest) | — | 1.71e-3 … 2.48e-5 Pa, 1.99 |
+
+### One step-size jump
+
+The predictions of a `tr-bdf2` step (the pressure and the temperature at the stage times, and the mid-step temperature
+of the step's production) extrapolate from the last two step ends with the ratio of the step sizes. Without the ratio,
+a step that changes size, as when a coupler sets the step, predicts with the previous step's slope. Measured on
+`darcy/heated0d_type2` (8 cells, the temperature moving under `qvol`) run to t = 1.5 s at `vnn` v and restarted at 2 v
+(`h_n/h_(n-1)` 1.9989 … 1.9999): the error over the 0.02 s after the jump against the same deck at v0/64, for
+v = v0 … v0/8 (v0 the deck's `vnn`):
+
+| Predictions | error after the jump | orders |
+|-------------|----------------------|--------|
+| the previous step's slope | 2.97e-3 … 8.64e-4 Pa | 0.755, 0.633, 0.395 |
+| the ratio in the pressure and temperature predictions only | 3.48e-3 … 4.47e-4 Pa | 0.975, 0.991, 0.994 |
+| the ratio also in the production's mid-step temperature (the scheme) | 1.69e-5 … 3.76e-7 Pa | 1.882, 2.287, 1.319 |
+
+The last order is that of the reference's floor, round-off rather than its step: two references differ by
+2.424e-7, 2.684e-7 and 2.456e-7 Pa at v0/32 against v0/64, v0/64 against v0/128 and v0/128 against v0/256. The gate
+`darcy_trbdf2_step_jump` therefore grades the rungs 4 v0, 2 v0 and v0, above that floor, against v0/64 (its check
+v0/32): 2.34e-4 … 1.69e-5 Pa, order 1.90 on the finest pair; with the previous step's slope 9.52e-3 … 2.97e-3 Pa,
+order 0.83.
 
 Cost: the solver's wall time per step (its own timer, one thread pinned to one efficiency core of an Intel Core
 i9-13900K, the release build of gfortran 12.2.1, the two schemes run alternately, three runs each in two sets),

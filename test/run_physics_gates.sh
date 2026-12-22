@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 62 names in the order
+#               case proves; CASES (-h prints it) holds the 63 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -151,6 +151,8 @@
 #                 darcy_trbdf2_moving_eta -- the storage coefficient moving with the reaction (eps_g_c 0.95,
 #                                eps_g_v 0.8): second order against the replica on the ladder's steps, and on
 #                                steps that shrink as the solid chars (the step ratios printed per rung).
+#                 darcy_trbdf2_step_jump -- one step-size jump (x 2, by a restart) on heated0d_type2: second
+#                                order after it against the deck at v0/64 (the predictions take the step ratio).
 #                 ablation_remap_uniform_trbdf2, ablation_receding_front_trbdf2, ablation_coupled307_trbdf2 --
 #                                the remap gates and the 307-versus-306 gate with the key (their own bounds).
 #                 darcy_trbdf2_uniform -- at a constant p_w a 307 face gives the 302 face's run, bytes.
@@ -288,7 +290,7 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        periodic_motion periodic_receding periodic_darcy
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
-       darcy_trbdf2_moving_eta
+       darcy_trbdf2_moving_eta darcy_trbdf2_step_jump
        ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform
        darcy_trbdf2_pricing darcy_trbdf2_blocks
        darcy_trbdf2_restart darcy_trbdf2_restart307_moving darcy_0d_trbdf2 bench_pressure_transient_trbdf2
@@ -1243,6 +1245,46 @@ gate_darcy_trbdf2_moving_eta () {
     [ "$r" -eq 0 ] || rc=1
   done
   KEYNUM=$(printf '%s; ' "${k[@]}")
+  return $rc
+}
+
+# one step-size jump: darcy/heated0d_type2 (8 cells, the temperature moving under qvol) run to t = 1.5 s at vnn v, then
+# restarted (newrun = false) at vnn 2 v to t = 1.53 s with one output per step: the step doubles once, as when a coupler
+# sets FUSS's step. Rungs v = 4 v0, 2 v0, v0 (v0 the deck's vnn). Reference: the deck at v0/64 run to 1.47 s, then
+# restarted at the same vnn with one output per step to 1.54 s (a tr-bdf2 restart with the history is exact, gate
+# darcy_trbdf2_restart); its check the same at v0/32. The references' own floor is round-off, not their step: they
+# differ by 2.5e-7 Pa whatever the step (measured: v0/64 against v0/128 2.684e-07, v0/128 against v0/256 2.456e-07),
+# so the rungs stop at v0, whose error (1.6865e-05 Pa against v0/256) is 62.8 x the larger floor (v0/2's, 4.5805e-06
+# Pa, would be 17.1 x). verify_step_jump.py: the error over
+# (t_r, t_r + 0.02 s] after each rung's restart, the reference cubic in time; the order rule with p = 2, the
+# reference's validity (its check within a tenth of the finest error) and the jump on every rung (h_n/h_(n-1) in
+# [1.9, 2.1]). The predictions without the step ratio (the form before it) give orders 0.848 0.832 here: the red
+gate_darcy_trbdf2_step_jump () {
+  local dest="$WORK/darcy_trbdf2_step_jump" src="$DARCY/heated0d_type2" v0 f v d k t1 rc
+  rm -rf "$dest"; mkdir -p "$dest"
+  v0=$(sed -n 's/^vnn *= *//p' "$src/input.ini")
+  for k in r4 r2 r1 ref32 ref64; do
+    d="$dest/$k"
+    case $k in r4) f=0.25 ;; r2) f=0.5 ;; r1) f=1 ;; *) f=${k#ref} ;; esac
+    FUSS_GATE_TRBDF2=0 stage "$src" "$d"
+    trbdf2_key "$d/input.ini" || return 1
+    v=$(python3 -c "print('%.10g' % ($v0 / $f))")
+    if [ "${k:0:3}" = ref ]; then t1=1.47; else t1=1.5; fi
+    sed -i -e "s/^vnn = .*/vnn = $v/" -e "s/^time-threshold = .*/time-threshold = $t1/" -e '/^sol-diter/d' \
+           -e 's/^sol-dtime .*/sol-dtime = 1e30\nsol-diter = 100000000/' "$d/input.ini"
+    rst_leg "$d" run1.log || return 1
+    cp "$d/OUTPUT/field.tec" "$d/leg1_field.tec"
+    if [ "${k:0:3}" = ref ]; then t1=1.54; else t1=1.53; v=$(python3 -c "print('%.10g' % (2 * $v0 / $f))"); fi
+    sed -i -e "s/^newrun = .*/newrun = false/" -e "s/^time-threshold = .*/time-threshold = $t1/" \
+           -e "s/^vnn = .*/vnn = $v/" -e "s/^sol-diter = .*/sol-diter = 1/" "$d/input.ini"
+    rst_leg "$d" run2.log || return 1
+    grep -Eq 'time-scheme +tr-bdf2' "$d/run1.log" && grep -Eq 'time-scheme +tr-bdf2' "$d/run2.log" \
+      || { KEYNUM="$k: a leg without the set-up line time-scheme tr-bdf2"; return 1; }
+  done
+  python3 "$ROOT/test/pyrolysis/exact/verify_step_jump.py" "$dest/ref64" "$dest/ref32" "$dest/r4" "$dest/r2" "$dest/r1" \
+    > "$dest/verify.log" 2>&1; rc=$?
+  KEYNUM="$(grep -E '^  \((order|validity|jump)\)' "$dest/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//' | paste -sd ';' -)"
+  [ -n "$KEYNUM" ] || KEYNUM="no verdict (see $dest/verify.log)"
   return $rc
 }
 
