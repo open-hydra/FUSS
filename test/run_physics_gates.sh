@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 63 names in the order
+#               case proves; CASES (-h prints it) holds the 64 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -153,6 +153,7 @@
 #                                steps that shrink as the solid chars (the step ratios printed per rung).
 #                 darcy_trbdf2_step_jump -- one step-size jump (x 2, by a restart) on heated0d_type2: second
 #                                order after it against the deck at v0/64 (the predictions take the step ratio).
+#                 periodic_darcy_trbdf2 -- periodic_darcy with the key in every run (sector, ring, control).
 #                 ablation_remap_uniform_trbdf2, ablation_receding_front_trbdf2, ablation_coupled307_trbdf2 --
 #                                the remap gates and the 307-versus-306 gate with the key (their own bounds).
 #                 darcy_trbdf2_uniform -- at a constant p_w a 307 face gives the 302 face's run, bytes.
@@ -290,7 +291,7 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        periodic_motion periodic_receding periodic_darcy
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
-       darcy_trbdf2_moving_eta darcy_trbdf2_step_jump
+       darcy_trbdf2_moving_eta darcy_trbdf2_step_jump periodic_darcy_trbdf2
        ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform
        darcy_trbdf2_pricing darcy_trbdf2_blocks
        darcy_trbdf2_restart darcy_trbdf2_restart307_moving darcy_0d_trbdf2 bench_pressure_transient_trbdf2
@@ -1285,6 +1286,23 @@ gate_darcy_trbdf2_step_jump () {
     > "$dest/verify.log" 2>&1; rc=$?
   KEYNUM="$(grep -E '^  \((order|validity|jump)\)' "$dest/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//' | paste -sd ';' -)"
   [ -n "$KEYNUM" ] || KEYNUM="no verdict (see $dest/verify.log)"
+  return $rc
+}
+
+# the tr-bdf2 leg of periodic_darcy: its sector-against-ring comparisons (the static two-block and one-block sectors,
+# the receding one) with the key in every type-2 deck it stages (sector, ring, the symmetry control), the same
+# TOL_PERIODIC_DARCY (its measured floor, above: the [FUSS-Darcy] tol times an amplification nobody has bounded; no
+# a-priori argument exists for either scheme). Every one of the eight runs must print the set-up line
+# `time-scheme  tr-bdf2`: a ring left on backward Euler would compare two schemes
+gate_periodic_darcy_trbdf2 () {
+  local rc d miss=""
+  rm -rf "$WORK/periodic_darcy" "$WORK/periodic_ablation"     # no run.log of an earlier invocation is read below
+  FUSS_GATE_TRBDF2=1 gate_periodic_darcy; rc=$?
+  for d in "$WORK"/periodic_darcy/{sector,sector1,ring,ring1,sym} "$WORK"/periodic_ablation/{sector,ring,sym}; do
+    grep -Eq 'time-scheme +tr-bdf2' "$d/run.log" 2>/dev/null || miss="$miss ${d#$WORK/}"
+  done
+  if [ -n "$miss" ]; then KEYNUM="$KEYNUM; runs without the tr-bdf2 step:$miss"; return 1; fi
+  KEYNUM="$KEYNUM; the 8 runs tr-bdf2"
   return $rc
 }
 

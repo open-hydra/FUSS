@@ -40,10 +40,11 @@ cd test/pyrolysis/darcy/<case>
 
 Physics gates (also CTest tests, `ctest -L gate`): `test/run_physics_gates.sh -c darcy_sealed_nosource`,
 `-c darcy_mass_balance_1d`, `-c darcy_sealed_profile`, `-c darcy_klinkenberg`,
-`-c darcy_tensor_linear_2d`, `-c darcy_0d`, `-c darcy_atc2_chemistry_off`, `-c periodic_darcy`.
+`-c darcy_tensor_linear_2d`, `-c darcy_0d`, `-c darcy_atc2_chemistry_off`, `-c periodic_darcy`,
+`-c periodic_darcy_trbdf2` (the same with `time-scheme = tr-bdf2` in every run).
 `mass_balance_1d_2x` and `tensor_linear_2d_2x2` are also run by `test/run_mpi_gate.sh` (2 and 4 ranks
 against 1); `periodic_static`/`periodic_static1` by `test/run_mpi_gate.sh` (2 ranks, the periodic pair
-split across ranks) and by `test/run_guard_demos.sh` (a periodic face runs under `gas-closure = type2`
+split across ranks; `periodic_static` also with `time-scheme = tr-bdf2`) and by `test/run_guard_demos.sh` (a periodic face runs under `gas-closure = type2`
 when the permeability tensor is invariant under the pair's rotation, and is refused otherwise).
 `heated0d_type2` is also a leg of `test/run_restart_gate.sh`, and the deck of the gate
 `darcy_trbdf2_step_jump` (one step-size jump under `time-scheme = tr-bdf2`, by a restart at twice the step).

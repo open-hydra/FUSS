@@ -19,7 +19,8 @@ differs from its ring by round-off only (<= 1e-11; the table is in `generate.py`
 
 Every motion here takes a node of one periodic face and its image to images: that is what a periodic domain can
 follow (`src/lib/numerics/space/Mod_Periodic_Checks.f90`). The ring of 6 sectors joined by block connections (101) is
-the oracle: `run_physics_gates.sh` (gates `periodic_motion`, `periodic_receding`, `periodic_darcy`) writes it with
+the oracle: `run_physics_gates.sh` (gates `periodic_motion`, `periodic_receding`, `periodic_darcy`, and
+`periodic_darcy_trbdf2`, the last with `time-scheme = tr-bdf2` in every run) writes it with
 `generate.py <variant> ring <dir>`, runs it beside the committed sector and compares with `compare.py` (T, and the nodes
 of a moving mesh, over the six sectors of the ring; type 2 also `p_pg`); the sector with symmetry faces (300) instead of
 the pair must differ from the ring. The guard demos (`run_guard_demos.sh`) run the committed decks (edited for

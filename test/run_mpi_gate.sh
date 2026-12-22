@@ -70,7 +70,8 @@ done
 # on the rank of the face's block only, as the TEST ONLY coupled-env-file now writes them); plan 14 S9d Part B:
 # the periodic sectors (test/moving-mesh/periodic) on two ranks, blocks A and B on different ranks: the periodic pair
 # and the block connection between them across the ranks, the per-step check of the pair, the joined seam of a
-# receding wall (its line directions from the rank of the representative), the Darcy rows across the pair
+# receding wall (its line directions from the rank of the representative), the Darcy rows across the pair; the two
+# type-2 sectors also under tr-bdf2 (the stage coefficients across the pair, exchanged once per stage, across the ranks)
 [ "${#CASES[@]}" -gt 0 ] || CASES=("test/transient/multimat_Plate:4" "test/numerics-features/conjugate_two_layer_fixed:2"
   "test/moving-mesh/freestream_4blk:4" "test/moving-mesh/conservation_4blk:4" "test/moving-mesh/receding_4blk:4"
   "test/moving-mesh/receding/N040:2" "test/numerics-features/chimera_fixed:2"
@@ -85,7 +86,8 @@ done
   "test/moving-mesh/periodic/receding:2" "test/moving-mesh/periodic/receding1:2"
   "test/pyrolysis/darcy/periodic_static:2" "test/pyrolysis/darcy/periodic_static1:2"
   "test/pyrolysis/ablation/periodic_receding:2"
-  "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:2:trbdf2" "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:4:trbdf2")
+  "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:2:trbdf2" "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:4:trbdf2"
+  "test/pyrolysis/darcy/periodic_static:2:trbdf2" "test/pyrolysis/ablation/periodic_receding:2:trbdf2")
 
 export FUSS_MPIGATE_RESIDUAL=${FUSS_MPIGATE_RESIDUAL:-1}   # residual-history.dat compared by default (plan 14 S5)
 [ -n "${I_MPI_ROOT:-}" ] || { echo "needs I_MPI_ROOT (the Intel MPI of the mpi preset)"; exit 1; }
