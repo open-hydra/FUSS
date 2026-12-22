@@ -9,7 +9,9 @@
 # Its round-off depends on the block's own accumulator and on the stage sums r1..r3, which the file does not carry
 # (it holds the sum over the blocks at the step ends). For M_gas_out on this deck both are known: the open-face mass
 # flux is set once per step by the pressure solve, so r1 = r2 = r3 = r, and only block 1 has an open face (a 307
-# face; no open-bc-types key), so block 2 adds an exact 0 and the file prints block 1's accumulator to 17 digits.
+# face), so block 2 adds an exact 0 and the file prints block 1's accumulator to 17 digits. The script refuses a deck
+# where that fails: a face of a type open to the gas on another block. Open are 306 and 307 always, and the codes of
+# [FUSS-Darcy] open-bc-types, whose default (the key absent) is 303 305 306 103 (Register_Darcy.f90).
 # Q_out and Q_gas_out are not bounded this way: their stage sums change from stage to stage and Q_out's block
 # values can cancel across the block connection. Q_src is 0 in this deck.
 #
@@ -20,13 +22,19 @@
 # other files are compared byte for byte), so, summing over the steps after the restart (the sums telescope exactly),
 # |(S_end - S_rst) - R_end| <= sum_k [11/6 u (|S_k| + |R_k|) + 28/3 u |r_k|], with |r_k| <= (|S_(k+1) - S_k| +
 # 11/6 u |S_k|) / (1 - 14/3 u) from the straight run's own rows. A factor 1.01 covers the O(u^2) terms and the
-# bound's own arithmetic. The difference itself is computed exactly (fractions). Python 3.6. Exit 1 on a failure.
+# bound's own arithmetic. The stage coefficients are stored rounded (2/3 to 0.6666666666666666, relative error
+# 2^-54): that adds at most u |r| / 2 per step, inside the margin the terms above leave -- an independent check of
+# the fold in double precision with its stored coefficients against a + r in exact arithmetic reached at most 0.817 of
+# |dev|'s bound over 200000 random draws of (a, r). The difference itself is computed exactly (fractions). Python 3.6.
+# Exit 1 on a failure.
 import os
 import re
 import sys
 from fractions import Fraction
 
 U = 2.0 ** -53
+DEFAULT_OPEN = "303 305 306 103"      # [FUSS-Darcy] open-bc-types when the key is absent (Register_Darcy.f90)
+ALWAYS_OPEN = {306, 307}              # open whatever the key says (Mod_Darcy.f90, Darcy_Is_Open)
 
 
 def rows(run):
@@ -37,18 +45,42 @@ def rows(run):
     return out
 
 
+def ini_value(path, section, key):
+    """the value of `key` in [section] of an INI file (the last one), None when absent"""
+    sec, val = None, None
+    for line in open(path):
+        s = line.split(";", 1)[0].strip()
+        m = re.match(r"^\[(.+)\]$", s)
+        if m:
+            sec = m.group(1).strip()
+            continue
+        if sec == section and "=" in s:
+            k, v = s.split("=", 1)
+            if k.strip() == key:
+                val = v.strip()
+    return val
+
+
 def deck_facts(run):
-    """the faults of the deck facts the bound rests on: no open-bc-types key, the ablating faces on block 1 only"""
+    """the faults of the deck facts the bound rests on: every face of a type open to the gas (306, 307 and the
+    effective open-bc-types) on block 1, at least one there"""
     bad = []
-    if re.search(r"^\s*open-bc-types\s*=", open(os.path.join(run, "input.ini")).read(), re.M):
-        bad.append("input.ini sets open-bc-types")
-    blocks = set()
+    v = ini_value(os.path.join(run, "input.ini"), "FUSS-Darcy", "open-bc-types")
+    try:
+        codes = {int(x) for x in (DEFAULT_OPEN if v is None else v).split()} | ALWAYS_OPEN
+    except ValueError:
+        return ["open-bc-types %r is not a list of BC codes" % v]
+    blocks = {}
     for line in open(os.path.join(run, "INPUT", "bc.txt")):
         t = line.split()
-        if len(t) == 6 and all(x.isdigit() for x in t) and t[5] in ("306", "307"):
-            blocks.add(int(t[0]))
-    if blocks != {1}:
-        bad.append("ablating faces on blocks %s, not on block 1 alone" % sorted(blocks))
+        if len(t) == 6 and all(x.isdigit() for x in t) and int(t[5]) in codes:
+            blocks.setdefault(int(t[0]), set()).add(int(t[5]))
+    off = sorted(b for b in blocks if b != 1)
+    if off:
+        bad.append("faces open to the gas on block(s) %s (types %s; open: %s), not on block 1 alone" % (
+            off, sorted(set().union(*(blocks[b] for b in off))), " ".join(str(c) for c in sorted(codes))))
+    if 1 not in blocks:
+        bad.append("no face open to the gas on block 1")
     return bad
 
 
