@@ -466,6 +466,32 @@ open-bc-types = 300"
 demo_pyro darcy_axes_follow_grid 1 "axes-follow-grid = true is not built" "$DARCY_T2" "DELKEY:p-gas" \
     "RAW:[FUSS-Darcy]
 axes-follow-grid = true"
+# 17 (plan 18, P18-D2 = IGNORE, 2026-12-22): tr-bdf2 with quasi-steady = true runs the quasi-steady (backward-euler)
+# solve with a warning, and its OUTPUT/ equals the quasi-steady run's without the key byte for byte (the K tensors and
+# an open face: no guard stops either run)
+demo_pyro darcy_trbdf2_quasi_steady 0 "time-scheme = tr-bdf2 has no effect with quasi-steady = true" "$DARCY_T2" \
+    "DELKEY:p-gas" "$DARCY_K1" "$DARCY_K2" "RAW:[FUSS-Darcy]
+open-bc-types = 302
+quasi-steady = true
+time-scheme = tr-bdf2"
+demo_pyro darcy_quasi_steady_be 0 "Darcy pressure equation (type 2)" "$DARCY_T2" \
+    "DELKEY:p-gas" "$DARCY_K1" "$DARCY_K2" "RAW:[FUSS-Darcy]
+open-bc-types = 302
+quasi-steady = true"
+if [ -s "$WORK/darcy_quasi_steady_be/OUTPUT/darcy.txt" ] && \
+   diff -r "$WORK/darcy_trbdf2_quasi_steady/OUTPUT" "$WORK/darcy_quasi_steady_be/OUTPUT" > /dev/null 2>&1; then
+  pass "darcy_trbdf2_quasi_steady_same -> OUTPUT/ identical to the quasi-steady run without the key"
+else
+  bad "darcy_trbdf2_quasi_steady_same: OUTPUT/ differs from the quasi-steady run without the key (or a run is missing)"
+fi
+# 18 (plan 18): the parts of time-scheme = tr-bdf2 not built yet, one demo each (K tensors and an open face: no other
+# guard stops them); each part's demos go with the step that builds it. The key goes in under the [FUSS-Darcy] header:
+# the ini edit by key name (SEC:) would rewrite [FUSS-Numerics] time-scheme, the first line that carries the name
+TRBDF2_KEY='PY:s = open("input.ini").read(); assert s.count("[FUSS-Darcy]") == 1; open("input.ini", "w").write(s.replace("[FUSS-Darcy]", "[FUSS-Darcy]\ntime-scheme = tr-bdf2", 1))'
+demo_pyro darcy_trbdf2_not_built 1 "time-scheme = tr-bdf2 is not built yet" "$DARCY_T2" "DELKEY:p-gas" \
+    "$DARCY_K1" "$DARCY_K2" "RAW:[FUSS-Darcy]
+open-bc-types = 302
+time-scheme = tr-bdf2"
 # the table check: type 2 needs the permeability tensors
 demo_pyro darcy_missing_K    1 "key K_v, K_c: required by gas-closure = type2" "$DARCY_T2" "DELKEY:p-gas"
 # bc-level (Check_Pyrolysis_BC_Topology): the base's faces are 301/302/300/0, none open by default

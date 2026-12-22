@@ -86,6 +86,11 @@ contains
                   'TEST ONLY: constant gas production [kg/m3/s] added to the kinetics in every cell', &
                   '>= 0', .false. )
 
+    call reg%add( trim(section), 'time-scheme', obj_darcy%time_scheme, 'backward-euler', &
+                  'Time scheme of the pressure step: backward-euler (first order) or tr-bdf2 (second order, '// &
+                  'two implicit stages per step; no effect with quasi-steady = true, which has no time derivative)', &
+                  'backward-euler ,  tr-bdf2', .false. )
+
   end subroutine Register_Darcy
 
 

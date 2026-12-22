@@ -106,6 +106,7 @@
 | pseudo-vnn | 0.5 | > 0 |  no | Damping of the Jacobi (pseudo) sweep: p <- p + pseudo-vnn * residual / diagonal; (0, 1] |
 | axes-follow-grid | .false. | logical |  no | Rotate the permeability tensor with the grid lines (not built: false only) |
 | pi-source | 0.0 | >= 0 |  no | TEST ONLY: constant gas production [kg/m3/s] added to the kinetics in every cell |
+| time-scheme | backward-euler | backward-euler ,  tr-bdf2 |  no | Time scheme of the pressure step: backward-euler (first order) or tr-bdf2 (second order, two implicit stages per step; no effect with quasi-steady = true, which has no time derivative) |
 
 ## FUSS-Ablation
 

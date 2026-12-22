@@ -63,6 +63,10 @@ contains
     ! Same reason, plan 07: the Darcy closure is selected by a [FUSS-Pyrolysis]
     ! key; every guard, the table checks and Assign_Setup read this flag.
     obj_darcy%enabled = obj_pyrolysis%enabled .and. ( trim(obj_pyrolysis%gas_closure) == 'type2' )
+    ! Plan 18 (P18-D2 = IGNORE, 2026-12-22): the scheme the pressure step RUNS. tr-bdf2 only without quasi-steady,
+    ! whose single solve has no time derivative (Check_Pyrolysis_Compatibility warns). Here, before Check_Input and
+    ! Assign_Setup: Field_List_Init reads it before Darcy_Assign_Setup runs.
+    obj_darcy%trbdf2 = obj_darcy%enabled .and. trim(obj_darcy%time_scheme) == 'tr-bdf2' .and. .not. obj_darcy%quasi_steady
     setup_error = .false.
     if (mpi_is_root) call Check_Input ( setup_error )
     call Stop_Together ( setup_error, 'input file error (see above)' )
@@ -804,6 +808,12 @@ contains
           write(*,'(A)') ' [ERROR] [FUSS-Darcy] axes-follow-grid = true is not built: the permeability tensor is given in the mesh frame.'
           bad = .true.
         endif
+        ! 17. (plan 18, P18-D2 = IGNORE) tr-bdf2 with quasi-steady = true: the quasi-steady pressure has no time
+        !     derivative, so the key changes nothing (obj_darcy%trbdf2 stays false); said here, not refused.
+        if ( trim(obj_darcy%time_scheme) == 'tr-bdf2' .and. obj_darcy%quasi_steady ) then
+          write(*,'(A)') ' [WARNING] [FUSS-Darcy] time-scheme = tr-bdf2 has no effect with quasi-steady = true: '// &
+            'the quasi-steady pressure is solved once per step, as with backward-euler.'
+        endif
       endif
 
       has_error = bad
@@ -854,6 +864,12 @@ contains
         if ( nopen == 0 .and. obj_darcy%quasi_steady ) then
           write(*,'(A)') ' [ERROR] Darcy: a sealed domain has no unique quasi-steady pressure (singular line systems).'
           write(*,'(A)') '         Open a face through [FUSS-Darcy] open-bc-types, or set quasi-steady = false.'
+          bad = .true.
+        endif
+        ! 18. (plan 18; narrowed by its step S3, removed by S7) the second-order pressure step is not built yet.
+        !     obj_darcy%trbdf2 is the scheme the run takes (false under quasi-steady: P18-D2 = IGNORE).
+        if ( obj_darcy%trbdf2 ) then
+          write(*,'(A)') ' [ERROR] Darcy: time-scheme = tr-bdf2 is not built yet.'
           bad = .true.
         endif
       endif
