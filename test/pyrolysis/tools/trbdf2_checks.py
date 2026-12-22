@@ -448,6 +448,37 @@ def leg2_diff(cont, rst, t0):
     return rows
 
 
+def leg2_by_order(cont, rst, t0):
+    """per restarted output of rst, paired by order with cont's outputs of time > t0 (the k-th with the k-th):
+    (t of rst, t of cont, max |p_pg| and |T| differences); None when the counts or the cells differ. For a restarted
+    run that is not the continuous one (the restart without the history): its steps, set by its own state, move
+    away from the continuous run's after its first, so its later outputs have no partner of the same time"""
+    a, b = by_time(cont, t0), by_time(rst, t0)
+    ta, tb = sorted(a), sorted(b)
+    if not tb or len(ta) != len(tb):
+        return None
+    rows = []
+    for x, y in zip(tb, ta):
+        if set(a[y]) != set(b[x]):
+            return None
+        rows.append((x, y, max(abs(a[y][k]["p_pg"] - b[x][k]["p_pg"]) for k in b[x]),
+                     max(abs(a[y][k]["T"] - b[x][k]["T"]) for k in b[x])))
+    return rows
+
+
+def cont_rates(cont):
+    """{t: r} for every output of the continuous run: r = max over the cells of |dp_pg/dt| by the secants of the two
+    output intervals beside t (one at the ends)"""
+    a = by_time(cont)
+    ts = sorted(a)
+    sec = [max(abs(a[t1][k]["p_pg"] - a[t0][k]["p_pg"]) for k in a[t1]) / (t1 - t0) for t0, t1 in zip(ts[:-1], ts[1:])]
+    out = {}
+    for n, t in enumerate(ts):
+        side = ([sec[n - 1]] if n > 0 else []) + ([sec[n]] if n < len(sec) else [])
+        out[t] = max(side) if side else float("nan")
+    return out
+
+
 def leg1_time(path):
     """SOLUTIONTIME of the file a restarted leg read (the first leg's OUTPUT/field.tec, kept by the gate)"""
     return cell_map(path)[1]
@@ -459,10 +490,15 @@ def cmd_restart(cont, rst, drop, cont_be, rst_be, t0file):
     t0 = leg1_time(t0file)
     for c in (cont, rst, drop):
         nonvacuous(c, read_darcy12(c))
-    tr, be, dr = leg2_diff(cont, rst, t0), leg2_diff(cont_be, rst_be, t0), leg2_diff(cont, drop, t0)
+    tr, be, dr = leg2_diff(cont, rst, t0), leg2_diff(cont_be, rst_be, t0), leg2_by_order(cont, drop, t0)
+    why = "" if dr is not None else "; the restart without history: other numbers of outputs or other cells"
+    if dr is not None and not abs(dr[0][0] - dr[0][1]) <= 1.0e-12 * max(abs(dr[0][0]), 1.0):
+        # the first restarted step starts from the file's state: its time is the continuous run's
+        why = "; the restart without history: its first output %.3e s off the continuous run's" % (dr[0][0] - dr[0][1])
+        dr = None
     if tr is None or be is None or dr is None:
         print("  (r) the restarted outputs have no partner of the same time in the continuous run (tr %s, be %s, "
-              "drop %s)  FAIL" % (tr is not None, be is not None, dr is not None))
+              "drop %s%s)  FAIL" % (tr is not None, be is not None, dr is not None, why))
         return False
     for q, name in ((1, "p_pg [Pa]"), (2, "T [K]")):
         fl = max(r[q] for r in be)
@@ -474,13 +510,27 @@ def cmd_restart(cont, rst, drop, cont_be, rst_be, t0file):
         print("  (r) max|%s continuous - restarted| over %d outputs: %.3e, %s  %s" % (name, len(tr), w, rule,
                                                                                       "PASS" if good else "FAIL"))
     fl = max(r[1] for r in be)
-    first = dr[0][1]
+    first = dr[0][2]
     good = first >= 100.0 * fl and first > 0.0
     ok = ok and good
     print("  (n) non-vacuity: the restart without the three history columns differs at the first restarted output "
           "(t = %.6g s) by %.3e Pa %s  %s" % (dr[0][0], first, "> 0 (the floor is 0)" if fl == 0.0 else
                                              ">= 100 x %.3e Pa" % fl, "PASS" if good else "FAIL"))
-    print("      (that run at its last output: %.3e Pa; the no-history step's excursion decays)" % dr[-1][1])
+    print("      (that run at its last output, paired by order: %.3e Pa, its time %.3e s from the continuous run's; "
+          "the no-history step's excursion decays)" % (dr[-1][2], dr[-1][0] - dr[-1][1]))
+    # the later outputs are paired by order: their instants differ by right (that run's steps follow its own state).
+    # Comparing two instants dt apart adds at most |dt| max|dp/dt| to a difference (first-order Taylor; the rate a
+    # secant of the continuous run's consecutive outputs, on either side of its output): it must stay below 1 % of the
+    # smallest difference of the pairs, so that the leg sets the two runs side by side, not two instants. NaN fails
+    rate = cont_rates(cont)
+    k = max(range(len(dr)), key=lambda n: abs(dr[n][0] - dr[n][1]) * rate[dr[n][1]])
+    eff = abs(dr[k][0] - dr[k][1]) * rate[dr[k][1]]
+    small = min(r[2] for r in dr)
+    good = eff <= 0.01 * small
+    ok = ok and good
+    print("  (n) paired by order, %d outputs each: max |t - t_continuous| %.3e s; |t - t_continuous| x max|dp/dt| "
+          "at most %.3e Pa (output %d) <= 1 %% of the smallest paired difference %.3e Pa  %s" % (
+              len(dr), max(abs(r[0] - r[1]) for r in dr), eff, k + 1, small, "PASS" if good else "FAIL"))
     return ok
 
 
