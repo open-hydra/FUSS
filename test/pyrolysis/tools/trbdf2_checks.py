@@ -9,6 +9,14 @@
                                                    on at least one step (a double-precision replica of its arithmetic)
     trbdf2_checks.py datum <case A> <case B>       the gas enthalpy datum: B is A with h_g + C; T of A and B equal
                                                    within the round-off bound of the energy update (see cmd_datum)
+    trbdf2_checks.py groups3 <three-block case>    G-GRP leg B: blocks 1 + 2 joined by a 101 face fall back together,
+                                                   block 3 keeps TR-BDF2; the 101 face's two sides carry opposite gas
+                                                   flows (OUTPUT/interface-flux.txt, the pairing rule of
+                                                   test/moving-mesh/conjugate_receding_t2/verify.py)
+    trbdf2_checks.py blocks <one> <cut> <one BE> <cut BE>
+                                                   G-B: one block vs the same slab cut in blocks, both tr-bdf2: the
+                                                   steps that fall back identical (exact); p_pg, T within 10 x the
+                                                   backward-Euler pair's difference (measured floor)
     trbdf2_checks.py same <var> <case A> <case B>  every field file of A and B carries the same <var> (exact)
     trbdf2_checks.py nonvacuous <case>             the run took the tr-bdf2 step (set-up line, sweeps_g > 0)
 
@@ -156,8 +164,7 @@ def cmd_groups(case2, case1):
     for b in (1, 2):
         print("      block %d: fallback on %d of %d steps" % (b, sum(r["fallback"] for r in rows if r["block"] == b),
                                                               len([r for r in rows if r["block"] == b])))
-    bad = [r for r in rows + one if (r["fallback"] == 0 and (r["sweeps"], r["sweeps_g"]) != (2, 2)) or
-           (r["fallback"] == 1 and (r["sweeps"], r["sweeps_g"]) != (1, 2))]
+    bad = [r for r in [sweeps_ok(rows), sweeps_ok(one)] if r is not None]
     good = not bad
     ok = ok and good
     print("  (b) precondition: sweeps 2 and sweeps_g 2 on every tr-bdf2 row, sweeps 1 on every fallback row, both runs"
@@ -270,6 +277,137 @@ def cmd_datum(ca, cb):
     return good
 
 
+def sweeps_ok(rows):
+    """one sweep per solve: sweeps 2, sweeps_g 2 on a tr-bdf2 row, sweeps 1 (the backward-Euler solve) on a fallback
+    row; the first offender or None"""
+    for r in rows:
+        if (r["fallback"] == 0 and (r["sweeps"], r["sweeps_g"]) != (2, 2)) or \
+           (r["fallback"] == 1 and (r["sweeps"], r["sweeps_g"]) != (1, 2)):
+            return r
+    return None
+
+
+def cmd_groups3(case):
+    rows = read_darcy12(case)
+    nonvacuous(case, rows)
+    ok = True
+    it0 = rows[0]["iter"]
+    want = {1: (1, 1), 2: (1, 1), 3: (0, 2)}
+    seen = set()
+    for r in [r for r in rows if r["iter"] == it0]:
+        w = want.get(r["block"])
+        seen.add(r["block"])
+        good = w is not None and (r["fallback"], r["comp"]) == w
+        ok = ok and good
+        print("  (a) step %d block %d: fallback %d comp %d (want %s)  %s" % (
+            r["iter"], r["block"], r["fallback"], r["comp"], "fallback %d comp %d" % w if w else "-",
+            "PASS" if good else "FAIL"))
+    if seen != set(want):
+        print("  (a) step %d: rows of blocks %s (want 1, 2, 3)  FAIL" % (it0, sorted(seen)))
+        ok = False
+    for b in (1, 2, 3):
+        print("      block %d: fallback on %d of %d steps" % (b, sum(r["fallback"] for r in rows if r["block"] == b),
+                                                              len([r for r in rows if r["block"] == b])))
+    # the component's blocks fall back together on EVERY step, not only the first
+    byit = {}
+    for r in rows:
+        byit.setdefault(r["iter"], {})[r["block"]] = r
+    split = [it for it, d in sorted(byit.items()) if 1 in d and 2 in d and d[1]["fallback"] != d[2]["fallback"]]
+    good = not split
+    ok = ok and good
+    print("  (a) blocks 1 and 2 (one component) share the fallback on every step (%d steps)  %s%s" % (
+        len(byit), "PASS" if good else "FAIL", "" if good else ": first step apart %d" % split[0]))
+    bad = sweeps_ok(rows)
+    ok = ok and bad is None
+    print("  (b) precondition: one sweep per solve on every row (%d rows)  %s%s" % (
+        len(rows), "PASS" if bad is None else "FAIL", "" if bad is None else ": first offender %s" % bad))
+    path = os.path.join(case, "OUTPUT", "interface-flux.txt")
+    if not os.path.exists(path):
+        print("  (c) no OUTPUT/interface-flux.txt ([FUSS-Ablation] dump-interface-flux = true)  FAIL")
+        return False
+    by = {}
+    for line in open(path):
+        if line.startswith("#") or not line.strip():
+            continue
+        r = line.split()
+        by[(r[0], tuple(int(x) for x in r[1:6]))] = (tuple(int(x) for x in r[6:11]), [float(x) for x in r[11:14]])
+    worst, mx, npair = 0.0, 0.0, 0
+    for (t, key), (part, v) in by.items():
+        if (t, part) not in by:
+            continue
+        npair += 1
+        worst = max(worst, abs(v[1] + by[(t, part)][1][1]))
+        mx = max(mx, abs(v[1]))
+    rel = worst / mx if mx > 0 else float("inf")
+    good = npair > 0 and mx > 0 and rel <= 1.0e-12
+    ok = ok and good
+    print("  (c) 101 ledger: %d face rows paired, max|qm_if,A + qm_if,B| %.3e of max|qm_if| %.3e: %.3e (<= 1e-12)  %s"
+          % (npair, worst, mx, rel, "PASS" if good else "FAIL"))
+    return ok
+
+
+def cell_map(path):
+    """{(x_c, y_c, z_c) rounded to 1e-12: {var: value}} over every zone of a field file, and its SOLUTIONTIME"""
+    out, t = {}, None
+    for (I, J, K), ts, d in read_zones(path):
+        t = ts
+        Kc = max(K - 1, 1)
+        for k in range(Kc):
+            for j in range(J - 1):
+                for i in range(I - 1):
+                    c = i + (I - 1) * (j + (J - 1) * k)
+                    nodes = [(i + a) + I * ((j + b) + J * (k + e)) for a in (0, 1) for b in (0, 1)
+                             for e in ((0, 1) if K > 1 else (0,))]
+                    key = tuple(round(sum(d[x][n] for n in nodes) / len(nodes), 12) for x in ("x", "y", "z"))
+                    out[key] = {"p_pg": d["p_pg"][c], "T": d["T"][c]}
+    return out, t
+
+
+def pair_diff(ca, cb):
+    """max |p_pg| and |T| differences of two runs of one slab, over the field files both wrote, matched by name, time
+    and cell centre; None when the files, times or cells do not match"""
+    fa, fb = field_files(ca), field_files(cb)
+    if not fa or [os.path.basename(f) for f in fa] != [os.path.basename(f) for f in fb]:
+        return None
+    dp = dT = 0.0
+    for a, b in zip(fa, fb):
+        ma, ta = cell_map(a)
+        mb, tb = cell_map(b)
+        if ta != tb or set(ma) != set(mb):
+            return None
+        for key, v in ma.items():
+            dp = max(dp, abs(v["p_pg"] - mb[key]["p_pg"]))
+            dT = max(dT, abs(v["T"] - mb[key]["T"]))
+    return dp, dT, len(fa)
+
+
+def cmd_blocks(one, cut, one_be, cut_be):
+    ok = True
+    r1, rc = read_darcy12(one), read_darcy12(cut)
+    nonvacuous(one, r1)
+    nonvacuous(cut, rc)
+    f1 = sorted(set(r["iter"] for r in r1 if r["fallback"] == 1))
+    fc = sorted(set(r["iter"] for r in rc if r["fallback"] == 1))
+    good = f1 == fc
+    ok = ok and good
+    print("  (a) steps that fall back: one block %d, cut %d, the same steps %s%s  %s" % (
+        len(f1), len(fc), good, " (none fall back on this case: the equality is vacuous here)" if not f1 and not fc
+        else "", "PASS" if good else "FAIL"))
+    tr, be = pair_diff(one, cut), pair_diff(one_be, cut_be)
+    if tr is None or be is None:
+        print("  (b) the runs wrote different field files, times or cells (tr-bdf2 %s, backward Euler %s)  FAIL" % (
+            "ok" if tr else "mismatch", "ok" if be else "mismatch"))
+        return False
+    for q, name in ((0, "p_pg [Pa]"), (1, "T [K]")):
+        bound = 10.0 * be[q]
+        good = tr[q] <= bound
+        ok = ok and good
+        print("  (b) max|%s one - cut| over %d files: tr-bdf2 %.3e <= 10 x backward Euler's %.3e = %.3e (measured "
+              "floor: the group corrections are not one line's arithmetic)  %s" % (name, tr[2], tr[q], be[q], bound,
+                                                                                   "PASS" if good else "FAIL"))
+    return ok
+
+
 def cmd_same(var, ca, cb):
     fa, fb = field_files(ca), field_files(cb)
     if not fa or [os.path.basename(f) for f in fa] != [os.path.basename(f) for f in fb]:
@@ -300,6 +438,10 @@ def main(argv):
         ok = cmd_lagrange307(argv[1], argv[2])
     elif argv[0] == "datum" and len(argv) == 3:
         ok = cmd_datum(argv[1], argv[2])
+    elif argv[0] == "groups3" and len(argv) == 2:
+        ok = cmd_groups3(argv[1])
+    elif argv[0] == "blocks" and len(argv) == 5:
+        ok = cmd_blocks(argv[1], argv[2], argv[3], argv[4])
     elif argv[0] == "same" and len(argv) == 4:
         ok = cmd_same(argv[1], argv[2], argv[3])
     elif argv[0] == "nonvacuous" and len(argv) == 2:

@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 53 names in the order
+#               case proves; CASES (-h prints it) holds the 54 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -152,6 +152,7 @@
 #                                plan 18 G-M and G-307: those gates with the key (their own bounds).
 #                 darcy_trbdf2_uniform -- plan 18: at a constant p_w a 307 face gives the 302 face's run, bytes.
 #                 darcy_trbdf2_pricing -- plan 18: the gas energy flux of a tr-bdf2 step is independent of the h_g datum.
+#                 darcy_trbdf2_blocks -- plan 18 G-B: Baum & Atreya one block vs 20 blocks, both tr-bdf2.
 #               FUSS_GATE_TRBDF2=1 puts `[FUSS-Darcy] time-scheme = tr-bdf2` into every type-2 deck that
 #               stage and gen_case write (the tr-bdf2 legs of the existing gates, plan 18).
 #
@@ -278,7 +279,7 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
        ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform
-       darcy_trbdf2_pricing)
+       darcy_trbdf2_pricing darcy_trbdf2_blocks)
 
 while test $# -gt 0; do
   case $1 in
@@ -1048,6 +1049,7 @@ dt_rung () {
            -e "s/^sol-dtime .*/sol-dtime = 1e30\nsol-diter = $m/" "$dest/input.ini"
   fi
   if [ "$scheme" = trbdf2 ]; then trbdf2_key "$dest/input.ini" || { KEYNUM="$(basename "$dest"): no key"; return 1; }; fi
+  [ "${FUSS_GATE_DUMP_IF:-0}" = 1 ] && printf '\n[FUSS-Ablation]\ndump-interface-flux = true\n' >> "$dest/input.ini"
   solve "$dest" "$NTHREADS"; rc=$?
   if [ "$rc" -ne 0 ] || grep -q '\[ERROR\]' "$dest/run.log"; then
     KEYNUM="$(basename "$dest"): solver exit $rc  (see $dest/run.log)"; return 1
@@ -1249,6 +1251,28 @@ gate_darcy_trbdf2_pricing () {
   return $rc
 }
 
+# G-B (plan 18, from S6): Baum & Atreya full_N100 against full_N100_20blk (the same slab cut in 20 blocks joined by
+# 101 faces), both tr-bdf2: the same steps fall back; p_pg and T within 10 x the backward-Euler pair's difference
+gate_darcy_trbdf2_blocks () {
+  local dest="$WORK/darcy_trbdf2_blocks" src="$ROOT/test/pyrolysis/lit/baum_atreya2007" c v rc
+  rm -rf "$dest"; mkdir -p "$dest"
+  for c in full_N100 full_N100_20blk; do
+    for v in be tr; do
+      FUSS_GATE_TRBDF2=0 stage "$src/$c" "$dest/${c}_$v"
+      [ "$v" = tr ] && { trbdf2_key "$dest/${c}_$v/input.ini" || return 1; }
+      solve "$dest/${c}_$v" "$NTHREADS"; rc=$?
+      if [ "$rc" -ne 0 ] || grep -q '\[ERROR\]' "$dest/${c}_$v/run.log"; then
+        KEYNUM="${c}_$v: solver exit $rc  (see $dest/${c}_$v/run.log)"; return 1
+      fi
+    done
+  done
+  python3 "$TOOLS/trbdf2_checks.py" blocks "$dest/full_N100_tr" "$dest/full_N100_20blk_tr" "$dest/full_N100_be" \
+    "$dest/full_N100_20blk_be" > "$dest/verify.log" 2>&1; rc=$?
+  KEYNUM=$(grep -E '^  \((a|b)\)' "$dest/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/ \(measured floor[^)]*\)//' \
+             | paste -sd ';' -)
+  return $rc
+}
+
 # trbdf2_leg GATE -- the tr-bdf2 leg of an existing gate (plan 18): gate_GATE with FUSS_GATE_TRBDF2=1 (the key in every
 # type-2 deck it stages or generates), under its own bounds; KEYNUM gains the fallback steps summed over the darcy.txt
 # of its tr-bdf2 runs. Non-vacuity: at least one run printed the set-up line `time-scheme  tr-bdf2`
@@ -1295,16 +1319,30 @@ gate_darcy_mass_balance_1d_trbdf2 () {
 # to p0/2, block 2's stays p0: on the first step block 1 falls back and block 2 keeps its TR-BDF2 step, whose p_pg
 # equals the one-block run's at every output (exact; one sweep per solve on both, so the shared sweep loop gives
 # block 2 the same iterations; the copies share the one-block slab's coordinates, so its time step)
+# G-GRP leg B (plan 18, from S6): three blocks, blocks 1 and 2 joined by a 101 face (one component), block 3 alone;
+# block 1's wall pressure drops to p0/2: blocks 1 AND 2 fall back on the first step, block 3 keeps TR-BDF2, and the
+# 101 face's two sides carry opposite gas flows ([FUSS-Ablation] dump-interface-flux, the pairing rule of
+# conjugate_receding_t2: both sides evaluate one expression). 64 cells per block (dt 0.027 s): at 16 (dt 0.43 s) the
+# drop crosses the joined blocks within one stiff step and block 2's OWN stage pressure leaves the table (pmin
+# -0.112 p-ref), so a per-block fallback would decide the same and the gate could not see it (measured 2026-12-22:
+# at 64 block 2's own pmin is +4.1e-3 p-ref, and the per-block plant fails the ledger by 0.89 of the face flow)
 gate_darcy_trbdf2_groups () {
-  local dest="$WORK/darcy_trbdf2_groups" rc
+  local dest="$WORK/darcy_trbdf2_groups" rc rb=0
   rm -rf "$dest"; mkdir -p "$dest"
   dt_rung "$dest/legA" trbdf2 kinetic_slab 0.0625 1 --F 0 --nblocks 2 --face1 303 --pw 50662.5,101325 --tend 8.5 \
     || return 1
   dt_rung "$dest/one" trbdf2 kinetic_slab 0.0625 1 --F 0 --nblocks 1 --face1 303 --pw 101325 --tend 8.5 || return 1
   python3 "$TOOLS/trbdf2_checks.py" groups "$dest/legA" "$dest/one" > "$dest/verify.log" 2>&1; rc=$?
-  KEYNUM=$(grep -E '^  \((a|b|c)\)' "$dest/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/: first offender.*//' \
-             | paste -sd ';' -)
-  return $rc
+  KEYNUM="A: $(grep -E '^  \((a|b|c)\)' "$dest/verify.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/: first offender.*//' \
+             | paste -sd ';' -)"
+  if [ "${FUSS_GATE_GRP_LEGB:-1}" = 1 ]; then
+    FUSS_GATE_DUMP_IF=1 dt_rung "$dest/legB" trbdf2 kinetic_slab 0.0625 1 --F 0 --nblocks 3 --face1 303 \
+      --pw 50662.5,101325,101325 --join 1-2 --ncells 64 --tend 8.5 || return 1
+    python3 "$TOOLS/trbdf2_checks.py" groups3 "$dest/legB" > "$dest/verify_B.log" 2>&1; rb=$?
+    KEYNUM="$KEYNUM; B: $(grep -E '^  \((a|b|c)\)' "$dest/verify_B.log" | sed -E 's/  (PASS|FAIL)$//; s/^ *//; s/: first offender.*//; s/: first step apart.*//' \
+               | paste -sd ';' -)"
+  fi
+  [ "$rc" -eq 0 ] && [ "$rb" -eq 0 ]
 }
 
 # exact steady transpiration (exponential T, Darcy mdot): 2nd order since the

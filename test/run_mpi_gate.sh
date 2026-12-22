@@ -31,6 +31,10 @@
 #               CASE:N:verify (plan 11 stage 4) also runs the case's own verify.py
 #               on the N-rank output, which must pass (the receding conjugate
 #               slabs: the interface fluxes of the two sides pair to 1e-12).
+#               CASE:N:trbdf2 (plan 18, G-MPI) runs both with
+#               `[FUSS-Darcy] time-scheme = tr-bdf2` inserted after the deck's one
+#               [FUSS-Darcy] header; each run must print the set-up line
+#               `time-scheme  tr-bdf2` (non-vacuity).
 #===============================================================================
 set -u
 
@@ -80,7 +84,8 @@ done
   "test/moving-mesh/periodic/translate:2" "test/moving-mesh/periodic/prescribed:2"
   "test/moving-mesh/periodic/receding:2" "test/moving-mesh/periodic/receding1:2"
   "test/pyrolysis/darcy/periodic_static:2" "test/pyrolysis/darcy/periodic_static1:2"
-  "test/pyrolysis/ablation/periodic_receding:2")
+  "test/pyrolysis/ablation/periodic_receding:2"
+  "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:2:trbdf2" "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:4:trbdf2")
 
 export FUSS_MPIGATE_RESIDUAL=${FUSS_MPIGATE_RESIDUAL:-1}   # residual-history.dat compared by default (plan 14 S5)
 [ -n "${I_MPI_ROOT:-}" ] || { echo "needs I_MPI_ROOT (the Intel MPI of the mpi preset)"; exit 1; }
@@ -113,6 +118,8 @@ fi
 for spec in "${CASES[@]}"; do
   IFS=: read -r case_rel n check <<< "$spec"
   src="$ROOT/$case_rel"; name=$(echo "$case_rel" | tr '/' '_')
+  lab=$case_rel
+  [ "${check:-}" = trbdf2 ] && { name="${name}_trbdf2_n$n"; lab="$case_rel (tr-bdf2)"; }
   for r in 1 "$n"; do
     d="$WORK/$name.m$r"
     rm -rf "$d"; mkdir -p "$d"
@@ -121,8 +128,18 @@ for spec in "${CASES[@]}"; do
     cp "$src"/*.dat "$d/" 2>/dev/null || true
     sed -i "s|^MASTERDIR=.*|MASTERDIR=$MASTERDIR|" "$d/FUSS.sh"
     mkdir -p "$d/OUTPUT" "$d/bin"
+    if [ "${check:-}" = trbdf2 ]; then
+      if [ "$(grep -c '^\[FUSS-Darcy\][[:space:]]*$' "$d/input.ini")" != 1 ]; then
+        bad "$case_rel: tr-bdf2 leg needs one [FUSS-Darcy] header in input.ini"; continue 2
+      fi
+      sed -i 's/^\[FUSS-Darcy\][[:space:]]*$/[FUSS-Darcy]\ntime-scheme = tr-bdf2/' "$d/input.ini"
+    fi
     ( cd "$d" && timeout 900 ./FUSS.sh -p 1 -m "$r" solve ) > "$d/run.log" 2>&1
     rc=$?
+    if [ "${check:-}" = trbdf2 ] && ! grep -Eq 'time-scheme +tr-bdf2' "$d/run.log"; then
+      bad "$case_rel: the $r-rank run did not take the tr-bdf2 step (no set-up line; see $d/run.log)"
+      continue 2
+    fi
     # every stop exits 1; a NaN or out-of-table temperature (Check_And_Fix_State) also prints two [ERROR] lines
     # and "[RANK n] STOP: NaN or T outside the properties table"
     if [ $rc -ne 0 ] || grep -q "\[ERROR\]\|NaN or T outside the properties table" "$d/run.log"; then
@@ -211,9 +228,9 @@ sys.exit(1 if bad else 0)
 PY
 )
   if [ $? -eq 0 ]; then
-    pass "$case_rel: $n ranks = 1 rank ($out)"
+    pass "$lab: $n ranks = 1 rank ($out)"
   else
-    bad "$case_rel: $n ranks differ from 1 rank ($out)"
+    bad "$lab: $n ranks differ from 1 rank ($out)"
   fi
   if [ "${check:-}" = "verify" ]; then
     if python3 "$src/verify.py" "$WORK/$name.m$n" > "$WORK/$name.m$n/verify.log" 2>&1; then

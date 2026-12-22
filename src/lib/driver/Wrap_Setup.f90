@@ -22,8 +22,7 @@ contains
     use FUSS_IO_Probes,            only: Setup_Probes, Restart_Probes, Drop_Probe_Rows, Drop_Rows_After
     use FUSS_IO_Wall,              only: Initialize_Wall_File, Set_Wall_Variables, IOwall
     use FUSS_Lib_Ghost,            only: Fill_Ghost_Cell, Fill_matIDg
-    use FUSS_Mod_MPI,              only: mpi_is_root, partition_blocks, mpi_stop_all, mpi_stop_if_any, mpi_bcast_logical, &
-                                         mpi_size_
+    use FUSS_Mod_MPI,              only: mpi_is_root, partition_blocks, mpi_stop_all, mpi_stop_if_any, mpi_bcast_logical
     use FUSS_Load_Pyrolysis,       only: Load_Pyrolysis_Tables, Check_Pyrolysis_Tables
     use FUSS_Mod_Pyrolysis,        only: Write_Energy_Budget
     use FUSS_Mod_Darcy,            only: Darcy_Setup_Blocks, Fill_Ghost_p, Darcy_Update_Velocity, Darcy_Print_Setup, &
@@ -869,18 +868,6 @@ contains
         endif
         ! 18. (plan 18) the parts of time-scheme = tr-bdf2 not built yet; each block goes with the step that builds it.
         if ( obj_darcy%trbdf2 ) then
-          ! 18b (removed by S6): block connections (a periodic face 201 is one), MPI
-          do i = 1, domain%nbound
-            if ( domain%bc(i)%type == 101 ) then
-              write(*,'(A)') ' [ERROR] Darcy: time-scheme = tr-bdf2 is not built yet with block connections (101).'
-              bad = .true.
-              exit
-            endif
-          enddo
-          if ( mpi_size_ > 1 ) then
-            write(*,'(A)') ' [ERROR] Darcy: time-scheme = tr-bdf2 is not built yet on more than one MPI rank.'
-            bad = .true.
-          endif
           ! 18c (removed by S7): restart
           if ( .not. obj_sim_param%newrun ) then
             write(*,'(A)') ' [ERROR] Darcy: time-scheme = tr-bdf2 is not built yet on a restart (newrun = false).'
