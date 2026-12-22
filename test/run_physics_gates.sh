@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 52 names in the order
+#               case proves; CASES (-h prints it) holds the 53 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -151,6 +151,7 @@
 #                 ablation_remap_uniform_trbdf2, ablation_receding_front_trbdf2, ablation_coupled307_trbdf2 --
 #                                plan 18 G-M and G-307: those gates with the key (their own bounds).
 #                 darcy_trbdf2_uniform -- plan 18: at a constant p_w a 307 face gives the 302 face's run, bytes.
+#                 darcy_trbdf2_pricing -- plan 18: the gas energy flux of a tr-bdf2 step is independent of the h_g datum.
 #               FUSS_GATE_TRBDF2=1 puts `[FUSS-Darcy] time-scheme = tr-bdf2` into every type-2 deck that
 #               stage and gen_case write (the tr-bdf2 legs of the existing gates, plan 18).
 #
@@ -276,7 +277,8 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        periodic_motion periodic_receding periodic_darcy
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
-       ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform)
+       ablation_remap_uniform_trbdf2 ablation_receding_front_trbdf2 ablation_coupled307_trbdf2 darcy_trbdf2_uniform
+       darcy_trbdf2_pricing)
 
 while test $# -gt 0; do
   case $1 in
@@ -1226,6 +1228,24 @@ gate_darcy_trbdf2_uniform () {
   python3 "$TOOLS/trbdf2_checks.py" nonvacuous "$dest/tr307" >> "$dest/verify.log" 2>&1 || rc=1
   KEYNUM="302 vs 307 face at a constant $pu Pa: $((n - nd)) of $n files identical (field files, darcy.txt); $(grep -E \
     '^  \(l\)' "$dest/verify.log" | sed -E 's/^ *\(l\) [^:]*: //; s/  (PASS|FAIL)$//')"
+  return $rc
+}
+
+# gas energy pricing (plan 18): the energy flux of a tr-bdf2 step must price the gas at h_g times the mass flux that
+# changes the stored gas G (the step's b-weighted face flows): E = H_s + G h_g - eps p carries G h_g, so only then is
+# the solution independent of the gas enthalpy datum. The slab without reaction, its solid as tabulated (not frozen:
+# T is live, the pressure work moves it), K 1.27e-13 m2 (the pressure relaxes over the run: gas crosses every step),
+# p-wall 111325 Pa into p-init 101325 Pa; runs A (the table) and B (h_g + 1e6 J/kg): T equal within the a-priori
+# round-off bound of the energy update (trbdf2_checks.py datum); 20 steps of 0.427 s
+gate_darcy_trbdf2_pricing () {
+  local dest="$WORK/darcy_trbdf2_pricing" rc=0
+  local args=(--F 0 --A 0 --freeze 1 --Kv 1.27e-13 --Kc 1.27e-13 --p-wall 111325 --tend 8.5)
+  rm -rf "$dest"; mkdir -p "$dest"
+  dt_rung "$dest/A" trbdf2 kinetic_slab 0.0625 1 "${args[@]}" || return 1
+  dt_rung "$dest/B" trbdf2 kinetic_slab 0.0625 1 "${args[@]}" --h-datum 1e6 || return 1
+  python3 "$TOOLS/trbdf2_checks.py" datum "$dest/A" "$dest/B" > "$dest/verify.log" 2>&1 || rc=1
+  KEYNUM="$(grep -E '^  \(d\)' "$dest/verify.log" | sed -E 's/^ *\(d\) //; s/  (PASS|FAIL)$//')"
+  [ -n "$KEYNUM" ] || KEYNUM="no verdict (see $dest/verify.log)"
   return $rc
 }
 

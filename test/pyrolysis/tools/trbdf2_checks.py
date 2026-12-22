@@ -7,6 +7,8 @@
     trbdf2_checks.py lagrange307 <case> <p>        the deck can see a 307 stage value that is not exact: the Lagrange
                                                    form of three equal values p, on the run's own step times, is not p
                                                    on at least one step (a double-precision replica of its arithmetic)
+    trbdf2_checks.py datum <case A> <case B>       the gas enthalpy datum: B is A with h_g + C; T of A and B equal
+                                                   within the round-off bound of the energy update (see cmd_datum)
     trbdf2_checks.py same <var> <case A> <case B>  every field file of A and B carries the same <var> (exact)
     trbdf2_checks.py nonvacuous <case>             the run took the tr-bdf2 step (set-up line, sweeps_g > 0)
 
@@ -18,6 +20,7 @@ Every run checked must have taken the tr-bdf2 step: its log carries the set-up l
 darcy.txt a nonzero sweeps_g (non-vacuity). Python 3.6, no numpy.
 """
 import glob
+import json
 import math
 import os
 import re
@@ -213,6 +216,60 @@ def cmd_lagrange307(case, p):
     return good
 
 
+NEWTON_REL_F = 1.0e-13       # Lib_Pyrolysis.f90: the energy inversion stops at |f(T)| <= NEWTON_REL_F |E|
+
+
+def cmd_datum(ca, cb):
+    """B = A with the gas table's h + C (make_exact_case --h-datum). E = H_s + G h_g - eps p (type 2) carries G h_g, so
+    a datum shift adds C G to E; the update keeps E_B - E_A = C G exactly in exact arithmetic iff the energy flux is
+    h_g times the mass flux that changes G (the step's b-weighted face flows), and then T_A = T_B. Any other pricing
+    adds C (mass priced - mass stored) to E_B: a temperature error C dm / (rho_s c_s) that grows with C.
+    Bound (a priori, double precision, nothing measured): each step's inversion stops at |f| <= NEWTON_REL_F |E| in each
+    run, and the update's sums carry at most 64 eps (|E| + |C| G) of round-off (64: the factor of Mod_Darcy's floor),
+    so per step |T_A - T_B| grows by at most (2 NEWTON_REL_F + 64 eps) (|E| + |C| G) / (rho_s c_s); summed over the
+    N steps (no decay credited): TOL = N (2 NEWTON_REL_F + 64 eps) max(|E| + |C| G) / (rho_s c_s), with |E| <= rho_s
+    c_s |T - T0| + G (cp_g |T - T0| + |C|) + eps_g p over every cell of every output of both runs (the tables of the
+    kinetic slab: h_s = c_s (T - T0), h_g = cp_g (T - T0) + datum)."""
+    ma = json.load(open(os.path.join(ca, "case.json")))
+    mb = json.load(open(os.path.join(cb, "case.json")))
+    C = mb["h_datum"] - ma["h_datum"]
+    if C == 0.0 or ma["freeze"] != 1.0 or mb["freeze"] != 1.0:
+        die("datum: B must shift the datum (C = %r) and both solids be as tabulated (freeze %r, %r)" % (
+            C, ma["freeze"], mb["freeze"]))
+    for key in ("ncells", "vnn", "p0", "p_wall", "T0", "A", "F", "Kv", "Kc", "face1", "t_end"):
+        if ma[key] != mb[key]:
+            die("datum: A and B differ in %s (%r, %r)" % (key, ma[key], mb[key]))
+    rows_a, rows_b = read_darcy12(ca), read_darcy12(cb)
+    nonvacuous(ca, rows_a)
+    nonvacuous(cb, rows_b)
+    if len(rows_a) != len(rows_b):
+        die("datum: %d steps in A, %d in B" % (len(rows_a), len(rows_b)))
+    fa, fb = field_files(ca), field_files(cb)
+    if [os.path.basename(f) for f in fa] != [os.path.basename(f) for f in fb] or not fa:
+        die("datum: the field files of A and B differ")
+    T0, rc, cpg, eps = ma["T0"], ma["rho_v"] * ma["cp"], ma["cpg"], ma["eps"]
+    dT, Emax, dTlive, dplive = 0.0, 0.0, 0.0, 0.0
+    for f, g in zip(fa, fb):
+        for (da, ta, za), (db, tb, zb) in zip(read_zones(f), read_zones(g)):
+            if da != db or ta != tb:
+                die("datum: %s: zones differ" % os.path.basename(f))
+            for i in range(len(za["T"])):
+                dT = max(dT, abs(za["T"][i] - zb["T"][i]))
+                dTlive = max(dTlive, abs(za["T"][i] - T0))
+                dplive = max(dplive, abs(za["p_pg"][i] - ma["p0"]))
+                for z, C_ in ((za, 0.0), (zb, C)):
+                    G = z["eta_st"][i] * z["p_pg"][i]
+                    d = abs(z["T"][i] - T0)
+                    Emax = max(Emax, rc * d + G * (cpg * d + abs(C_ + ma["h_datum"])) + eps * z["p_pg"][i])
+    G_C = Emax           # |E| + |C| G <= 2 Emax (Emax already holds G |C| of B)
+    tol = len(rows_a) * (2.0 * NEWTON_REL_F + 64.0 * 2.220446049250313e-16) * 2.0 * G_C / rc
+    good = dT <= tol and dTlive > 0.0 and dplive > 0.0
+    print("  (d) datum shift C = %.6g J/kg, %d steps, %d field files: max |T_B - T_A| %.3e K <= %.3e K (the round-off "
+          "bound, max |E| %.4e J/m3); the solid is live (max |T - T0| %.3e K), the gas moves (max |p - p0| %.3e Pa)  %s"
+          % (C, len(rows_a), len(fa), dT, tol, Emax, dTlive, dplive, "PASS" if good else "FAIL"))
+    return good
+
+
 def cmd_same(var, ca, cb):
     fa, fb = field_files(ca), field_files(cb)
     if not fa or [os.path.basename(f) for f in fa] != [os.path.basename(f) for f in fb]:
@@ -241,6 +298,8 @@ def main(argv):
         ok = cmd_groups(argv[1], argv[2])
     elif argv[0] == "lagrange307" and len(argv) == 3:
         ok = cmd_lagrange307(argv[1], argv[2])
+    elif argv[0] == "datum" and len(argv) == 3:
+        ok = cmd_datum(argv[1], argv[2])
     elif argv[0] == "same" and len(argv) == 4:
         ok = cmd_same(argv[1], argv[2], argv[3])
     elif argv[0] == "nonvacuous" and len(argv) == 2:

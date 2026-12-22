@@ -118,6 +118,28 @@ def freeze_solid(path, factor):
         fh.write("".join(out))
 
 
+def shift_gas_datum(path, C):
+    """Add C [J/kg] to the h column of every row of a gas table (a datum shift: the same gas, h_g + C). The shifted
+    values are written as the table's own (%.9E) and must be exact there (C and the rows multiples of 50 J/kg below
+    1e10 are): a shift the format would round is refused"""
+    out = []
+    for s in open(path):
+        tok = s.split()
+        try:
+            v = [float(t) for t in tok]
+        except ValueError:
+            v = None
+        if v is None or len(v) != 5:
+            out.append(s)
+            continue
+        h = v[3] + C
+        if float("%.9E" % h) != h or h - C != v[3]:
+            die("--h-datum %r: h %r + C is not exact in the table's format" % (C, v[3]))
+        out.append("%s %s %s %s %s\n" % (tok[0], tok[1], tok[2], "%.9E" % h, tok[4]))
+    with open(path, "w") as fh:
+        fh.write("".join(out))
+
+
 def single_reaction(path, Tp, A, F):
     """Replace every reaction of pyrolysis.dat by ONE reaction of phase 2: F, A, E = 0, order 1, threshold Tp."""
     out = []
@@ -199,8 +221,11 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
     single_reaction(pyro, 250.0, args.A, args.F)
     mdc.write_permeability(pyro, [args.Kv, 0, 0, 0, args.Kv, 0, 0, 0, args.Kv],
                            [args.Kc, 0, 0, 0, args.Kc, 0, 0, 0, args.Kc])
-    for f in ("virgin.dat", "char.dat"):
-        freeze_solid(os.path.join(case, "INPUT", f), 1.0e12)
+    if args.freeze != 1.0:
+        for f in ("virgin.dat", "char.dat"):
+            freeze_solid(os.path.join(case, "INPUT", f), args.freeze)
+    if args.h_datum != 0.0:
+        shift_gas_datum(os.path.join(case, "INPUT", "gas.dat"), args.h_datum)
     pws = [float(v) for v in args.pw.split(",")] if args.pw else [args.p_wall] * nb
     if len(pws) != nb:
         die("--pw gives %d values for %d blocks" % (len(pws), nb))
@@ -296,7 +321,7 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
     epsrhoF = args.F * phase2_eps_rho(pyro)
     meta = {"p0": args.p_init, "T0": T0, "A": args.A, "F": args.F, "epsrhoF": epsrhoF, "Kv": args.Kv, "Kc": args.Kc,
             "pi_src": args.pi_source, "pw": pws, "p_wall": args.p_wall, "face1": args.face1, "nblocks": nb,
-            "join": args.join or "", "t_end": tend,
+            "join": args.join or "", "t_end": tend, "freeze": args.freeze, "h_datum": args.h_datum,
             "pw_file": "INPUT/env%d.dat" % args.face1 if env_rows else "", "pw_wave": args.pw_wave if env_rows else ""}
     head = ["Isothermal kinetic slab, the dt ladders of plan 18 (reference: test/pyrolysis/tools/darcy_ref.py)",
             "%d block(s) of %d cells, T0 %.2f K (h_g = 0), face 1 open (%d), face 2 sealed%s," % (
@@ -349,6 +374,10 @@ def main():
     ap.add_argument("--pi-source", type=float, default=0.0, help="kinetic_slab: [FUSS-Darcy] pi-source (TEST ONLY)")
     ap.add_argument("--p-wall", type=float, default=P0, help="kinetic_slab: [FUSS-Darcy] p-wall (the 302 face's p_w)")
     ap.add_argument("--p-init", type=float, default=P0, help="kinetic_slab: [FUSS-Darcy] p-init (the initial pressure)")
+    ap.add_argument("--freeze", type=float, default=1.0e12,
+                    help="kinetic_slab: the factor of the solid tables' cp, h, k (freeze_solid; 1 keeps them as tabulated)")
+    ap.add_argument("--h-datum", type=float, default=0.0,
+                    help="kinetic_slab: a constant added to the gas table's h [J/kg] (a datum shift of the same gas)")
     ap.add_argument("--nblocks", type=int, default=1, help="kinetic_slab: copies of the slab in the deck")
     ap.add_argument("--face1", type=int, choices=[302, 303, 306, 307], default=302,
                     help="kinetic_slab: the open face's type (306/307: a wall pressure that moves, --pw-wave)")
