@@ -94,7 +94,9 @@ def main():
     print("  (order) %s  %s" % (text, "PASS" if ok else "FAIL"))
     if a.be_run:
         bound, bunit, why = FLOOR[a.kind]
-        be = dr.be_seq(sl, dr.darcy_steps(a.be_run))
+        # the replica's backward Euler on the forcing the run read (a moving p_w: its face table, interpolated as the
+        # solver does; the order above is measured against the exact p_w(t))
+        be = dr.be_seq(dr.from_case(a.be_run, table=True)[1], dr.darcy_steps(a.be_run))
         gap, files, hit = 0.0, rung_data(a.be_run, a.kind, tmin), 0
         for t, p in files:
             k = round(t, 9)

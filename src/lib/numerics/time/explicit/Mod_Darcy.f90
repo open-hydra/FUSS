@@ -2273,18 +2273,58 @@ contains
   !> Ablation_Update_Env (which set bc%pw to the value of t^(n+1)); once per step, before the doubled first step.
   subroutine Darcy_Stage_Wall_Pressures ( domain, t_n, dt )
     use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_pyrolysis
     use FUSS_Mod_MPI, only: is_local_block
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     real(R8), intent(in) :: t_n, dt
     ! Local
-    integer :: i
+    integer  :: i, m
+    real(R8) :: v(7), t1, tg, ta, tb, qg
 
+    t1 = t_n + dt
+    tg = t_n + TR_G * dt
     do i = 1, domain%nbound
       if ( .not. Darcy_Is_Open( domain%bc(i)%type ) ) cycle
       if ( .not. is_local_block( domain%bc(i)%b ) ) cycle
-      ! plan18:S5:moving-walls
-      domain%bc(i)%qst(:) = domain%bc(i)%pw
+      select case ( domain%bc(i)%type )
+        case (306)
+          ! the env table at the three times (Ablation_Update_Env evaluated it at t^(n+1) into pw)
+          v = domain%bc(i)%env%eval( t_n )
+          domain%bc(i)%qst(1) = v(1)
+          v = domain%bc(i)%env%eval( tg )
+          domain%bc(i)%qst(2) = v(1)
+          domain%bc(i)%qst(3) = domain%bc(i)%pw
+        case (307)
+          ! the exchange values of the last two steps with their times (T5; r14 part B: without the times the
+          ! quadratic is first order): none -> the step-end value (one step), one -> the line, two -> the quadratic
+          associate ( bc => domain%bc(i) )
+            ta = bc%twh(1) ; tb = bc%twh(2)
+            bc%qst(1) = bc%pw ; qg = bc%pw
+            if ( bc%nwh >= 1 ) then
+              bc%qst(1) = bc%pwh(2)
+              if ( t1 > tb ) qg = bc%pwh(2) + ( tg - tb ) / ( t1 - tb ) * ( bc%pw - bc%pwh(2) )
+            endif
+            if ( bc%nwh >= 2 .and. ta < tb .and. tb < t1 ) then
+              ! difference form about pw (the weights sum to one): exact for equal exchange values
+              qg = bc%pw + ( bc%pwh(1) - bc%pw ) * ( tg - tb ) * ( tg - t1 ) / ( ( ta - tb ) * ( ta - t1 ) ) &
+                         + ( bc%pwh(2) - bc%pw ) * ( tg - ta ) * ( tg - t1 ) / ( ( tb - ta ) * ( tb - t1 ) )
+            endif
+            ! inside the gas table of the face cell's material (Gas_State reads the wall tensor's pressure)
+            m  = nint( domain%blk(bc%b)%matID(bc%i,bc%j,bc%k) )
+            bc%qst(2) = min( max( qg, obj_pyrolysis%mat(m)%p_lev(1) ), obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) )
+            bc%qst(3) = bc%pw
+            ! the history of the next step: once per step (this routine runs once, before the doubled first step),
+            ! and only when the clock moved (the times of the quadratic stay distinct)
+            if ( bc%nwh == 0 .or. t1 > tb ) then
+              bc%pwh(1) = bc%pwh(2) ; bc%twh(1) = bc%twh(2)
+              bc%pwh(2) = bc%pw     ; bc%twh(2) = t1
+              bc%nwh    = min( bc%nwh + 1, 2 )
+            endif
+          end associate
+        case default
+          domain%bc(i)%qst(:) = domain%bc(i)%pw
+      end select
     enddo
 
   end subroutine Darcy_Stage_Wall_Pressures
@@ -2475,7 +2515,7 @@ contains
     integer, intent(in) :: ic
     ! Local
     integer  :: b, i, j, k, m, r, ii, n, Im, Jm, Km, sl
-    real(R8) :: eta, Gam(3,3), eps, rho_g, h, pi, dt, kap, Tstar, V, ph, Th, dG, e1c, eg, eq, lm1, l0, l1, x, hp
+    real(R8) :: eta, Gam(3,3), eps, rho_g, h, pi, dt, kap, Tstar, V, ph, Th, dG, e1c, eg, eq, lm1, l1, x, hp
     real(R8) :: elo, ehi
     real(R8) :: chh( obj_pyrolysis%nsub )      ! (size 0 without reactions: legal)
 
@@ -2485,7 +2525,7 @@ contains
         if ( .not. act(b) ) cycle
       endif
       !$omp do collapse(3) schedule(static) &
-      !$omp&   private(i,j,k,m,r,eta,Gam,eps,rho_g,h,pi,dt,kap,Tstar,V,ph,Th,dG,e1c,eg,eq,lm1,l0,l1,x,hp,elo,ehi,chh)
+      !$omp&   private(i,j,k,m,r,eta,Gam,eps,rho_g,h,pi,dt,kap,Tstar,V,ph,Th,dG,e1c,eg,eq,lm1,l1,x,hp,elo,ehi,chh)
       do k = 1, domain%blk(b)%dim(3)
       do j = 1, domain%blk(b)%dim(2)
       do i = 1, domain%blk(b)%dim(1)
@@ -2519,14 +2559,15 @@ contains
             call TR_Predict ( domain%blk(b), m, i, j, k, TR_G, dt, ph, Th, chh, dG )
             call Darcy_Cell_Coeffs( m, ph, Th, chh, [b, i, j, k], eta, Gam, eps, rho_g, h )
             domain%blk(b)%gam_pg(:,i,j,k) = Pack9( Gam )
-            eg = ( 1.0d0 - TR_G ) * domain%blk(b)%eta_stO(i,j,k) + TR_G * e1c
+            ! eta_gamma in difference form about eta_stO (the start of the step): equal coefficients return it exactly
+            eg = domain%blk(b)%eta_stO(i,j,k) + TR_G * ( e1c - domain%blk(b)%eta_stO(i,j,k) )
             hp = domain%blk(b)%dt_prev(i,j,k)
             if ( hp > 0.0d0 .and. domain%blk(b)%eta_st_prev(i,j,k) > 0.0d0 ) then
               x   = TR_G * dt
               lm1 = x * ( x - dt ) / ( hp * ( hp + dt ) )
-              l0  = ( x + hp ) * ( dt - x ) / ( hp * dt )
               l1  = x * ( x + hp ) / ( dt * ( dt + hp ) )
-              eq  = lm1 * domain%blk(b)%eta_st_prev(i,j,k) + l0 * domain%blk(b)%eta_stO(i,j,k) + l1 * e1c
+              eq  = domain%blk(b)%eta_stO(i,j,k) + lm1 * ( domain%blk(b)%eta_st_prev(i,j,k) - domain%blk(b)%eta_stO(i,j,k) ) &
+                                                 + l1  * ( e1c - domain%blk(b)%eta_stO(i,j,k) )
               elo = 0.5d0 * min( domain%blk(b)%eta_st_prev(i,j,k), domain%blk(b)%eta_stO(i,j,k), e1c )
               ehi = 2.0d0 * max( domain%blk(b)%eta_st_prev(i,j,k), domain%blk(b)%eta_stO(i,j,k), e1c )
               if ( eq >= elo .and. eq <= ehi ) eg = eq

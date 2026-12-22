@@ -204,8 +204,39 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
     pws = [float(v) for v in args.pw.split(",")] if args.pw else [args.p_wall] * nb
     if len(pws) != nb:
         die("--pw gives %d values for %d blocks" % (len(pws), nb))
-    if args.face1 == 302 and args.pw:
-        die("--pw needs --face1 303 (a 302 face takes [FUSS-Darcy] p-wall)")
+    if args.face1 != 303 and args.pw:
+        die("--pw needs --face1 303 (a 302 face takes [FUSS-Darcy] p-wall, 306/307 their tables)")
+    tend = args.tend if args.tend is not None else 60.8
+    env_rows = None
+    if args.face1 in (306, 307):
+        if nb != 1:
+            die("--face1 %d is written for one block" % args.face1)
+        amp, per, dtt = (float(v) for v in args.pw_wave.split(","))
+        # tabulated to t_end + 5 s: the last step overshoots time-threshold by < dt (1.7 s at vnn 0.25), and a table
+        # that ended inside the run would kink p_w (clamped) where the ladders are compared
+        # DT 1e-4 s: the solver interpolates the rows linearly, |p_w - table| <= DT^2/8 max|p_w''| = 2.5e-7 Pa for
+        # the default wave (A p0 (2 pi/P)^2 = 200 Pa/s^2), 2 % of the finest tr-bdf2 error the replica predicts (1e-5
+        # Pa); at DT 1e-2 s a stiff slab follows each segment's slope and the ladder stalls at ~2e-4 Pa against the
+        # table, measured 2026-12-22
+        nrow = int(math.ceil((tend + 5.0) / dtt)) + 1
+        env_rows = [(k * dtt, args.p_wall * (1.0 + amp * math.sin(2.0 * math.pi * k * dtt / per))) for k in range(nrow)]
+        # a NEUTRAL B' table (a 307 face always runs its chemistry, chem = 1): B'c = 0 and h_w = the gas table's
+        # h_g = 1000 (T - T0) J/kg at T0 - 100, T0, T0 + 100 K, the same in two p-blocks and two B'g sub-blocks; at
+        # T_w = T0 (a grid value) every term of the surface balance is 0 (h_r = 0, q_rad = 0, T_inf = T0), so the face
+        # moves only p_w. (TACOT's table carries h_w ~ -9.2e6 J/kg at 300 K: the balance has no root near T0.)
+        with open(os.path.join(case, "INPUT", "bprime_neutral.dat"), "w") as fh:
+            fh.write("// kind: equilibrium\n// p B'g B'c T h_w   (kinetic_slab: neutral test table, B'c = 0, h_w = h_g)\n")
+            for pp in (1.0e7, 1.0e-2):
+                for bg in (1.0e3, 0.0):
+                    for tt in (T0 - 100.0, T0, T0 + 100.0):
+                        fh.write("%.17g %.17g 0.0 %.17g %.17g\n" % (pp, bg, tt, 1000.0 * (tt - T0)))
+        with open(os.path.join(case, "INPUT", "env%d.dat" % args.face1), "w") as fh:
+            if args.face1 == 306:
+                fh.write("// t p_w rhoeUeCH0 h_r q_rad chem hconv T_edge   (kinetic_slab: p_w moves, nothing else acts)\n")
+                fh.write("".join("%.15g %.17g 0.0 0.0 0.0 0.0 0.0 %.15g\n" % (t, pw, T0) for t, pw in env_rows))
+            else:
+                fh.write("// t p_w rhoeUeCH h_r q_rad   (kinetic_slab: TEST ONLY exchange values, p_w moves only)\n")
+                fh.write("".join("%.15g %.17g 0.0 0.0 0.0\n" % (t, pw) for t, pw in env_rows))
     join = None
     if args.join:
         join = tuple(int(v) for v in args.join.split("-"))
@@ -224,6 +255,10 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
         blocks.append((xs, ys, [0.0, DZ]))
         if args.face1 == 302:
             f1 = (302, mdc.VAL_FMT % T0)
+        elif args.face1 == 306:
+            f1 = (306, "     0.0, %.15g, bprime_neutral.dat, env306.dat" % T0)
+        elif args.face1 == 307:
+            f1 = (307, "     1 1 1 1 1 1 0 0 1  %.15g, bprime_neutral.dat" % T0)
         else:
             f1 = (303, mdc.VAL4_FMT % (0.0, 0.0, T0, pws[b - 1]))
         spec = {1: (lambda i, j, k, v=f1: v), 2: (lambda i, j, k: sealed),
@@ -249,14 +284,20 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
     darcy = ["[FUSS-Darcy]"]
     if args.pi_source > 0.0:
         darcy.append("pi-source = %r" % args.pi_source)
-    darcy += ["solver = tridiag", "tol = 1e-12", "max-iter = 100000", "p-init = %.1f" % P0,
-              "p-wall = %.1f" % args.p_wall, "open-bc-types = %d" % args.face1, "quasi-steady = false"]
-    tend = args.tend if args.tend is not None else 60.8
+    for key, v in (("--p-init", args.p_init), ("--p-wall", args.p_wall)):
+        if float("%.1f" % v) != v:      # the deck writes both with one decimal: a value it would round is refused
+            die("%s %r has more than one decimal (the deck writes %%.1f)" % (key, v))
+    darcy += ["solver = tridiag", "tol = 1e-12", "max-iter = 100000", "p-init = %.1f" % args.p_init,
+              "p-wall = %.1f" % args.p_wall]
+    if args.face1 != 307:     # a 307 face is open whatever open-bc-types says, and is no allowed token of it
+        darcy.append("open-bc-types = %d" % args.face1)
+    darcy.append("quasi-steady = false")
     timing = ["res-threshold = 1e-30", "time-threshold = %.15g" % tend, "iter-threshold = 100000000"]
     epsrhoF = args.F * phase2_eps_rho(pyro)
-    meta = {"T0": T0, "A": args.A, "F": args.F, "epsrhoF": epsrhoF, "Kv": args.Kv, "Kc": args.Kc,
+    meta = {"p0": args.p_init, "T0": T0, "A": args.A, "F": args.F, "epsrhoF": epsrhoF, "Kv": args.Kv, "Kc": args.Kc,
             "pi_src": args.pi_source, "pw": pws, "p_wall": args.p_wall, "face1": args.face1, "nblocks": nb,
-            "join": args.join or "", "t_end": tend}
+            "join": args.join or "", "t_end": tend,
+            "pw_file": "INPUT/env%d.dat" % args.face1 if env_rows else "", "pw_wave": args.pw_wave if env_rows else ""}
     head = ["Isothermal kinetic slab, the dt ladders of plan 18 (reference: test/pyrolysis/tools/darcy_ref.py)",
             "%d block(s) of %d cells, T0 %.2f K (h_g = 0), face 1 open (%d), face 2 sealed%s," % (
                 nb, nx, T0, args.face1, ", blocks 1-2 joined by 101" if join else ""),
@@ -264,6 +305,8 @@ def kinetic_slab(args, case, pyro, eps, W, mu, k_s, cp_s, rho_v, alpha):
                 args.A, args.F, args.Kv, args.Kc, args.pi_source, tend, args.vnn)]
     io = ["[FUSS-IO]", "sol-diter = 1", "sol-dtime = 1e30", "sol-overwrite = false", "sol-format    = tecplot ascii",
           "ini-diter     = 100000000"]
+    if args.face1 == 307:
+        io += ["", "[FUSS-Ablation]", "coupled-env-file = env307.dat"]
     return head, timing, darcy, io, meta
 
 
@@ -305,8 +348,12 @@ def main():
     ap.add_argument("--F", type=float, default=0.5, help="kinetic_slab: the reaction's gas fraction F")
     ap.add_argument("--pi-source", type=float, default=0.0, help="kinetic_slab: [FUSS-Darcy] pi-source (TEST ONLY)")
     ap.add_argument("--p-wall", type=float, default=P0, help="kinetic_slab: [FUSS-Darcy] p-wall (the 302 face's p_w)")
+    ap.add_argument("--p-init", type=float, default=P0, help="kinetic_slab: [FUSS-Darcy] p-init (the initial pressure)")
     ap.add_argument("--nblocks", type=int, default=1, help="kinetic_slab: copies of the slab in the deck")
-    ap.add_argument("--face1", type=int, choices=[302, 303], default=302, help="kinetic_slab: the open face's type")
+    ap.add_argument("--face1", type=int, choices=[302, 303, 306, 307], default=302,
+                    help="kinetic_slab: the open face's type (306/307: a wall pressure that moves, --pw-wave)")
+    ap.add_argument("--pw-wave", default="0.02,20,1e-4", help="kinetic_slab --face1 306/307: A,P,DT -- p_w(t) = "
+                    "p-wall (1 + A sin(2 pi t / P)) tabulated every DT s to t_end + 5 s (FUSS interpolates it linearly)")
     ap.add_argument("--pw", default=None, help="kinetic_slab --face1 303: p_w of each block, comma separated")
     ap.add_argument("--join", default=None, help="kinetic_slab: 1-2 joins block 1's face 2 to block 2's face 1 (101)")
     args = ap.parse_args()

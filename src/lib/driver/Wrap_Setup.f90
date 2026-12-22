@@ -869,19 +869,6 @@ contains
         endif
         ! 18. (plan 18) the parts of time-scheme = tr-bdf2 not built yet; each block goes with the step that builds it.
         if ( obj_darcy%trbdf2 ) then
-          ! 18a (removed by S5): wall pressures that move in time, the moving mesh
-          do i = 1, domain%nbound
-            if ( domain%bc(i)%type == 306 .or. domain%bc(i)%type == 307 ) then
-              write(*,'(A,I0,A)') ' [ERROR] Darcy: time-scheme = tr-bdf2 is not built yet with an ablating face (', &
-                domain%bc(i)%type, ').'
-              bad = .true.
-              exit
-            endif
-          enddo
-          if ( obj_mesh_motion%enabled ) then
-            write(*,'(A)') ' [ERROR] Darcy: time-scheme = tr-bdf2 is not built yet with mesh motion.'
-            bad = .true.
-          endif
           ! 18b (removed by S6): block connections (a periodic face 201 is one), MPI
           do i = 1, domain%nbound
             if ( domain%bc(i)%type == 101 ) then

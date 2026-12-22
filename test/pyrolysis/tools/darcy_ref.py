@@ -24,6 +24,7 @@ Two integrations:
 Cells are numbered as FUSS's i (x increasing); the open face is face 1 (x = 0, `open_face = 1`) or face 2 (x = L).
 Python 3.6, no numpy (as the other pyrolysis tools). The constants of R and of the TR-BDF2 stages are FUSS's.
 """
+import bisect
 import json
 import math
 import os
@@ -93,8 +94,33 @@ class Slab:
         return adv(0.0, self.kappa(), self.m, t)
 
 
-def from_case(case):
-    """the slab of a make_exact_case.py case (pressure_transient or kinetic_slab), from its case.json"""
+def table_pw(path):
+    """p_w(t) of a 306 env table or a 307 coupled-env-file (t in column 1, p_w in column 2): linear in t between
+    the rows, clamped outside them, in the form of Series_Data_m's time_table_eval (the function the solver is given)"""
+    rows = []
+    for line in open(path):
+        if line.startswith("//") or not line.strip():
+            continue
+        v = [float(x) for x in line.split()]
+        rows.append((v[0], v[1]))
+    ts = [r[0] for r in rows]
+
+    def pw(t):
+        if t <= ts[0]:
+            return rows[0][1]
+        if t >= ts[-1]:
+            return rows[-1][1]
+        k = bisect.bisect_left(ts, t)          # ts[k-1] < t <= ts[k], as Series_Data_m's time_table_eval
+        if ts[k] == t:
+            return rows[k][1]
+        (t0, p0), (t1, p1) = rows[k - 1], rows[k]
+        return p0 + (t - t0) / (t1 - t0) * (p1 - p0)
+    return pw
+
+
+def from_case(case, table=False):
+    """the slab of a make_exact_case.py case (pressure_transient or kinetic_slab), from its case.json; a moving wall
+    pressure (--pw-wave) is the exact p_w(t), or with table=True the case's face table as the solver reads it"""
     meta = json.load(open(os.path.join(case, "case.json")))
     kind = meta["kind"]
     if kind == "pressure_transient":
@@ -104,6 +130,11 @@ def from_case(case):
         if meta.get("nblocks", 1) != 1:
             raise ValueError("darcy_ref models one slab: %s has %d blocks" % (case, meta["nblocks"]))
         pw = meta["pw"][0] if isinstance(meta["pw"], list) else meta["pw"]
+        if meta.get("pw_wave") and table:
+            pw = table_pw(os.path.join(case, meta["pw_file"]))
+        elif meta.get("pw_wave"):          # the exact p_w(t) the face table samples (make_exact_case --pw-wave)
+            amp, per = (float(v) for v in meta["pw_wave"].split(",")[:2])
+            pw = (lambda t, q=pw, a=amp, P=per: q * (1.0 + a * math.sin(2.0 * math.pi * t / P)))
         return meta, Slab(meta["ncells"], meta["L"], meta["eps"], meta["W"], meta["mu"], meta["T0"], meta["Kv"],
                           meta["Kc"], meta["p0"], pw, open_face=1, A=meta["A"], E=0.0, m=1.0,
                           epsrhoF=meta["epsrhoF"], pi_src=meta["pi_src"])

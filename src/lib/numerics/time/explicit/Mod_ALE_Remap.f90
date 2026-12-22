@@ -48,7 +48,9 @@ module FUSS_Mod_ALE_Remap
   ! ---- the pyrolysis remap (plan 08 section 2.9): fixed slots of the
   ! per-cell remapped vector -- energy E, stored gas G (quasi-steady: the
   ! carry C), the intensive p_pg, eta_prev, T_prev, then the nsub sub-phase
-  ! masses. Type 1 uses QE and the masses only.
+  ! masses. Type 1 uses QE and the masses only. Plan 18 (time-scheme = tr-bdf2): p_prev and eta_st_prev in the two
+  ! slots after the masses, QPP = nqm + 1 and QESP = nqm + 2 (nqm = QM - 1 + nsub, the last mass): every slice that
+  ! means the masses ends at nqm, never at nq (Convert_Chi_From/To, Remap_Audit, the swept-out solid M_abl).
   integer, parameter :: QE = 1, QG = 2, QP = 3, QEP = 4, QTP = 5, QM = 6
   integer, parameter :: MAXSUB = 64                  ! sub-phases the fixed-size work vectors hold
   real(R8), allocatable, save :: qo(:,:,:,:), qn(:,:,:,:), qwall(:,:)
@@ -224,17 +226,21 @@ contains
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     ! Local
-    integer  :: b, i, j, k, f, ii, jj, kk, nq, nsub, ib, m
-    real(R8) :: acc(QM - 1 + MAXSUB), qup(QM - 1 + MAXSUB), dV, vnew, vold, tau, eps_pg
-    logical  :: type2, qs, interior
+    integer  :: b, i, j, k, f, ii, jj, kk, nq, nsub, ib, m, nqm, QPP, QESP
+    real(R8) :: acc(QM + 1 + MAXSUB), qup(QM + 1 + MAXSUB), dV, vnew, vold, tau, eps_pg
+    logical  :: type2, qs, interior, trh
 
     nsub  = obj_pyrolysis%nsub
-    nq    = QM - 1 + nsub
+    nqm   = QM - 1 + nsub
+    nq    = nqm
+    trh   = obj_darcy%trbdf2
+    if ( trh ) nq = nqm + 2
+    QPP   = nqm + 1 ; QESP = nqm + 2
     type2 = obj_darcy%enabled
     qs    = type2 .and. obj_darcy%quasi_steady
 
     !$omp single
-    call Remap_Setup ( domain, nq )
+    call Remap_Setup ( domain, nq, nqm )
     !$omp end single
 
     do b = 1, domain%nb
@@ -290,7 +296,7 @@ contains
 
       ! the conservation audit and the swept-out totals (serial, fixed order)
       !$omp single
-      call Remap_Audit ( domain, b, nq )
+      call Remap_Audit ( domain, b, nqm )   ! its slices QM:nq are the masses: nqm (plan 18)
       !$omp end single
 
       ! PHASE 2 -- recovery of the moved cells, in the fixed order
@@ -299,11 +305,15 @@ contains
       do j = 1, blk%dim(2)
       do i = 1, blk%dim(1)
         if ( .not. moved(i,j,k) ) cycle
-        call Convert_Chi_From ( blk, i, j, k, qn(QM:nq,i,j,k) )
+        call Convert_Chi_From ( blk, i, j, k, qn(QM:nqm,i,j,k) )
         if ( type2 ) then
           blk%p_pg(i,j,k)     = qn(QP,i,j,k)
           blk%eta_prev(i,j,k) = qn(QEP,i,j,k)
           blk%T_prev(i,j,k)   = qn(QTP,i,j,k)
+          if ( trh ) then
+            blk%p_prev(i,j,k)      = qn(QPP,i,j,k)
+            blk%eta_st_prev(i,j,k) = qn(QESP,i,j,k)
+          endif
           if ( qs ) then
             blk%eta_st(i,j,k) = blk%eta_prev(i,j,k) + qn(QG,i,j,k) / qn(QP,i,j,k)
           else
@@ -328,12 +338,16 @@ contains
       integer,  intent(in)  :: ic, jc, kc
       real(R8), intent(out) :: q(:)
       q = 0.0d0
-      call Convert_Chi_To ( bk, ic, jc, kc, q(QM:nq) )
+      call Convert_Chi_To ( bk, ic, jc, kc, q(QM:nqm) )
       call Convert_T_To   ( bk, ic, jc, kc, q(QE:QE) )
       if ( type2 ) then
         q(QP)  = bk%p_pg(ic,jc,kc)
         q(QEP) = bk%eta_prev(ic,jc,kc)
         q(QTP) = bk%T_prev(ic,jc,kc)
+        if ( trh ) then
+          q(QPP)  = bk%p_prev(ic,jc,kc)
+          q(QESP) = bk%eta_st_prev(ic,jc,kc)
+        endif
         if ( qs ) then
           q(QG) = ( bk%eta_st(ic,jc,kc) - bk%eta_prev(ic,jc,kc) ) * bk%p_pg(ic,jc,kc)
         else
@@ -356,6 +370,7 @@ contains
       if ( .not. ( Tw > 0.0d0 ) ) Tw = bk%T(bcf%i,bcf%j,bcf%k)
       if ( type2 ) then
         q(QP) = bcf%pw
+        if ( trh ) q(QPP) = bcf%qst(1)        ! plan 18: the wall's p one step before (qst(1) = p_w at t^n); QESP: the cell's
         if ( qs ) then
           q(QG) = ( bk%eta_st(bcf%i,bcf%j,bcf%k) - bk%eta_prev(bcf%i,bcf%j,bcf%k) ) * bcf%pw
         else
@@ -390,17 +405,17 @@ contains
 
 
   !> Once (single thread): the work arrays and the 306 face map.
-  subroutine Remap_Setup ( domain, nq )
+  subroutine Remap_Setup ( domain, nq, nqm )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_ablation
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
-    integer, intent(in) :: nq
+    integer, intent(in) :: nq, nqm
     integer :: b, n(3)
 
     if ( allocated(qo) ) return
-    if ( nq > QM - 1 + MAXSUB ) then
-      write(*,'(A,I0,A,I0)') ' [ERROR] pyrolysis remap: more than ', MAXSUB, ' sub-phases (reactions): ', nq - QM + 1
+    if ( nqm > QM - 1 + MAXSUB ) then
+      write(*,'(A,I0,A,I0)') ' [ERROR] pyrolysis remap: more than ', MAXSUB, ' sub-phases (reactions): ', nqm - QM + 1
 #ifdef USE_MPI
       call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
 #endif

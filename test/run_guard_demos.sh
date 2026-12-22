@@ -488,10 +488,6 @@ fi
 # guard stops them); each part's demos go with the step that builds it. The key goes in under the [FUSS-Darcy] header:
 # the ini edit by key name (SEC:) would rewrite [FUSS-Numerics] time-scheme, the first line that carries the name
 TRBDF2_KEY='PY:s = open("input.ini").read(); assert s.count("[FUSS-Darcy]") == 1; open("input.ini", "w").write(s.replace("[FUSS-Darcy]", "[FUSS-Darcy]\ntime-scheme = tr-bdf2", 1))'
-# 18a (until S5): an ablating face (demo_base_pyro: type 2, a 306 face); mesh motion on the same base
-demo_on "$BASE_ABL_PYRO" darcy_trbdf2_306 1 "is not built yet with an ablating face (306)" "$TRBDF2_KEY"
-demo_on "$BASE_ABL_PYRO" darcy_trbdf2_motion 1 "is not built yet with mesh motion" "$TRBDF2_KEY" "RAW:[FUSS-MeshMotion]
-law = nodeshift"
 # 18b (until S6): block connections (Baum & Atreya's 20-block deck, 101 faces); more than one rank (-m N > 1 only,
 # on the same deck: a one-block base can be refused by the partition before the guard; 18b prints both lines)
 demo_on "$ROOT/test/pyrolysis/lit/baum_atreya2007/full_N100_20blk" darcy_trbdf2_101 1 \

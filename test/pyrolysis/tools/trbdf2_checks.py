@@ -4,6 +4,9 @@
     trbdf2_checks.py fallback <case>               G-P: a sudden wall-pressure drop, the first step falls back
     trbdf2_checks.py groups <two-block case> <one-block case>
                                                    G-GRP leg A: the fallback of one block leaves the other's TR-BDF2
+    trbdf2_checks.py lagrange307 <case> <p>        the deck can see a 307 stage value that is not exact: the Lagrange
+                                                   form of three equal values p, on the run's own step times, is not p
+                                                   on at least one step (a double-precision replica of its arithmetic)
     trbdf2_checks.py same <var> <case A> <case B>  every field file of A and B carries the same <var> (exact)
     trbdf2_checks.py nonvacuous <case>             the run took the tr-bdf2 step (set-up line, sweeps_g > 0)
 
@@ -15,6 +18,7 @@ Every run checked must have taken the tr-bdf2 step: its log carries the set-up l
 darcy.txt a nonzero sweeps_g (non-vacuity). Python 3.6, no numpy.
 """
 import glob
+import math
 import os
 import re
 import sys
@@ -176,6 +180,39 @@ def cmd_groups(case2, case1):
     return ok
 
 
+def cmd_lagrange307(case, p):
+    """the stage-gamma value of a 307 face before plan 18's difference form: the Lagrange quadratic through the last two
+    exchange values and the step-end one, pwh(1) L_a + pwh(2) L_b + pw L_1, with Darcy_Stage_Wall_Pressures' operation
+    order (each term left to right, quotients: nothing to fuse), on the run's step times (dt constant: the first row's
+    time; every row's time must be reproduced by t = t + dt, as the solver accumulates it). Equal values make the
+    difference form exact (pw + L_a 0 + L_b 0); this says whether the deck would see the Lagrange form (PASS: inexact on
+    at least one step)"""
+    p = float(p)
+    g = 2.0 - math.sqrt(2.0)
+    rows = [r for r in read_darcy12(case) if r["block"] == 1]
+    dt = rows[0]["t"]
+    t = [0.0]
+    for r in rows:
+        t.append(t[-1] + dt)
+        if t[-1] != r["t"]:
+            die("%s: step %d ends at %r, not at the accumulated %r (the replica needs a constant step)" % (
+                case, r["iter"], r["t"], t[-1]))
+    bad = []
+    for n in range(2, len(rows)):          # step n + 1 runs from t[n] to t[n+1] with history values at t[n-1], t[n]
+        ta, tb, t1, tg = t[n - 1], t[n], t[n] + dt, t[n] + g * dt
+        q = (p * (tg - tb) * (tg - t1) / ((ta - tb) * (ta - t1))
+             + p * (tg - ta) * (tg - t1) / ((tb - ta) * (tb - t1))) \
+            + p * (tg - ta) * (tg - tb) / ((t1 - ta) * (t1 - tb))
+        if q != p:
+            bad.append((n + 1, q - p))
+    good = len(bad) > 0
+    print("  (l) %s: the Lagrange form of three equal values %.1f Pa, %d steps of %.17g s: inexact on %d of %d steps "
+          "with two history values%s  %s" % (os.path.basename(os.path.normpath(case)), p, len(rows), dt, len(bad),
+                                            len(rows) - 2, (" (first: step %d, %+.3e Pa)" % bad[0]) if bad else "",
+                                            "PASS" if good else "FAIL"))
+    return good
+
+
 def cmd_same(var, ca, cb):
     fa, fb = field_files(ca), field_files(cb)
     if not fa or [os.path.basename(f) for f in fa] != [os.path.basename(f) for f in fb]:
@@ -202,6 +239,8 @@ def main(argv):
         ok = cmd_fallback(argv[1])
     elif argv[0] == "groups" and len(argv) == 3:
         ok = cmd_groups(argv[1], argv[2])
+    elif argv[0] == "lagrange307" and len(argv) == 3:
+        ok = cmd_lagrange307(argv[1], argv[2])
     elif argv[0] == "same" and len(argv) == 4:
         ok = cmd_same(argv[1], argv[2], argv[3])
     elif argv[0] == "nonvacuous" and len(argv) == 2:
