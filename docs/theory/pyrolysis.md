@@ -72,7 +72,7 @@ $$
 1 - \chi = (1 - \chi^n)\,e^{-\kappa\,\Delta t} \quad (m = 1).
 $$
 
-For $m < 1$ a right-hand side $\le 0$ gives $\chi = 1$. The result is kept in $[\chi^n, 1]$: the reactions are irreversible. Each Runge–Kutta stage evaluates this propagator from the start-of-step $\chi^n$ over the full $\Delta t$, with $\kappa$ at the stage temperature, and folds the increments with the weights of the scheme (see [Time Integration](time-integration.md#time-step-with-pyrolysis)).
+For $m < 1$ a right-hand side $\le 0$ gives $\chi = 1$. The result is kept in $[\chi^n, 1]$: the reactions are irreversible. Each Runge–Kutta stage evaluates this propagator from the start-of-step $\chi^n$ over the full $\Delta t$, with $\kappa$ at the stage temperature, and folds the increments with the weights of the scheme (see [Time Integration](numerics/time/time-step.md#time-step-with-pyrolysis)).
 
 **Gas production.** One pyrolysis gas is produced, at the rate
 
@@ -102,7 +102,7 @@ $$
 \;+\; \dot q_\text{vol}\,V_i ,
 $$
 
-where $\dot{\mathbf m}_g$ is the gas mass flux of the closure and $h_g$ the gas enthalpy. The discrete form is that of [Governing Equations](governing-equations.md#finite-volume-integral-form): the residual $R_i$ collects the conduction and the gas-enthalpy flows leaving the cell, a stage advances $E_i$ by $\Delta t\,(-R_i/V_i + \dot q_{\text{vol},i})$, and $T_i$ is recovered by inverting $E$ at the new $\chi_i$.
+where $\dot{\mathbf m}_g$ is the gas mass flux of the closure and $h_g$ the gas enthalpy. The discrete form is that of [Governing Equations](numerics/spatial/index.md#finite-volume-integral-form): the residual $R_i$ collects the conduction and the gas-enthalpy flows leaving the cell, a stage advances $E_i$ by $\Delta t\,(-R_i/V_i + \dot q_{\text{vol},i})$, and $T_i$ is recovered by inverting $E$ at the new $\chi_i$.
 
 **No decomposition-heat source.** The equation has no source term for the heat of pyrolysis. At constant $T$,
 
@@ -115,7 +115,7 @@ so the decomposition of a mass $\delta m$ of solid releases $\bar h\,\delta m$ f
 **Inversion.** $T$ follows from $E$ by a bracketed Newton iteration at fixed $\chi$ (and, under type 2, fixed $p$ and $G$).
 
 - The bracket is the intersection of the temperature ranges of the solid and gas tables of the material, one row in from each end. An energy outside the bracket stops the run (exit code 1) and names the cell; so does an initial temperature outside it.
-- The temperature range $[T_\text{min}, T_\text{max})$ of `properties.dat` still bounds every cell: an initial temperature, or a temperature after any stage, outside it stops the run as in the plain solver ([Admissible updates](time-integration.md#admissible-updates)). `properties.dat` must therefore cover the bracket.
+- The temperature range $[T_\text{min}, T_\text{max})$ of `properties.dat` still bounds every cell: an initial temperature, or a temperature after any stage, outside it stops the run as in the plain solver ([Admissible updates](numerics/time/residual-smoothing.md#admissible-updates)). `properties.dat` must therefore cover the bracket.
 - The slope is that of the 1 K table segment that holds $T$, taken from the $h$ columns. Under type 1 $E$ is piecewise linear in $T$, so a Newton step from the right segment lands on the root.
 - A Newton candidate outside the bracket is replaced by bisection. The iteration ends at a step $\le 10^{-10}$ K or at $\lvert E(T) - E\rvert \le 10^{-13}\lvert E\rvert$; 50 iterations without convergence stop the run.
 
@@ -140,14 +140,14 @@ The surface emissivity and absorptivity of an [ablating wall](ablation.md) blend
 - $k_s$ is the effective conductivity of the porous medium, gas included. It is a scalar: `ki`, `kj` and `kk` must be equal (orthotropic conductivity is refused).
 - $\rho_s$, $c_{p,s}$ and $k_s$ are cached per cell after every update. The conduction fluxes use $k_s$; the time step uses $k_s/(\rho_s c_{p,s})$.
 
-**Face conductivity.** Under pyrolysis the conductivity of a face is not the one of [Face Conductivity](numerics.md#face-conductivity):
+**Face conductivity.** Under pyrolysis the conductivity of a face is not the one of [Face Conductivity](numerics/spatial/face-conductivity.md):
 
 | Face | Conductivity |
 |------|--------------|
 | interior, block connection (101) | $\tfrac12\bigl(k_{s,L} + k_{s,R}\bigr)$ for one material; for two, the two half cells in series, $\dfrac{h_L + h_R}{h_L/k_{s,L} + h_R/k_{s,R}}$ |
 | wall | $k_s$ of the cell |
 
-The choice follows the material of the two cells, not the values of $k_s$: within one material the mean holds across a decomposition front, where $k_s$ changes from the virgin to the char value; between two materials the series value is that of two layers in contact, so a block cut at a material interface gives the uncut result. $h_L$, $h_R$ are the widths of the two cells normal to the face, as in [Face Conductivity](numerics.md#face-conductivity).
+The choice follows the material of the two cells, not the values of $k_s$: within one material the mean holds across a decomposition front, where $k_s$ changes from the virgin to the char value; between two materials the series value is that of two layers in contact, so a block cut at a material interface gives the uncut result. $h_L$, $h_R$ are the widths of the two cells normal to the face, as in [Face Conductivity](numerics/spatial/face-conductivity.md).
 
 ### Gas
 
@@ -176,7 +176,7 @@ $$
 R_s \mathrel{+}= \dot M_s\,h_g\bigl(p_\text{gas}, T_{s+1/2}\bigr) - \dot M_{s-1}\,h_g\bigl(p_\text{gas}, T_{s-1/2}\bigr),
 $$
 
-with $T_{s+1/2} = \tfrac12(T_s + T_{s+1})$ at an interior face and, at the exit face, the wall temperature its boundary condition computed in the stage (the cell temperature if no wall condition set one: a coupled face, 103). Summed over the line, the flows telescope: the line loses $\dot M_N\,h_g(T_w)$. The discretisation is given in [Spatial Discretisation](numerics.md#type-1-enthalpy-along-the-outflow-lines).
+with $T_{s+1/2} = \tfrac12(T_s + T_{s+1})$ at an interior face and, at the exit face, the wall temperature its boundary condition computed in the stage (the cell temperature if no wall condition set one: a coupled face, 103). Summed over the line, the flows telescope: the line loses $\dot M_N\,h_g(T_w)$. The discretisation is given in [Spatial Discretisation](numerics/spatial/pyrolysis-gas-fluxes.md#type-1-enthalpy-along-the-outflow-lines).
 
 **What type 1 cannot represent.**
 
@@ -248,7 +248,7 @@ $$
 = \sum_f F_f\bigl(p^{n+1}\bigr) + \pi^\ast_i\,V_i .
 $$
 
-- $F_f$ is the gas mass flow into the cell through face $f$, with $\boldsymbol\Gamma$ from $(p^n, T^n, \chi^n)$ (see [Spatial Discretisation](numerics.md#type-2-darcy-face-flux)).
+- $F_f$ is the gas mass flow into the cell through face $f$, with $\boldsymbol\Gamma$ from $(p^n, T^n, \chi^n)$ (see [Spatial Discretisation](numerics/spatial/pyrolysis-gas-fluxes.md#type-2-darcy-face-flux)).
 - $G^n$ is the gas the previous step left stored.
 - $\eta^\ast = 2\eta^n - \eta^{n-1}$ is the storage coefficient extrapolated to the end of the step. Where it falls below $\eta^n/2$ it is replaced by $\eta^n$ for that step. At constant $\varepsilon_{pg}$ and $W$ this happens when the temperature rose by more than half over the previous step ($T^n > 1.5\,T^{n-1}$); the unlimited extrapolation would turn negative once the temperature doubles.
 - $\pi^\ast$ is the production over the step from the closed-form kinetics with $\kappa$ at the extrapolated mid-step temperature $T^\ast = T^n + \tfrac12(T^n - T^{n-1})$. The test key `pi-source` adds a constant production.

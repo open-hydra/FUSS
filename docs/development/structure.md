@@ -15,7 +15,7 @@ FUSS/
 ├── src/
 │   ├── app/
 │   │   ├── main.f90      # solver executable (bin/FUSS)
-│   │   └── docgen.f90    # writes docs/user/registry.md (bin/DocGen)
+│   │   └── docgen.f90    # writes docs/user/reference/registry.md (bin/DocGen)
 │   └── lib/              # FUSS library (FUSSL), see below
 ├── lib/
 │   ├── MORPH/            # submodule: mesh motion (FUSS links its library MORPHL)
@@ -268,7 +268,7 @@ flowchart LR
     G --> F
 ```
 
-See [Spatial Discretisation](../theory/numerics.md) for the formulas.
+See [Finite Volumes](../theory/numerics/spatial/index.md) for the formulas.
 
 ---
 

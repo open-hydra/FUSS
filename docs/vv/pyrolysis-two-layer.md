@@ -2,7 +2,7 @@
 
 The test checks the face between two materials inside a block on the pyrolysis path: its conductivity, the
 two half cells in series ([Effective Properties](../theory/pyrolysis.md#effective-properties)), and the time step
-beside it, the plain cell step ([Time Integration](../theory/time-integration.md)).
+beside it, the plain cell step ([The Time Step](../theory/numerics/time/time-step.md#time-step-with-pyrolysis)).
 
 Setup and run: `test/pyrolysis/two_layer/README.md`. Gate: `Gate_PyrolysisTwoLayer`
 (`run_physics_gates.sh -c pyrolysis_two_layer`).

@@ -5,6 +5,13 @@ module FUSS_Mod_Explicit
   implicit none
   private
   public :: Explicit_Step, Evaluate_Residual
+  public :: Shared_Step_Begin, Shared_Step_Stage, Shared_Step_End
+
+  !> Stage times t_n + c dt of euler, RK2 (Heun) and SSP RK3
+  real(R8), parameter :: c_stage(3,3) = reshape([0d0, 0d0, 0d0, 0d0, 1d0, 0d0, 0d0, 1d0, 0.5d0], [3,3], order=[2,1])
+
+  !> The time at the start of the step a coupler drives stage by stage (Shared_Step_*)
+  real(R8) :: shared_t0 = 0._R8
 
 contains
 
@@ -17,30 +24,23 @@ contains
     use FUSS_Mod_ALE_Remap,  only: Remap_State_ALE, Remap_Pyrolysis_ALE
     use FUSS_Mod_Recession,  only: Ablation_Update_Env
     use FUSS_Lib_Ghost,      only: Fill_Ghost_Cell, Fill_Ghost_chi
-    use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Stage, Pyrolysis_Residual, Pyrolysis_Budget_Rewind
-    use FUSS_Mod_Darcy,      only: Solve_Pressure, Darcy_Residual, Darcy_First_Step_Pending, &
+    use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Stage, Pyrolysis_Budget_Rewind
+    use FUSS_Mod_Darcy,      only: Solve_Pressure, Darcy_First_Step_Pending, &
                                    Darcy_First_Step_History, Darcy_Restore_State, Darcy_Mass_Correction
     use FUSS_Mod_Fluxes,     only: Fluxes
     use FUSS_Mod_BC_Fluxes,  only: BC_Fluxes
     use FUSS_Mod_Newstate,   only: RK_Newstate
-    use FUSS_Mod_Diagnostic, only: Compute_Residual
-    use FUSS_Mod_MPI, only: is_local_block, mpi_reduce_sum_r8_array, &
-                           mpi_is_root, mpi_bcast_logical, mpi_bcast_integer
-    use FUSS_Mod_Timers, only: timer_iter_begin, timer_iter_end, timer_report, &
-                               timer_sync_begin, timer_sync_end
+    use FUSS_Mod_Timers, only: timer_iter_begin, timer_iter_end
     use FUSS_Hook_Interface_m, only: external_function_if
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
     procedure(external_function_if) :: External_Function
     logical, intent(in), optional :: inner
     ! Local
-    logical  :: endsim, iosim, endmg, inner_
-    integer  :: i_rk, b, level
-    real(R8) :: average, t_n, t_np1
-    real(R8), allocatable :: res_block(:)   ! residual sum over the cells of each block
-    logical  :: advance, converged
-    ! Stage times t_n + c dt of euler, RK2 (Heun) and SSP RK3
-    real(R8), parameter :: c_stage(3,3) = reshape([0d0, 0d0, 0d0, 0d0, 1d0, 0d0, 0d0, 1d0, 0.5d0], [3,3], order=[2,1])
+    logical  :: inner_
+    integer  :: i_rk, level
+    real(R8) :: t_n, t_np1
+    logical  :: advance
 
     inner_ = .false.
     if (present(inner)) inner_ = inner
@@ -180,6 +180,33 @@ contains
       return
     endif
 
+    call End_Of_Step ( domain, level, advance )
+
+  end subroutine Explicit_Step
+
+
+  !> After the update of a step of level `level`: the residual monitor, the decision to go on, write or stop (TODO),
+  !> and the wall-clock report. advance: the step is one of physical time
+  subroutine End_Of_Step ( domain, level, advance )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Global_m
+    use FUSS_Mod_Diagnostic, only: Compute_Residual
+    use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Residual
+    use FUSS_Mod_Darcy,      only: Darcy_Residual
+    use FUSS_Mod_MPI, only: is_local_block, mpi_reduce_sum_r8_array, &
+                           mpi_is_root, mpi_bcast_logical, mpi_bcast_integer
+    use FUSS_Mod_Timers, only: timer_iter_end, timer_report, timer_sync_begin, timer_sync_end
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer, intent(in) :: level
+    logical, intent(in) :: advance
+    ! Local
+    logical  :: endsim, iosim, endmg, converged
+    integer  :: b
+    real(R8) :: average
+    real(R8), allocatable :: res_block(:)   ! residual sum over the cells of each block
+
     ! Save residuals
     if ( (obj_sim_param%iter_from_call == 1) .or. (mod (domain(level) % iter, obj_io%res_diter) == 0) ) then
       ! Sums in a fixed order, the same for any number of threads and ranks: over the cells of each block
@@ -279,7 +306,95 @@ contains
         call timer_report ( level, domain(level) % iter )
     endif
 
-  end subroutine Explicit_Step
+  end subroutine End_Of_Step
+
+
+
+  ! ---------------------------------------------------------------------------------------------------------------------
+  !  A step of physical time that a coupler drives stage by stage, interleaving the stages of another solver: the stages
+  !  of Explicit_Step, one call each, so that before each stage the coupler can set the coupled boundaries from the
+  !  stage's state of both solvers (a partitioned Runge-Kutta scheme). The coupler has set dtglobal; one grid level.
+  !  Begin, then Stage for i_rk = 1 .. n_RK, then End.
+  ! ---------------------------------------------------------------------------------------------------------------------
+
+  !> The start of the step: the iteration counted, the coupler's dtglobal in every cell, the state saved for the stages
+  subroutine Shared_Step_Begin ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Mod_dt,     only: Set_Global_dt
+    use FUSS_Mod_Timers, only: timer_iter_begin
+    use FUSS_Mod_MPI,    only: mpi_stop_all
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer :: level
+
+    ! The stages below are those of a conduction step: the pyrolysis stage, the Darcy pressure solve, the ablating
+    ! walls and the mesh motion of Explicit_Step are not in them
+    if ( obj_pyrolysis%enabled .or. obj_ablation%enabled .or. obj_mesh_motion%enabled ) &
+      call mpi_stop_all('the stage-by-stage coupled step (Shared_Step) does not take pyrolysis, ablating walls or mesh motion')
+
+    call timer_iter_begin()
+
+    level = obj_multigrid%MG_level
+    obj_multigrid%change_MG = .false.
+    domain(level) % iter = domain(level) % iter + 1
+    obj_sim_param%iter_from_call = obj_sim_param%iter_from_call + 1
+    obj_sim_param%iter_general   = obj_sim_param%iter_general + 1
+
+    shared_t0 = domain(level) % time
+    call Set_Global_dt ( domain(level) )
+
+    !$omp parallel
+    call Copy_State ( domain(level) )
+    !$omp end parallel
+
+  end subroutine Shared_Step_Begin
+
+
+  !> Stage i_rk of the step: the residual of the current state at the stage time, and the update
+  subroutine Shared_Step_Stage ( domain, i_rk, External_Function )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Lib_Ghost,     only: Fill_Ghost_Cell
+    use FUSS_Mod_Fluxes,    only: Fluxes
+    use FUSS_Mod_BC_Fluxes, only: BC_Fluxes
+    use FUSS_Mod_Newstate,  only: RK_Newstate
+    use FUSS_Hook_Interface_m, only: external_function_if
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer, intent(in) :: i_rk
+    procedure(external_function_if) :: External_Function
+    integer :: level
+
+    level = obj_multigrid%MG_level
+    domain(level) % time = shared_t0 + c_stage(obj_time_scheme%n_RK, i_rk) * domain(level) % dtglobal
+
+    !$omp parallel
+    call Fill_Ghost_Cell ( domain(level) )
+    call Fluxes ( domain(level) )
+    call BC_Fluxes ( domain(level) )
+    call External_Function ( domain(level) )
+    call RK_Newstate ( domain(level), i_rk )
+    !$omp end parallel
+    ! a fatal error that a worker thread recorded in the region
+    call fuss_abort_check ()
+
+  end subroutine Shared_Step_Stage
+
+
+  !> The end of the step: the time t0 + dtglobal, then the residual monitor and the controls of Explicit_Step
+  subroutine Shared_Step_End ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer :: level
+
+    level = obj_multigrid%MG_level
+    domain(level) % time = shared_t0 + domain(level) % dtglobal
+    call End_Of_Step ( domain, level, .true. )
+
+  end subroutine Shared_Step_End
 
 
   !> Residual of the current state of one level, with no update: ghost fill, interior and boundary

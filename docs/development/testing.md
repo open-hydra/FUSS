@@ -36,7 +36,7 @@ folder.
 | `verification/convergence-order` | Observed order of accuracy on non-smooth meshes; FAS against single grid | `run.sh` |
 | `mesh-checks` | Set-up checks: thin blocks, wedges, folded cells, turned ghost layers | `run.sh`, `thin-blocks.sh` |
 | `input-io` | Input errors, runtime input, restart, decomposition maps | scripts |
-| `unit/*` | Cell volume, rounding order, table reader | unit programs |
+| `unit/*` | Cell volume, rounding order, table reader, the step a coupler drives stage by stage | unit programs |
 | `pyrolysis/kinetics_isothermal`, `adiabatic0d`, `heated0d`, `conduction` | Pyrolysis of a charring solid on a static mesh: the closed-form kinetics propagator, the 0-D decomposition ODE (adiabatic and volumetrically heated), pure conduction on the graded mesh with the kinetics stripped | `verify.py` |
 | `pyrolysis/energy_audit` | Discrete energy and solid-mass balances of the pyrolysis update, closed to round-off; the independent state sum and a vnn refinement | `verify.py` |
 | `pyrolysis/ATC1`, `ATC2-chemistryOff` | Ablation Test Cases 1 and 2 (chemistry off) on the TACOT tables, against local PATO runs | `verify.py`, `ref/` |
@@ -50,7 +50,7 @@ A case directory holds `input.ini`, `MESH/mesh.tec`, `INPUT/` and `FUSS.sh`. A `
 run's `OUTPUT/`, prints `Result: PASS` or `FAIL`, and exits with 1 on failure. The studies keep their
 data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](../vv/index.md).
 `numerics-features/convergence_figure/` is not a case: it runs and plots the comparison of
-[Multigrid Cycles (FAS)](../vv/fas-cycles.md).
+[Multigrid Cycles (FAS)](../vv/fas/index.md).
 
 ---
 
@@ -60,14 +60,14 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 `build/test/runs/`, with one thread, so the source tree is never written.
 
 ```bash
-ctest --test-dir build -L fast                        # 25 tests (26 with TecIO), about a minute
-ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 41 tests
+ctest --test-dir build -L fast                        # 26 tests (27 with TecIO), about a minute
+ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 42 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
 ctest --test-dir build -R Qvol -V                     # one test, with its output
 ```
 
-A build without MPI and TecIO registers the 41 tests of the pull-request check (25 `fast`,
+A build without MPI and TecIO registers the 42 tests of the pull-request check (26 `fast`,
 15 `validation`, 15 `smoke`; a test can carry several labels), the 2 full verification cases and
 the [gate scripts](#gate-scripts) (`ctest --test-dir build -N -L gate` lists them).
 
@@ -215,7 +215,7 @@ iterations: the fields agree to 10⁻¹² relative, and both orders of the recor
 ### `VnnStability`
 
 `vnn_stability/run.sh`. The stability limit of the time step (see
-[VNN](../theory/time-integration.md#diffusive-stability-condition-vnn)), on 16³ cells with walls at
+[VNN](../theory/numerics/time/time-step.md#diffusive-stability-condition-vnn)), on 16³ cells with walls at
 1000 K and a random ±50 K start, which holds the highest modes. Serial, no IRS, 500 iterations, on
 Cartesian and on rhombohedral cells (edges 115° apart).
 

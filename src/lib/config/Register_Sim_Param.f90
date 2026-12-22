@@ -26,7 +26,7 @@ contains
     call reg%add(section,'newrun',obj_sim_param%newrun,'true','Start a new simulation (false = restart)','true , false',.false. )
     call reg%add(section,'res-threshold',obj_sim_param%res_threshold,'1e-10','Residual convergence threshold, relative to the residual of the first iteration (steady runs only)','> 0',.false.)
     call reg%add( section,'time-threshold',obj_sim_param%time_threshold,'1e30','Maximum simulation time','> 0',.false.)
-    call reg%add(section,'iter-threshold',obj_sim_param%iter_threshold,'1000000000','Maximum number of iterations (re-read at runtime); with more than one multigrid level each level stops at its level<m>-iter instead','> 0',.false.)
+    call reg%add(section,'iter-threshold',obj_sim_param%iter_threshold,'1000000000','Maximum number of iterations (re-read at runtime); with more than one multigrid level it bounds the finest level only when level1-iter is 0 (left out)','> 0',.false.)
 
   end subroutine Register_Sim_Param
 

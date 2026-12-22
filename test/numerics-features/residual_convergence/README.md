@@ -2,7 +2,7 @@
 
 Six convergence strategies on one two-material plate, and three FAS cycles. The physics and the
 results are on the V&V pages: [Residual Convergence](../../../docs/vv/residual-convergence.md) and
-[Multigrid Cycles (FAS)](../../../docs/vv/fas-cycles.md).
+[Multigrid Cycles (FAS)](../../../docs/vv/fas/index.md).
 
 ## Setup
 

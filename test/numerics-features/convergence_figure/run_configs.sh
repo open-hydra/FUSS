@@ -2,7 +2,7 @@
 # run_configs.sh <runs dir> [-c <case,...>] [-k <config,...>] [-j <parallel runs>]
 #
 # Residual convergence of none / IRS / V / W / V + IRS / W + IRS on four cases of test/,
-# the runs behind the figures of docs/vv/fas-cycles.md (then: python3 plot_convergence.py <runs dir>).
+# the runs behind the figures of docs/vv/fas/index.md (then: python3 plot_convergence.py <runs dir>).
 #   plate        residual_convergence/fas_v   two-material plate, 2 blocks (101), 2 levels
 #   liner        multimat_liner               four-layer liner wall, 2 blocks (101), 4 levels
 #   chimera_mg   chimera_mg                   two overlapping blocks (102), 3 levels

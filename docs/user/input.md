@@ -1,4 +1,4 @@
-# Input File
+# Input File Basics
 
 FUSS reads its settings from `input.ini` in the directory it runs in, with the FiNeR parser.
 
@@ -30,25 +30,25 @@ irs-beta = 0.5
 
 | Section | Content | Keys |
 |---------|---------|------|
-| `[FUSS-Parameters]` | New run or restart, stop criteria | [registry](registry.md#fuss-parameters) |
-| `[FUSS-Numerics]` | Time scheme, VNN, IRS, integration variables | [registry](registry.md#fuss-numerics) |
-| `[FUSS-Multigrid]` | Grid levels and iterations per level | [registry](registry.md#fuss-multigrid) |
-| `[FUSS-IO]` | Formats and frequencies of the output | [registry](registry.md#fuss-io) |
-| `[FUSS-Probes]` and one section per probe | Probes | [registry](registry.md#fuss-probes), [Running FUSS](using.md#probes) |
-| `[FUSS-Pyrolysis]` | Pyrolysis of a charring solid (its presence switches the model on) | [registry](registry.md#fuss-pyrolysis), [Pyrolysis](#pyrolysis) |
-| `[FUSS-Ablation]` | Surface energy balance of the ablating walls 306, 307 | [registry](registry.md#fuss-ablation), [Ablating wall](#ablating-wall-306-307) |
-| `[FUSS-Darcy]` | Gas pressure solver of the type-2 gas closure (read only with `gas-closure = type2`) | [registry](registry.md#fuss-darcy), [Type-2 gas closure](#type-2-gas-closure-darcy) |
+| `[FUSS-Parameters]` | New run or restart, stop criteria | [registry](reference/registry.md#fuss-parameters) |
+| `[FUSS-Numerics]` | Time scheme, VNN, IRS, integration variables | [registry](reference/registry.md#fuss-numerics) |
+| `[FUSS-Multigrid]` | Grid levels and iterations per level | [registry](reference/registry.md#fuss-multigrid) |
+| `[FUSS-IO]` | Formats and frequencies of the output | [registry](reference/registry.md#fuss-io) |
+| `[FUSS-Probes]` and one section per probe | Probes | [registry](reference/registry.md#fuss-probes), [Output and Probes](configure/output.md#probes) |
+| `[FUSS-Pyrolysis]` | Pyrolysis of a charring solid (its presence switches the model on) | [registry](reference/registry.md#fuss-pyrolysis), [Pyrolysis](#pyrolysis) |
+| `[FUSS-Ablation]` | Surface energy balance of the ablating walls 306, 307 | [registry](reference/registry.md#fuss-ablation), [Ablating wall](#ablating-wall-306-307) |
+| `[FUSS-Darcy]` | Gas pressure solver of the type-2 gas closure (read only with `gas-closure = type2`) | [registry](reference/registry.md#fuss-darcy), [Type-2 gas closure](#type-2-gas-closure-darcy) |
 
-The [Parameter Registry](registry.md) lists every key with its default and allowed values. It is generated from the source by `bin/DocGen` (`src/app/docgen.f90`): do not edit it by hand. Keys that come in numbered series appear there once as examples: `probe<n>` with its section (`probe-placeholder`), and `level<m>-iter` for two levels.
+The [Parameter Registry](reference/registry.md) lists every key with its default and allowed values. It is generated from the source by `bin/DocGen` (`src/app/docgen.f90`): do not edit it by hand. Keys that come in numbered series appear there once as examples: `probe<n>` with its section (`probe-placeholder`), and `level<m>-iter` for two levels.
 
-One key is not in the registry: `levels` in `[FUSS-Multigrid]`, the number of grid levels (default 1, no multigrid). FUSS reads it before building the registry, to know how many `level<m>-iter` keys to expect. Multigrid is described in [Time Integration](../theory/time-integration.md#multigrid-grid-sequencing).
+One key is not in the registry: `levels` in `[FUSS-Multigrid]`, the number of grid levels (default 1, no multigrid). FUSS reads it before building the registry, to know how many `level<m>-iter` keys to expect. Multigrid is set up as described in [Multigrid and FAS](advanced/multigrid.md).
 
 The other sections of the test-case files are not read by FUSS; they are the input of the pre-processors that write `INPUT/`:
 
 | Section | Pre-processor | Described in |
 |---------|---------------|--------------|
-| `[GRIB-meshgen]`, `[GRIB-Block<n>]` | GRIB (mesh) | [Running FUSS](using.md#mesh) |
-| `[GPB-Phase1]` | ATLAS GPB (`phase.txt`, `properties.dat`) | [Initial Conditions](initial-conditions.md#materials) |
+| `[GRIB-meshgen]`, `[GRIB-Block<n>]` | GRIB (mesh) | [The Case Directory](case-directory.md#mesh) |
+| `[GPB-Phase1]` | ATLAS GPB (`phase.txt`, `properties.dat`) | [Materials](materials.md) |
 | `[ICB-Block<n>]` | ATLAS ICB (`ic.tec`) | [Initial Conditions](initial-conditions.md#initial-field-inputic) |
 | `[STB-Block<n>]` | ATLAS STB (`st.tec`) | [Initial Conditions](initial-conditions.md#heat-source-inputst) |
 | `[ATLAS-Parameters]`, `[BCB-Block<n>]`, named BC sections | ATLAS BCB (`bc.txt`) | [Boundary Conditions](boundary-conditions.md#atlas-input) |
@@ -58,29 +58,15 @@ The other sections of the test-case files are not read by FUSS; they are the inp
 ## Defaults and Validation
 
 - A key that is not set takes its default, except `time-accurate`, which is required: without it the run stops at set-up.
-- In a FUSS section an unknown (misspelt) key, a repeated section, an invalid value or a string longer than the variable that holds it is refused at setup with the key named. Check the spelling against the [registry](registry.md).
+- In a FUSS section an unknown (misspelt) key, a repeated section, an invalid value or a string longer than the variable that holds it is refused at setup with the key named. Check the spelling against the [registry](reference/registry.md).
 - Every rule of the registry is checked at set-up: bounds and intervals on numbers (on each value of a list), the allowed names of a text, `true` or `false` for a logical. A value out of its rule stops the run with `[ERROR] <key> must be ...` and exit code 1.
 - Text values are case-sensitive: `time-scheme = rk3` is rejected.
 - A value that does not read as the type of its key stops the run, naming the file, section, key and value. Examples: `sol-diter = 2.5` or `1e4` (an integer is a plain digit string), `sol-overwrite = yes`, `vnn = abc`, a list with too many values, `vnn = NaN` or `1e999`.
 - Probes must be numbered without gaps: `probe3` without `probe2` stops the run.
 - IRS is switched on by `irs-beta > 0`.
-- With more than one multigrid level `iter-threshold` has no effect: each level stops at its `level<m>-iter`. A run that sets it anyway gets a `WARNING` line under `Input file OK`.
+- With more than one multigrid level each level stops at its `level<m>-iter`; the finest level runs to `iter-threshold` when `level1-iter` is left out (or 0). A run that sets both `level1-iter` and `iter-threshold` gets a `WARNING` line under `Input file OK`: `iter-threshold` has no effect.
 
-## Changes During a Run
-
-FUSS reads `input.ini` again every `ini-diter` iterations (default 10000); every rank reads the text that rank 0 passes, so every rank takes the same decision. A reading without error changes only the runtime-mutable keys (`res-threshold`, `time-threshold`, `iter-threshold`, `sol-diter`, `sol-dtime`, `res-diter`, `shell-diter`, `ini-diter`: `RUNTIME_MUTABLE` in `src/lib/config/Backend_INI.f90`). Any other changed key keeps its set-up value and is listed in `OUTPUT/<prefix>runtime-ini-ignored.txt`, `vnn`, `level<m>-iter`, `irs-beta` and the multigrid keys among them.
-
-- IRS can be neither switched on nor off during a run (see [Time Integration](../theory/time-integration.md#implicit-residual-smoothing-irs)).
-- The values read at runtime must keep to the rules of the registry, as at set-up.
-
-`ini-error` in `[FUSS-IO]` decides what an error in a runtime reading does:
-
-| `ini-error` | Effect |
-|---|---|
-| `warn` (default) | The whole reading is discarded, including its valid keys. One warning gives the iteration and the error (`Input file, read again NOT TAKEN`); the run goes on with its previous values, and `OUTPUT/<prefix>runtime-ini-ignored.txt` gets the line `reading not taken: <error>`. |
-| `stop` | Every rank stops with the message and exit code 1, as at set-up. |
-
-An error of the reading is a file that cannot be read, or a value out of its rule, that does not read as its type or that is not finite. The value of `ini-error` in force when the reading starts decides.
+Changes to `input.ini` during a run are described in [Changes During a Run](configure/runtime-changes.md).
 
 ## Pyrolysis
 
@@ -134,7 +120,7 @@ open-bc-types = 303 305 306 103   ; BC codes whose faces are open to the gas
 quasi-steady  = false         ; true: no gas storage (neither in the mass balance nor in E)
 ```
 
-All keys and defaults: [Parameter Registry](registry.md#fuss-darcy).
+All keys and defaults: [Parameter Registry](reference/registry.md#fuss-darcy).
 
 - **Open faces.** By default the convective (303), radiative-convective (305) and coupled (103) faces are open, `p = p_w`; the value line of a 303 or 305 face takes an optional fourth number `p_w` [Pa] (`hconv, qrad, Tref, p_w`; without it `p-wall` applies). Any wall code of `{301, 302, 303, 304, 305, 306, 103}` can be listed in `open-bc-types`. An ablating wall (306, 307) is open whatever the list holds, at the `p_w` of its env table or exchange.
 - **Refused at setup:** `[FUSS-Darcy]` without `gas-closure = type2`; `p-gas` with `type2`; `pseudo-vnn` outside (0, 1]; an unknown `open-bc-types` token; `axes-follow-grid = true` (not built); a 102 or 104 (chimera) face; a periodic face (201) whose rotation $R$ does not leave a material's `K_v`, `K_c` (and `B_v`, `B_c` with `klinkenberg = true`) invariant, $\lVert R K R^T - K\rVert > 2\cdot 10^{-3}\lVert K\rVert$ (the tensors are in the global axes and the cell across the pair is the image of the source cell: the copies of a periodic domain would differ; an isotropic tensor, or one transversely isotropic about the axis of the pair, passes); no open face while gas is produced (kinetics on, or `pi-source > 0`); no open face with `quasi-steady = true`; a material without `K_v`/`K_c`; a `p_w ≤ 0` in `bc.txt`.
@@ -158,7 +144,7 @@ covers conduction, the convection of the boundary layer blocked by the blowing g
 of the char, absorbed and emitted radiation, and the B′ table of the surface chemistry (thesis eqs. 3.46–3.50,
 PATO's `BprimeBoundaryConditions`). Type 307 is the same balance on a face coupled to MOSE, with its boundary-layer
 values from hydra. For the `bc.txt` lines, the env table and the B′ table, see
-[Boundary Conditions](boundary-conditions.md#ablating-wall-306-and-coupled-ablating-wall-307).
+[Boundary Conditions](reference/boundary-conditions.md#ablating-wall-306-and-coupled-ablating-wall-307).
 
 ```ini
 [FUSS-Ablation]
@@ -167,7 +153,7 @@ seb-max-iter        = 50       ; reached -> the run stops (exit code 1)
 bprime-out-of-range = clamp    ; clamp | abort
 ```
 
-All keys: [Parameter Registry](registry.md#fuss-ablation).
+All keys: [Parameter Registry](reference/registry.md#fuss-ablation).
 
 - **Blowing.** The face blows its pyrolysis gas and consumes no char (`B′_c = ṁ_c = 0`, the wall enthalpy still from
   the table).

@@ -26,7 +26,7 @@ q = \frac{T_\text{left} - T_\text{right}}{\sum_i L_i / k_i} = 699\,029 \ \text{W
 $$
 
 A face between two materials takes the series conductivity of its two half cells
-([Face Conductivity](../theory/numerics.md#face-conductivity)). The scheme then reproduces this
+([Face Conductivity](../theory/numerics/spatial/face-conductivity.md)). The scheme then reproduces this
 field exactly, whatever the cell widths.
 
 ## Result

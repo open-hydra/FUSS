@@ -1,4 +1,4 @@
-!> Unit check of the volume of a cell, Compute_Metric_Tensor (docs/theory/numerics.md, Grid Metrics).
+!> Unit check of the volume of a cell, Compute_Metric_Tensor (docs/theory/numerics/spatial/metrics.md).
 !>
 !> The cell of FUSS is the trilinear map of its 8 nodes; its faces are the bilinear faces of their 4 nodes, the faces whose
 !> area vectors Compute_Norm_Area takes. Its volume is the integral of det J over the unit cube: the volume for which the

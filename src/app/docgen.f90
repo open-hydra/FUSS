@@ -18,7 +18,7 @@ program FUSS_docgen
     call Register_Darcy()
     call Register_Ablation()
 
-    call reg%generate_markdown('docs/user/registry.md')
+    call reg%generate_markdown('docs/user/reference/registry.md')
 
 end program FUSS_docgen
     

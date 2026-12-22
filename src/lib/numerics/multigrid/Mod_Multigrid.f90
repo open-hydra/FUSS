@@ -9,7 +9,7 @@ contains
 
   subroutine Setup_Multigrid ( simulation )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_multigrid
+    use FUSS_Config_Types_m, only: obj_multigrid, obj_sim_param
     use FUSS_Lib_Multigrid, only: Check_Multigrid, Coarse_Grid, Coarse_IOfield, Coarse_matID
     use FUSS_Mod_Allocate_Data, only: Allocate_Block
     implicit none
@@ -32,7 +32,8 @@ contains
         simulation%domain(m) % Blk(b) % Dim = simulation%domain(m-1) % Blk(b) % Dim / rap
         simulation%domain(m) % Blk(b) % Dim(3) = Max ( 1, simulation%domain(m) % Blk(b) % Dim(3) ) ! 2D case
         call Allocate_Block ( simulation%domain(m) % Blk(b), simulation%domain(m) % Blk(b) % Dim )
-        if (trim(obj_multigrid%cycle) /= 'none') then
+        ! the arrays of a cycle: FUSS's own, or hydra's coupled one (HYDRA_FAS)
+        if (trim(obj_multigrid%cycle) /= 'none' .or. obj_sim_param%HYDRA_FAS) then
           associate ( d => simulation%domain(m) % Blk(b) % Dim )
             allocate ( simulation%domain(m) % Blk(b) % fas_f  (d(1), d(2), d(3)), source=0d0 )
             allocate ( simulation%domain(m) % Blk(b) % fas_h0 (d(1), d(2), d(3)), source=0d0 )
@@ -59,6 +60,8 @@ contains
     do m = 1, obj_multigrid%MGL
       simulation%domain(m)%itermax = obj_multigrid%iter_threshold(m)
     enddo
+    ! level1-iter left out: the finest level runs to iter-threshold, as a run with one level
+    if ( obj_multigrid%iter_threshold(1) == 0 ) simulation%domain(1)%itermax = obj_sim_param%iter_threshold
 
   end subroutine Setup_Multigrid
 

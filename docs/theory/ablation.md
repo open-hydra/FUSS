@@ -1,6 +1,6 @@
 # Ablating Wall
 
-The boundary conditions 306 (ablating wall) and 307 (coupled ablating wall) close the surface of a decomposing solid with a **surface energy balance**: the wall temperature $T_w$ is the root of the balance between the heat conducted into the solid and the heat the boundary layer, the blowing gas and the radiation bring to the surface. This page gives the balance as the code evaluates it, the blowing correction, the B′ tables, what 306 and 307 take as input, and the solution of the balance. The `bc.txt` lines and the table files are described in [Boundary Conditions](../user/boundary-conditions.md#ablating-wall-306-and-coupled-ablating-wall-307), the keys in [Input File](../user/input.md#ablating-wall-306-307).
+The boundary conditions 306 (ablating wall) and 307 (coupled ablating wall) close the surface of a decomposing solid with a **surface energy balance**: the wall temperature $T_w$ is the root of the balance between the heat conducted into the solid and the heat the boundary layer, the blowing gas and the radiation bring to the surface. This page gives the balance as the code evaluates it, the blowing correction, the B′ tables, what 306 and 307 take as input, and the solution of the balance. The `bc.txt` lines and the table files are described in [Boundary Conditions](../user/reference/boundary-conditions.md#ablating-wall-306-and-coupled-ablating-wall-307), the keys in [Input File](../user/input.md#ablating-wall-306-307).
 
 The wall **blows its pyrolysis gas and consumes no char**: $B'_c = \dot m_c = 0$, while the wall enthalpy $h_w$ is still read from the B′ table.
 
@@ -22,7 +22,7 @@ $$
 
 | Term | Expression | Evaluated at |
 |------|------------|--------------|
-| conduction into the solid | $q_\text{cond} = G\,(T_w - T_c) + C$ | the wall kernel of [Walls](numerics.md#walls-301305), with $k_s$ of the boundary cell ($k(T_c)$ of `properties.dat` without `[FUSS-Pyrolysis]`) |
+| conduction into the solid | $q_\text{cond} = G\,(T_w - T_c) + C$ | the wall kernel of [Walls](numerics/spatial/boundary-faces.md#walls-301305), with $k_s$ of the boundary cell ($k(T_c)$ of `properties.dat` without `[FUSS-Pyrolysis]`) |
 | convection, blowing-corrected | $\rho_e u_e C_{H0}\,\beta\,(h_r - h_w)$ | $h_w$ from the B′ table at $(p_w, B'_{pg}, T_w)$ |
 | pyrolysis-gas advection | $\dot m_{pg}\,(h_g - h_w)$ | $h_g$ from the gas table at $(p, T_w)$ |
 | char advection | $\dot m_c\,(h_c - h_w)$ | zero: $\dot m_c = 0$ |
@@ -45,7 +45,7 @@ $$
 | type 1 | the line integral of the boundary cell, from the previous evaluation of the stage loop |
 | no `[FUSS-Pyrolysis]` | 0 |
 
-In the interior the gas leaves through the same face with $h_g$ at the same $T_w$ ([type 1](pyrolysis.md#type-1-gas-closure); [type 2](numerics.md#type-2-gas-enthalpy-flux)). The term $\dot m_{pg}(h_g - h_w)$ therefore changes the enthalpy of the blown gas from its value at the wall to the wall enthalpy of the table.
+In the interior the gas leaves through the same face with $h_g$ at the same $T_w$ ([type 1](pyrolysis.md#type-1-gas-closure); [type 2](numerics/spatial/pyrolysis-gas-fluxes.md#type-2-gas-enthalpy-flux)). The term $\dot m_{pg}(h_g - h_w)$ therefore changes the enthalpy of the blown gas from its value at the wall to the wall enthalpy of the table.
 
 ### Chemistry off
 
@@ -145,7 +145,7 @@ The balance is solved at every Runge–Kutta stage, for each face, by a safeguar
 `seb-max-iter` iterations (default 50) without convergence stop the run (exit code 1) and print the terms of the last iterate.
 
 - The converged $T_w$, $\beta$ and the terms are kept per face: `OUTPUT/<prefix>seb.txt` writes the terms, and the restart file keeps $T_w$ and $\beta$, the starting values of the next solve.
-- The ghost cells of the face hold $2\,T_w - T_g$ with the last converged $T_w$ (see [Walls](numerics.md#walls-301305)).
+- The ghost cells of the face hold $2\,T_w - T_g$ with the last converged $T_w$ (see [Walls](numerics/spatial/boundary-faces.md#walls-301305)).
 - The balance adds no limit to the time step.
 
 ---
