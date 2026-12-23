@@ -9,8 +9,12 @@ What is mirrored:
     declare VARIABLES starting x y z with [1-3]=NODAL, else refused.
   * input.ini, section [FUSS-MeshMotion]. The keys FUSS registers there (src/lib/config/Register_Numerics.f90,
     Register_Mesh_Motion, at b91d481) and what is done with each:
-      law                     static | prescribed | translation: kept; nodeshift: REFUSED (the recession computes
-                              node moves from the walls, Mod_Recession, not proved mirror-symmetric here)
+      law                     static | prescribed | translation | nodeshift: kept. nodeshift: the recession
+                              (Mod_Recession) moves every surface node of the ablating faces (306) along its grid
+                              line, its normal component -sdot dt, from the faces' own balance; nothing in input.ini
+                              says where the wall is or which way it recedes ([FUSS-Ablation] holds scalars:
+                              sdot-override, smoothing-width), so a mirror of the nodes changes no key. --check does
+                              not transcribe the recession: the comparison of the two runs is its check.
       vel                     rigid translation, node = node_old + vel*dt (Morph_Motion_Translation): component
                               `axis` toggled. No rule on vel (allowed ''), so a negative value passes.
       amp                     prescribed displacement amplitude, rule '>= 0': the component `axis` MUST BE ZERO, else
@@ -23,8 +27,25 @@ What is mirrored:
   * Every other [FUSS-*] key with more than one numeric token: REFUSED (a vector this script does not know).
     The ATLAS sections ([GRIB-*], [GPB-*], [ICB-*], [BCB-*], ...) are kept as written: the solver reads only the files
     ATLAS wrote (MESH/, INPUT/), and the decks' FUSS.sh calls no ATLAS tool.
-  * Files: MESH/mesh.tec, INPUT/ic.tec mirrored; INPUT/bc.txt, INPUT/phase.txt, INPUT/properties.dat kept (face
-    indices and material data, no coordinate). Any other file under MESH/ or INPUT/: REFUSED.
+  * Files: MESH/mesh.tec, INPUT/ic.tec mirrored, every zone (a deck of several blocks has one zone per block).
+    Kept, after the checks below: INPUT/bc.txt, INPUT/phase.txt, INPUT/properties.dat, the pyrolysis files
+    (INPUT/pyrolysis.dat, virgin.dat, char.dat, gas.dat) and the tables bc.txt names. Any other file under MESH/ or
+    INPUT/: REFUSED.
+  * INPUT/bc.txt, kept as written: each record is a cell face's indices and code, then (IO_BC.f90) a line of indices,
+    scalars or file names: 0 and 300 none; 101 and 201 the partner cell and the orientation's index steps; 301 q_wall
+    or a time table; 302 T_wall or a time table; 303 h, q_rad, T_ref, p_w; 304 eps, T_ref; 305 h, eps, T_ref, p_w;
+    306 lambda, T_inf, a B' table and an env table. No position and no direction: a mirror of the nodes moves a face
+    and keeps its record. A periodic pair's (201) rotation is not in the file: FUSS fits it to the nodes of the two
+    faces (Lib_Periodic), so the mirrored nodes give the mirrored rotation (a sector about the x axis mirrored in z:
+    the rotation about +x becomes the same angle about -x, run.log's "Periodic faces" lines). Any other code (102 and
+    104 hold a chimera's donor cells, 103 and 307 couple the face to another solver's mesh, which is not mirrored
+    here): REFUSED. A table it names (301/302 in time; 306: B'(p, B'g, T), env(t)) is kept: no position in it; a
+    named table missing: REFUSED.
+  * The pyrolysis files: pyrolysis.dat kept when its tensors K_v, K_c, B_v, B_c (nine numbers each) have zero entries
+    between `axis` and the two other directions: a mirror M changes a tensor T to M T M, which flips the sign of those
+    entries only (their zeros may keep the sign written); any other key with more than one number REFUSED. virgin.dat
+    and char.dat kept when their VARIABLES are T cp h ki kj kk emissivity absorptivity (ki = kj = kk, the reader
+    refuses an orthotropic conductivity: a scalar), gas.dat when its VARIABLES are T p M h mu; else REFUSED.
 
 Why a zero amplitude along `axis` (and not a phase of pi): the prescribed law moves component c of a node to
     xr(c) + w amp(c) sin( kx(c) xr(1) + ky(c) xr(2) + kz(c) xr(3) + omega t + phase(c) )   (Morph_Motion_Prescribed)
@@ -39,10 +60,11 @@ w * (-0.0) * s = -(w * 0.0 * s), so xr' + that = -(xr + w 0 s) bit for bit, sign
 For a 2-D plane deck the thickness direction z has amp(3) = 0 and kz = 0 in the free-stream deck: --axis z.
 
 --check (after mirroring, or with --dry-run on the computed texts): re-reads the original and the mirrored ini and
-node files as FUSS would read their numbers, and verifies bit for bit, at every node and at three times, that the
-mirrored law's displacement at the mirrored node equals the mirror of the original one (prescribed: MORPH's formula
-transcribed; translation: node_old + vel dt), and reports how many nodes a pi phase would get wrong. Exit 2 on a
-refusal (nothing written), 3 on a failed check.
+node files as FUSS would read their numbers, and verifies bit for bit, at every node of every zone and at three times,
+that the mirrored node is the mirror of the original one and the mirrored law's displacement at the mirrored node
+equals the mirror of the original one (prescribed: MORPH's formula transcribed; translation: node_old + vel dt;
+nodeshift: not transcribed, see above), and reports how many nodes a pi phase would get wrong. Exit 2 on a refusal
+(nothing written), 3 on a failed check.
 Python 3.6 compatible."""
 import math
 import os
@@ -51,9 +73,17 @@ import sys
 
 AXES = {"x": 0, "y": 1, "z": 2}
 KEYS_KEPT = {"omega", "gcl-tolerance", "taper-to-boundary", "skip-bc-metrics-refresh"}
-LAWS_OK = {"static", "prescribed", "translation"}
+LAWS_OK = {"static", "prescribed", "translation", "nodeshift"}
 FILES_MIRRORED = {"MESH/mesh.tec", "INPUT/ic.tec"}
 FILES_KEPT = {"INPUT/bc.txt", "INPUT/phase.txt", "INPUT/properties.dat"}
+# the pyrolysis files: checked, then kept (docstring)
+PYRO_VARS = {"INPUT/virgin.dat": ["T", "cp", "h", "ki", "kj", "kk", "emissivity", "absorptivity"],
+             "INPUT/char.dat": ["T", "cp", "h", "ki", "kj", "kk", "emissivity", "absorptivity"],
+             "INPUT/gas.dat": ["T", "p", "M", "h", "mu"]}
+PYRO_TENSORS = ("K_v", "K_c", "B_v", "B_c")
+# bc.txt: the codes whose record a mirror keeps, and those with one line after the face line (IO_BC.f90)
+BC_KEPT = {0, 101, 201, 300, 301, 302, 303, 304, 305, 306}
+BC_ONE_LINE = {101, 201, 301, 302, 303, 304, 305, 306}
 PHASE = [0.0, 2.0943951023931953, 4.1887902047863905]     # Morph_Motion_Prescribed defaults
 PI_MORPH = 3.14159265358979323846
 
@@ -67,8 +97,8 @@ def toggle(v):
 
 
 def mirror_tec_text(text, a, name):
-    """The text with the nodal block of axis a toggled in every zone; (new text, tokens toggled)."""
-    out, nn, cnt, n_tog, names = [], 0, 0, 0, None
+    """The text with the nodal block of axis a toggled in every zone; (new text, tokens toggled, zones)."""
+    out, nn, cnt, n_tog, names, nzone = [], 0, 0, 0, None, 0
     for line in text.split("\n"):
         s = line.strip()
         if s.upper().startswith("VARIABLES"):
@@ -84,6 +114,7 @@ def mirror_tec_text(text, a, name):
             if "DATAPACKING=BLOCK" not in line.replace(" ", "") or "[1-3]=NODAL" not in line.replace(" ", ""):
                 raise Refused("%s: zone is not BLOCK with [1-3]=NODAL: %s" % (name, s[:120]))
             nn, cnt = int(m.group(1)) * int(m.group(2)) * int(m.group(3)), 0
+            nzone += 1
             out.append(line)
             continue
         if nn and s and not s[0].isalpha():
@@ -98,7 +129,7 @@ def mirror_tec_text(text, a, name):
         out.append(line)
     if n_tog == 0:
         raise Refused("%s: no node coordinate found" % name)
-    return "\n".join(out), n_tog
+    return "\n".join(out), n_tog, nzone
 
 
 def ini_sections(lines):
@@ -138,8 +169,7 @@ def mirror_ini_text(text, a):
         if key == "law":
             law = toks[0]
             if law not in LAWS_OK:
-                raise Refused("[FUSS-MeshMotion] law = %s: not supported (nodeshift: the recession moves nodes from the "
-                              "walls, Mod_Recession, not proved mirror-symmetric)" % law)
+                raise Refused("[FUSS-MeshMotion] law = %s: not supported" % law)
             continue
         if key in KEYS_KEPT:
             continue
@@ -170,42 +200,116 @@ def mirror_ini_text(text, a):
     return "\n".join(lines), changed, law
 
 
+def bc_tables(text):
+    """The codes of bc.txt's records (each checked) and the tables they name; Refused on a code a mirror cannot keep"""
+    lines = [l for l in text.split("\n") if l.strip()]
+    codes, tables, n = {}, set(), 0
+    while n < len(lines):
+        t = lines[n].split()
+        if len(t) != 6 or not all(re.match(r"^-?\d+$", x) for x in t):
+            raise Refused("INPUT/bc.txt line %d: not a face line (b i j k face code): %s" % (n + 1, lines[n].strip()))
+        code = int(t[5])
+        if code not in BC_KEPT:
+            raise Refused("INPUT/bc.txt: code %d (face line %d): a record this script does not keep under a mirror "
+                          "(102/104 chimera donors, 103/307 another solver's mesh)" % (code, n + 1))
+        codes[code] = codes.get(code, 0) + 1
+        n += 1
+        if code in BC_ONE_LINE:
+            if n >= len(lines):
+                raise Refused("INPUT/bc.txt: the record of code %d at its end has no data line" % code)
+            vals = [v.strip() for v in lines[n].replace(",", " ").split()]
+            if code in (301, 302) and len(vals) == 1 and not is_num(vals[0]):
+                tables.add(vals[0])
+            if code == 306:
+                if len(vals) != 4:
+                    raise Refused("INPUT/bc.txt line %d: a 306 line is lambda, T_inf, B' table, env table" % (n + 1))
+                tables.update(v for v in vals[2:] if v != "none")
+            n += 1
+    return codes, tables
+
+
+def check_pyrolysis(text, a):
+    """pyrolysis.dat: its tensors' entries between axis a and the two other directions zero; no other vector"""
+    for no, line in enumerate(text.split("\n"), 1):
+        s = line.split("//")[0].split()
+        if len(s) < 2:
+            continue
+        key, vals = s[0], s[1:]
+        if key in PYRO_TENSORS:
+            if len(vals) != 9 or not all(is_num(v) for v in vals):
+                raise Refused("INPUT/pyrolysis.dat line %d: %s is not nine numbers" % (no, key))
+            cross = [float(vals[3 * r + c]) for r in range(3) for c in range(3) if (r == a) != (c == a)]
+            if any(v != 0.0 for v in cross):
+                raise Refused("INPUT/pyrolysis.dat line %d: %s couples %s with the other directions: a mirror flips "
+                              "those entries, not mirrored by this script" % (no, key, "xyz"[a]))
+        elif sum(1 for v in vals if is_num(v)) > 1:
+            raise Refused("INPUT/pyrolysis.dat line %d: %s holds %d numbers, a vector this script does not know"
+                          % (no, key, len(vals)))
+
+
+def tec_variables(text):
+    for line in text.split("\n"):
+        if line.strip().upper().startswith("VARIABLES"):
+            return [t.strip('",') for t in re.split(r"[\s,]+", line.split("=", 1)[1]) if t.strip('",')]
+    return None
+
+
 def plan(d, a):
+    bc = os.path.join(d, "INPUT", "bc.txt")
+    codes, tables = bc_tables(open(bc).read()) if os.path.exists(bc) else ({}, set())
+    kept = set(FILES_KEPT) | set(PYRO_VARS) | {"INPUT/pyrolysis.dat"} | {"INPUT/" + t for t in tables}
+    for t in sorted(tables):
+        if not os.path.exists(os.path.join(d, "INPUT", t)):
+            raise Refused("INPUT/%s: named by bc.txt, missing" % t)
     for sub in ("MESH", "INPUT"):
         for f in sorted(os.listdir(os.path.join(d, sub))):
             rel = sub + "/" + f
-            if rel not in FILES_MIRRORED and rel not in FILES_KEPT:
+            if rel not in FILES_MIRRORED and rel not in kept:
                 raise Refused("%s: a file this script does not know (coordinates?)" % rel)
-    new, report = {}, []
+    report = ["INPUT/bc.txt: kept, records per code %s, tables %s" % (sorted(codes.items()), sorted(tables))]
+    if os.path.exists(os.path.join(d, "INPUT", "pyrolysis.dat")):
+        check_pyrolysis(open(os.path.join(d, "INPUT", "pyrolysis.dat")).read(), a)
+        report.append("INPUT/pyrolysis.dat: kept, its tensors couple %s with no other direction" % "xyz"[a])
+    for rel, want in sorted(PYRO_VARS.items()):
+        p = os.path.join(d, rel)
+        if os.path.exists(p):
+            got = tec_variables(open(p).read())
+            if got != want:
+                raise Refused("%s: VARIABLES %s, not %s" % (rel, got, want))
+            report.append("%s: kept, VARIABLES %s" % (rel, " ".join(got)))
+    new = {}
     for rel in sorted(FILES_MIRRORED):
         p = os.path.join(d, rel)
         if not os.path.exists(p):
             raise Refused("%s missing" % rel)
-        new[rel], nt = mirror_tec_text(open(p).read(), a, rel)
-        report.append("%s: %d %s tokens toggled" % (rel, nt, "xyz"[a]))
+        new[rel], nt, nz = mirror_tec_text(open(p).read(), a, rel)
+        report.append("%s: %d %s tokens toggled in %d zones" % (rel, nt, "xyz"[a], nz))
     new["input.ini"], changed, law = mirror_ini_text(open(os.path.join(d, "input.ini")).read(), a)
     report.append("input.ini: law %s; %s" % (law, changed if changed else "no key changed"))
     return new, report, law
 
 
 # ------------------------------------------------------------------ the check
-def read_nodes(text):
-    """Node coordinates of the first zone, as FUSS reads the numbers: [(x, y, z)] in file order, and (I, J, K)."""
-    nn, vals, dims = 0, [], None
+def read_zones(text):
+    """Node coordinates of every zone, as FUSS reads the numbers: [([(x, y, z)] in file order, (I, J, K))]."""
+    zs, nn, vals, dims = [], 0, [], None
+
+    def close():
+        if dims is not None:
+            zs.append(([(vals[n], vals[nn + n], vals[2 * nn + n]) for n in range(nn)], dims))
+
     for line in text.split("\n"):
         m = re.search(r"I=(\d+),\s*J=(\d+),\s*K=(\d+)", line)
         if m:
-            if dims is not None:
-                break
+            close()
             dims = tuple(int(g) for g in m.groups())
-            nn = dims[0] * dims[1] * dims[2]
+            nn, vals = dims[0] * dims[1] * dims[2], []
             continue
         s = line.strip()
-        if nn and s and not s[0].isalpha():
+        if nn and s and not s[0].isalpha() and len(vals) < 3 * nn:
             vals += [float(t) for t in s.split()]
-            if len(vals) >= 3 * nn:
-                break
-    return [(vals[n], vals[nn + n], vals[2 * nn + n]) for n in range(nn)], dims
+    close()
+    return zs
 
 
 def ini_motion(text):
@@ -235,10 +339,14 @@ def bits(x):
 
 def check(orig, mirr, a):
     """Bitwise check of the mirrored law against the mirror of the original one; returns (ok, lines)."""
-    no, dims = read_nodes(orig["MESH/mesh.tec"])
-    nm, dims2 = read_nodes(mirr["MESH/mesh.tec"])
-    io, _ = read_nodes(orig["INPUT/ic.tec"])
-    im, _ = read_nodes(mirr["INPUT/ic.tec"])
+    zo, zm = read_zones(orig["MESH/mesh.tec"]), read_zones(mirr["MESH/mesh.tec"])
+    zio, zim = read_zones(orig["INPUT/ic.tec"]), read_zones(mirr["INPUT/ic.tec"])
+    if [z[1] for z in zo] != [z[1] for z in zm] or [z[1] for z in zio] != [z[1] for z in zim] or not zo or not zio:
+        return False, ["zones: the mirrored files' zones are not the original's"]
+    no = [p for z in zo for p in z[0]]
+    nm = [p for z in zm for p in z[0]]
+    io = [p for z in zio for p in z[0]]
+    im = [p for z in zim for p in z[0]]
     lo, lm = ini_motion(orig["input.ini"]), ini_motion(mirr["input.ini"])
     S = [1.0, 1.0, 1.0]
     S[a] = -1.0
@@ -251,14 +359,16 @@ def check(orig, mirr, a):
         for c in range(3):
             if not same(q[c], S[c] * p[c]):
                 bad += 1
-    out.append("nodes: %d mesh + %d ic nodes, mirrored coordinates bit for bit: %s" % (len(no), len(io), bad == 0))
-    ni, nj, nk = dims[0] - 1, dims[1] - 1, dims[2] - 1
+    out.append("nodes: %d mesh + %d ic nodes in %d + %d zones, mirrored coordinates bit for bit: %s"
+               % (len(no), len(io), len(zo), len(zio), bad == 0))
     times = [0.8680288461, 2.5188082010, 247.6641568]
     dts = [0.8680288461, 0.8253, 0.8254]
     nbad = 0
     if lo["law"] == "prescribed":
         for t in times:
-            for idx, (p, q) in enumerate(zip(io, im)):
+            for idx, p, q, dims in [(n, p, q, zb[1]) for za, zb in zip(zio, zim) for n, (p, q) in
+                                    enumerate(zip(za[0], zb[0]))]:
+                ni, nj, nk = dims[0] - 1, dims[1] - 1, dims[2] - 1
                 i, j, k = idx % (ni + 1), (idx // (ni + 1)) % (nj + 1), idx // ((ni + 1) * (nj + 1))
                 w = 1.0
                 if lo["taper"]:
@@ -293,6 +403,9 @@ def check(orig, mirr, a):
                         nbad += 1
         out.append("translation law, dt = %s: node_old + vel dt of the mirrored deck equal to the mirror of the original "
                    "bit for bit: %s (%d mismatches)" % (dts, nbad == 0, nbad))
+    elif lo["law"] == "nodeshift":
+        out.append("nodeshift law: the recession is the run's (not transcribed): the comparison of the outputs "
+                   "checks it")
     else:
         out.append("law %s: no motion to check" % lo["law"])
     return bad == 0 and nbad == 0, out

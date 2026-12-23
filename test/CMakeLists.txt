@@ -87,9 +87,9 @@ fuss_add_folder_script(ConnectionSplit numerics-features/connection_split run_sp
 # Periodic faces (201): one sector of a helical annular wall, as two blocks and as one block periodic with itself, against
 # the full ring of 101 connections (both metrics, to round-off), symmetric sides as the control, a wrong pairing stopped
 fuss_add_folder_script(PeriodicSector  numerics-features/periodic_sector  run_sector.sh 300 "fast;validation;numerics")
-# Left-handed blocks: four decks of the suite and their mirror images (one axis negated as text, the deck's law
-# mirrored with it, or the deck its generator writes in make_sector's own numbering) give the same output files but
-# the sign of that axis's coordinates and of the gas velocity's component along it
+# Left-handed blocks: four decks of the suite and their mirror images (one axis negated as text in the committed deck,
+# the deck's law mirrored with it) give the same output files but the sign of that axis's coordinates and of the gas
+# velocity's component along it
 fuss_add_folder_script(MirrorLeftHanded numerics-features/mirror       run_mirror.sh 600 "validation;numerics")
 
 # Stability limit of the time step (vnn 0.5 for euler, 0.628 for RK3, with the skew factor on rhombohedral cells): a noisy

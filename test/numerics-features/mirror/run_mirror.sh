@@ -1,20 +1,24 @@
 #!/bin/bash
 # run_mirror.sh <mirror dir> <work dir> <FUSS binary> [--mpi N]
 # MirrorLeftHanded: a deck and its mirror image give the same output files but the sign of the mirrored coordinate's
-# tokens. mirror_deck.py negates one axis as text in MESH/mesh.tec and INPUT/ic.tec (a left-handed block) and mirrors
-# the deck's [FUSS-MeshMotion] law with it, or refuses the deck; mirror_compare.py compares the two decks' INPUT and
-# MESH folders before the runs and the two OUTPUT folders after them, token by token, and requires the mirrored axis to
-# flip in every file that holds it and there in every zone where it is not zero (a side that is a copy of the other
-# fails, and so does a block left unmirrored). Decks: moving-mesh/freestream mirrored in z, moving-mesh/receding/N080
-# mirrored in x. The periodic receding decks (moving-mesh/periodic/receding,
-# pyrolysis/ablation/periodic_receding) recede by nodeshift, which mirror_deck.py refuses: their mirror image in z is
-# the deck their generator writes without the z sign it applies (make_sector's own numbering). With z the ablation
-# deck's gas velocity flips its z component, u_pg_3. With --mpi N both sides of the two periodic decks (two blocks
-# each) run on N ranks, and the partition report of every run must show that each rank owns a block. At the end,
-# planted copies of the free stream's outputs show the comparison refusing a copy, a file left unmirrored, a changed
-# text line, a NaN on both sides, a NaN inside a text token and a file of text only; planted copies of the periodic
-# deck's outputs show it refusing one block's zone left unmirrored, and a planted partition report shows the ownership
-# check refusing a rank that owns no block.
+# tokens. mirror_deck.py negates one axis as text in MESH/mesh.tec and INPUT/ic.tec, every zone (a left-handed block),
+# and mirrors the deck's [FUSS-MeshMotion] law with it, or refuses the deck; mirror_compare.py compares the two decks'
+# INPUT and MESH folders before the runs and the two OUTPUT folders after them, token by token, and requires the
+# mirrored axis to flip in every file that holds it, and every non-zero token of the axis and of the gas velocity's
+# component along it to flip (a side that is a copy of the other fails, and so does a token, a zone or a block left
+# unmirrored). Decks: moving-mesh/freestream mirrored in z, moving-mesh/receding/N080 mirrored in x, and the two
+# periodic receding decks, moving-mesh/periodic/receding and pyrolysis/ablation/periodic_receding (two blocks each, a
+# sector about the x axis, receding by nodeshift), mirrored in z; with z the ablation deck's gas velocity flips its z
+# component, u_pg_3. Both sides are made from the committed deck, so the test depends on no generator and on no
+# Python or libm (a generator rerun elsewhere writes some values one unit in the last place apart). With --mpi N both
+# sides of the two periodic decks run on N ranks, and the report of every run must show that each rank owns a block.
+# At the end, planted copies of the free stream's outputs show the comparison refusing a copy, a file left
+# unmirrored, a changed text line, a NaN on both sides, a NaN inside a text token and a file of text only, and
+# accepting a file whose text holds words such as L-inf and nan.dat; planted copies of moving-mesh/periodic/receding's
+# outputs show it refusing one block's zone left unmirrored and a single non-zero z token kept; planted copies of the
+# ablation deck's outputs show it refusing a gas velocity u_pg_3 that kept its sign; planted run reports show the
+# ownership check refusing a rank that owns no block (an idle third rank; both blocks on one of two ranks) and
+# accepting two ranks that exchange with each other whatever the balance (very unequal blocks).
 set -u
 src=$(cd "$1" && pwd); work=$2; bin=$3; shift 3
 np=1
@@ -24,22 +28,34 @@ export OMP_NUM_THREADS=1 KMP_STACKSIZE=100M
 ulimit -s unlimited 2>/dev/null
 rm -rf "$work"; mkdir -p "$work"
 
-owns_all() {  # owns_all <run.log> <ranks>: every rank owns a block. Rank 0 prints the balance, ideal / largest load;
-  # a rank without a block caps it at (ranks-1)/ranks of ideal, so a printed balance above that by more than its
-  # rounding (0.05) proves that no rank idles
+owns_all() {  # owns_all <run.log> <ranks>: every rank owns a block, by either of two proofs from rank 0's report.
+  # (a) the balance, ideal / largest load: a rank without a block leaves every cell on ranks-1 ranks and caps it at
+  # (ranks-1)/ranks of ideal, so a printed balance above that by more than its rounding (0.05) proves that no rank
+  # idles; it cannot tell very unequal blocks (on 2 ranks, blocks a > b both owned print 50 (1 + b/a) %).
+  # (b) the ghost schedule (Mod_GhostExchange): rank 0 sends to, or receives from, a rank only across a connection
+  # between a block it owns and a block that rank owns; ranks-1 partner ranks prove that rank 0 and every other rank
+  # own a block, whatever the blocks' sizes (the decks' two blocks are connected).
   python3 - "$1" "$2" <<'PY'
 import re, sys
 log, np = sys.argv[1], int(sys.argv[2])
-m = re.findall(r"FUSS MPI partition: (\d+) blocks over (\d+) ranks, balance\s*([0-9.]+)% of ideal",
-               open(log, errors="replace").read())
+text = open(log, errors="replace").read()
+m = re.findall(r"FUSS MPI partition: (\d+) blocks over (\d+) ranks, balance\s*([0-9.]+)% of ideal", text)
 if len(m) != 1:
     sys.exit("%s: %d partition reports, one expected" % (log, len(m)))
 nb, nr, bal = int(m[0][0]), int(m[0][1]), float(m[0][2])
 if nr != np:
     sys.exit("%s: the partition report has %d ranks, %d launched" % (log, nr, np))
-if not bal > 100.0 * (np - 1) / np + 0.05:
-    sys.exit("%s: balance %.1f%% of ideal, %d blocks over %d ranks: a rank may own no block" % (log, bal, nb, nr))
-print("%s: %d blocks over %d ranks, balance %.1f%%: every rank owns a block" % (log, nb, nr, bal))
+g = re.findall(r"Ghost schedule: (\d+) send ranks, (\d+) recv ranks", text)
+partners = max(int(g[0][0]), int(g[0][1])) if len(g) == 1 else -1
+proofs = []
+if bal > 100.0 * (np - 1) / np + 0.05:
+    proofs.append("balance %.1f%% > %.2f%%" % (bal, 100.0 * (np - 1) / np + 0.05))
+if np > 1 and partners == np - 1:
+    proofs.append("rank 0 exchanges with %d ranks" % partners)
+if not proofs:
+    sys.exit("%s: balance %.1f%% of ideal, %d blocks over %d ranks, rank 0 exchanges with %s ranks: a rank may own no "
+             "block" % (log, bal, nb, nr, partners if partners >= 0 else "an unknown number of"))
+print("%s: %d blocks over %d ranks: every rank owns a block (%s)" % (log, nb, nr, "; ".join(proofs)))
 PY
 }
 run() {  # run <dir> <ranks>
@@ -75,24 +91,18 @@ for spec in moving-mesh/freestream:z moving-mesh/receding/N080:x; do
   output_check "$d" "$m" $ax $ax $deck
 done
 
-# make_sector's numbering, the committed periodic decks mirrored in z: generate.py without its own z sign
-mirror_sector='import sys
-sys.path.insert(0, sys.argv[1])
-import generate
-generate.ms.cart = generate.cart_left
-generate.write(sys.argv[2], "sector", sys.argv[3])'
-for spec in moving-mesh/periodic/receding:receding:z pyrolysis/ablation/periodic_receding:ablation:z,u_pg_3; do
-  deck=${spec%%:*}; flip=${spec##*:}; variant=${spec#*:}; variant=${variant%%:*}; name=${deck//\//_}
+# the two periodic decks, mirrored in z as the others are: input.ini and INPUT/bc.txt kept (mirror_deck.py's header)
+for spec in moving-mesh/periodic/receding:z pyrolysis/ablation/periodic_receding:z,u_pg_3; do
+  deck=${spec%%:*}; flip=${spec##*:}; name=${deck//\//_}
   d="$work/$name-right"; m="$work/$name-mirror"
-  mkdir -p "$d"
-  cp -r "$root/test/$deck/INPUT" "$root/test/$deck/MESH" "$root/test/$deck/input.ini" "$d/"
-  python3 -B -c "$mirror_sector" "$root/test/moving-mesh/periodic" "$variant" "$m" \
-    || { echo "FAIL: $deck: generate.py did not write the mirrored deck"; exit 1; }
-  cmp -s "$d/input.ini" "$m/input.ini" \
-    || { echo "FAIL: $deck: the generated input.ini is not the committed one"; exit 1; }
-  deck_check "$d" "$m" z $deck
   for side in "$d" "$m"; do
     mkdir -p "$side/OUTPUT"
+    cp -r "$root/test/$deck/INPUT" "$root/test/$deck/MESH" "$root/test/$deck/input.ini" "$side/"
+  done
+  python3 "$src/mirror_deck.py" "$m" --axis z --check \
+    || { echo "FAIL: $deck: mirror_deck.py refused the deck"; exit 1; }
+  deck_check "$d" "$m" z $deck
+  for side in "$d" "$m"; do
     run "$side" $np
   done
   output_check "$d" "$m" $flip z $deck
@@ -155,11 +165,100 @@ for i in range(z[1], z[2] if len(z) > 2 else len(A)):
     if data(A[i]):
         B[i] = A[i]
 open(sys.argv[2], "w").write("\n".join(B))' "$work/plant-zone/a/field.tec" "$work/plant-zone/b/field.tec"
-refuse "unmirrored zone" "field.tec: zone 2 holds a non-zero z but no token of z flipped" \
+refuse "unmirrored zone" "non-zero tokens of z not flipped, the first in zone 2" \
   "$work/plant-zone/a" "$work/plant-zone/b" --flip=z --axis=z --every
-printf '  FUSS MPI partition: 2 blocks over 3 ranks, balance  66.7%% of ideal\n' > "$work/plant-idle.log"
-owns_all "$work/plant-idle.log" 3 > "$work/refuse.log" 2>&1 && { echo "FAIL: planted idle rank: not refused"; exit 1; }
-grep -q "a rank may own no block" "$work/refuse.log" \
-  || { echo "FAIL: planted idle rank: not refused for that reason"; cat "$work/refuse.log"; exit 1; }
-echo "planted idle rank: refused, \"a rank may own no block\""
+rm -rf "$work/plant-token"; mkdir -p "$work/plant-token"
+cp -r "$pr-right/OUTPUT" "$work/plant-token/a"; cp -r "$pr-mirror/OUTPUT" "$work/plant-token/b"
+python3 -c 'import re, sys
+B = open(sys.argv[1]).read().split("\n")
+z = [i for i, l in enumerate(B) if l.lstrip().upper().startswith("ZONE")]
+n = re.search(r"I=(\d+),\s*J=(\d+),\s*K=(\d+)", B[z[1]]).groups()
+nn, k = int(n[0]) * int(n[1]) * int(n[2]), 0
+for i in range(z[1] + 1, len(B)):
+    t = B[i].split()
+    try:
+        [float(x) for x in t]
+    except ValueError:
+        continue
+    for j, x in enumerate(t):
+        k += 1
+        if 2 * nn < k <= 3 * nn and float(x) != 0.0:
+            t[j] = x.lstrip("-") if x.startswith("-") else "-" + x
+            B[i] = " ".join(t)
+            open(sys.argv[1], "w").write("\n".join(B))
+            sys.exit(0)
+sys.exit("no non-zero z in zone 2")' "$work/plant-token/b/field.tec"
+refuse "one z token kept" "field.tec: 1 non-zero tokens of z not flipped, the first in zone 2" \
+  "$work/plant-token/a" "$work/plant-token/b" --flip=z --axis=z --every
+ab="$work/pyrolysis_ablation_periodic_receding"
+rm -rf "$work/plant-velocity"; mkdir -p "$work/plant-velocity"
+cp -r "$ab-right/OUTPUT" "$work/plant-velocity/a"; cp -r "$ab-mirror/OUTPUT" "$work/plant-velocity/b"
+python3 - "$work/plant-velocity/a" "$work/plant-velocity/b" <<'PY'
+import os, re, sys
+# field.tec's u_pg_3 of the original copied into the mirrored side, its other tokens kept: the velocity unmirrored
+a, b = sys.argv[1], sys.argv[2]
+n = 0
+for f in ["field.tec"]:
+    A = open(os.path.join(a, f), errors="replace").read().split("\n")
+    if not any(l.lstrip().upper().startswith("VARIABLES") and "u_pg_3" in l for l in A):
+        sys.exit("field.tec names no u_pg_3")
+    B = open(os.path.join(b, f)).read().split("\n")
+    names, k, off, blocks = [], 0, 0, []
+    for i, l in enumerate(A):
+        if l.lstrip().upper().startswith("VARIABLES"):
+            names = [t.strip('"') for t in l.split("=", 1)[1].split() if t.strip('"')]
+        m = re.search(r"I=(\d+),\s*J=(\d+),\s*K=(\d+)", l)
+        if m:
+            I, J, K = (int(x) for x in m.groups())
+            nn, nc = I * J * K, max(I - 1, 1) * max(J - 1, 1) * max(K - 1, 1)
+            for v in names:
+                w = nn if v in ("x", "y", "z") else nc
+                if v == "u_pg_3":
+                    blocks.append((off, off + w))
+                off += w
+    for i, (la, lb) in enumerate(zip(A, B)):
+        ta, tb = la.split(), lb.split()
+        try:
+            [float(x) for x in ta]
+        except ValueError:
+            continue
+        if not ta:
+            continue
+        for j in range(len(ta)):
+            if any(s0 <= k < s1 for s0, s1 in blocks) and ta[j] != tb[j]:
+                tb[j] = ta[j]
+                n += 1
+            k += 1
+        B[i] = " ".join(tb)
+    open(os.path.join(b, f), "w").write("\n".join(B))
+if n == 0:
+    sys.exit("no u_pg_3 token to plant")
+PY
+refuse "velocity kept" "non-zero tokens of u_pg_3 not flipped" "$work/plant-velocity/a" "$work/plant-velocity/b" \
+  --flip=z,u_pg_3 --axis=z --every
+plant goodwords
+for s in a b; do
+  printf 'DATASETAUXDATA Tables="L-inf p.inf nan.dat x-Infinity"\n' >> "$work/plant-goodwords/$s/field.tec"
+done
+python3 "$src/mirror_compare.py" "$work/plant-goodwords/a" "$work/plant-goodwords/b" --flip=z --axis=z --every \
+  > "$work/accept.log" || { echo "FAIL: planted words L-inf, p.inf, nan.dat: refused"; cat "$work/accept.log"; exit 1; }
+echo "planted words L-inf, p.inf, nan.dat, x-Infinity in a text line: accepted"
+# run reports: the partition line and rank 0's ghost schedule as the solver prints them (Mod_MPI, Mod_GhostExchange)
+report() {  # report <file> <blocks> <ranks> <balance> <send ranks> <recv ranks>
+  printf '  FUSS MPI partition: %s blocks over %s ranks, balance %5s%% of ideal\n' "$2" "$3" "$4" > "$1"
+  printf ' Ghost schedule: %s send ranks, %s recv ranks\n' "$5" "$6" >> "$1"
+}
+for spec in idle:2:3:66.7:1:1 onerank:2:2:50.0:0:0; do
+  IFS=: read -r what nb nr bal ns nrv <<< "$spec"
+  report "$work/plant-$what.log" $nb $nr $bal $ns $nrv
+  owns_all "$work/plant-$what.log" $nr > "$work/refuse.log" 2>&1 && { echo "FAIL: planted $what: not refused"; exit 1; }
+  grep -q "a rank may own no block" "$work/refuse.log" \
+    || { echo "FAIL: planted $what: not refused for that reason"; cat "$work/refuse.log"; exit 1; }
+  echo "planted $what ($nb blocks over $nr ranks, balance $bal%, rank 0 exchanges with $ns): refused," \
+       "\"a rank may own no block\""
+done
+report "$work/plant-unequal.log" 2 2 50.0 1 1
+owns_all "$work/plant-unequal.log" 2 > "$work/accept.log" 2>&1 \
+  || { echo "FAIL: planted very unequal blocks, both ranks exchanging: refused"; cat "$work/accept.log"; exit 1; }
+echo "planted very unequal blocks (2 over 2 ranks, balance 50.0%, rank 0 exchanges with 1): accepted"
 echo "PASS: the four decks give their mirror image"

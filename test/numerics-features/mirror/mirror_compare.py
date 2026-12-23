@@ -11,7 +11,9 @@ Every file but those skipped by name (run.log and *.log, *.svg, *.png: timing te
                --flip (default: x; give the axis mirror_deck.py mirrored, and the velocity components along it);
       other    anything else: a failure;
   * a text line, any other line (a header, a zone line, aux data, a word): the same text on both sides, and no
-    word of it is nan, inf or infinity (any case, also inside quotes: X="NaN"), which equal text would let pass.
+    word of it is nan, inf or infinity (any case, a sign before it, also inside quotes: X="NaN", -Inf), which equal
+    text would let pass. A word is a run of letters, digits and _ . + - (so L-inf, p.inf and nan.dat are words of
+    their own, not the word inf or nan; "1.#INF" ends a word at #).
 FAIL (exit 1) unless ALL of these hold:
   * both folders exist, hold at least one compared file each, and the same files (a file on one side only fails);
   * every compared file has at least one data token (but the files named in --text, which hold only text: phase.txt),
@@ -19,7 +21,9 @@ FAIL (exit 1) unless ALL of these hold:
   * no token is "other", every text line is equal, and no token on either side is a NaN or an infinity;
   * with --axis=v: at least one token of v flipped over all the files, so that the mirrored side is not a copy; with
     --every also in every file whose VARIABLES line names v (in a deck, every file that holds the coordinates), and
-    in such a file in every zone that holds a non-zero token of v (a zone left unmirrored fails).
+    every token of every --flip variable (v and the velocity components along it) whose value is not zero flipped:
+    a mirror image negates each of them (a zero has no sign to compare: it may keep or change its sign), so a
+    token kept, a zone or a block left unmirrored, fails.
 Prints per file the counts and at the end: files compared, data tokens compared, text lines compared, tokens flipped
 per variable. Python 3.6 compatible."""
 import math
@@ -28,7 +32,13 @@ import re
 import sys
 
 SKIP_EXT = {".log", ".svg", ".png"}
-WORD_NONFINITE = re.compile(r"(?i)(?<![A-Za-z0-9_])(nan|inf|infinity)(?![A-Za-z0-9_])")
+WORD = re.compile(r"[A-Za-z0-9_.+\-]+")
+NONFINITE = {"nan", "inf", "infinity"}
+
+
+def nonfinite_words(s):
+    """The words of a text line that are nan, inf or infinity (any case, a sign before it, a full stop after it)"""
+    return [m.group(0) for m in WORD.finditer(s) if m.group(0).lstrip("+-").rstrip(".").lower() in NONFINITE]
 
 
 def zones(lines):
@@ -84,7 +94,7 @@ def read(path):
             toks += parts
         else:
             text.append(s)
-            bad += [(no, m.group(0)) for m in WORD_NONFINITE.finditer(s)]
+            bad += [(no, w) for w in nonfinite_words(s)]
     return names, zs, toks, text, bad
 
 
@@ -119,18 +129,16 @@ def compare(rel, a, b, flip, axis, every, text_only):
         fails.append("%s: no data token (nothing numeric to compare)" % rel)
     same = flipped = other = 0
     per, first = {}, None
-    zone_axis = {}   # zone -> [tokens of the axis that are not zero, tokens of the axis flipped]
+    kept = {}   # --flip variable -> [non-zero tokens of it not flipped, the first: (token, zone)]
     for k, (x, y) in enumerate(zip(ta, tb)):
         zi, v = where(zs, k) if zs else (None, "?")
-        if axis and v == axis and zi is not None and number(x) != 0.0:
-            zone_axis.setdefault(zi, [0, 0])[0] += 1
         if x == y:
             same += 1
+            if every and v in flip and number(x) != 0.0:
+                kept.setdefault(v, [0, (k, None if zi is None else zi + 1)])[0] += 1
         elif x.lstrip("-+") == y.lstrip("-+"):
             flipped += 1
             per[v] = per.get(v, 0) + 1
-            if axis and v == axis and zi is not None:
-                zone_axis.setdefault(zi, [0, 0])[1] += 1
             if v not in flip and first is None:
                 first = (k, v, x, y)
         else:
@@ -145,11 +153,11 @@ def compare(rel, a, b, flip, axis, every, text_only):
         fails.append("%s: %d text lines differ, the first: %r vs %r" % (rel, len(texts), xa[i], xb[i]))
     if every and axis and axis in na and per.get(axis, 0) == 0:
         fails.append("%s: holds %s but no token of %s flipped" % (rel, axis, axis))
-    elif every and axis:
-        bare = [zi + 1 for zi in sorted(zone_axis) if zone_axis[zi][0] > 0 and zone_axis[zi][1] == 0]
-        if bare:
-            fails.append("%s: zone %s holds a non-zero %s but no token of %s flipped"
-                         % (rel, ", ".join(str(z) for z in bare), axis, axis))
+    elif every:
+        for v in sorted(kept):
+            n, (k, zone) = kept[v]
+            fails.append("%s: %d non-zero tokens of %s not flipped, the first in zone %s (token %d)"
+                         % (rel, n, v, zone, k))
     note = "same %d, flipped %d %s, other %d" % (same, flipped, per, other)
     return fails, len(ta), len(xa), per, note
 
@@ -197,7 +205,8 @@ def main(a, b, flip, axis, every, text_only):
     print("RESULT %s (files compared %d, data tokens compared %d, text lines compared %d, flipped per variable %s, "
           "allowed to flip %s, required to flip %s)"
           % ("PASS" if not fails else "FAIL (%d)" % len(fails), nfiles, ntok, ntext, per_all, sorted(flip),
-             (axis + (" in every file holding it" if every else "")) if axis else "nothing"))
+             (axis + (" in every file holding it, and every non-zero token of %s" % ", ".join(sorted(flip))
+                      if every else "")) if axis else "nothing"))
     return 0 if not fails else 1
 
 
