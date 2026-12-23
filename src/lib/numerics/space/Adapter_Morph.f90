@@ -78,6 +78,7 @@ contains
   !> Compute cell volume, metric tensor, cell lengths, face normals and areas
   !> for one block, writing them into the block's own arrays.
   subroutine Adapter_Block_Metrics ( blk, nb, b, ok, message, ci, cj, ck )
+    use FUSS_Config_Types_m, only: obj_mesh_motion
     type(FUSS_block_type), intent(inout) :: blk
     integer(I4),           intent(in)    :: nb        !> number of blocks
     integer(I4),           intent(in)    :: b         !> this block's index
@@ -87,6 +88,7 @@ contains
     ! Local
     type(morph_vec3_t), allocatable :: node(:,:,:)
     type(morph_status_t) :: status
+    type(morph_geom_t)   :: unset        !> a bundle never set up: no array allocated, every scalar at its default
     integer(I4) :: i, j, k, d
 
     if ( .not. allocated(geom_) ) allocate( geom_(1:nb) )
@@ -117,6 +119,13 @@ contains
         blk%dir(d)%f(i,j,k)%A = geom_(b)%dir(d)%f(i,j,k)%A
       enddo; enddo; enddo
     enddo
+
+    ! A static mesh never reads the bundle again: it is freed here, by assigning a bundle never set up. That releases
+    ! every allocatable component, whatever the library adds, and resets every scalar of the bundle with it (its cell
+    ! counts, its set-up flag, any other the library adds): a reader of such a scalar takes it here, before this line.
+    ! The library's update refuses a bundle in that state ("Morph_Update called before Morph_Init"); a second set-up of
+    ! the block builds it again. A moving mesh keeps its bundle: it is the motion's state (Adapter_Update_Mesh).
+    if ( .not. obj_mesh_motion%enabled ) geom_(b) = unset
 
   end subroutine Adapter_Block_Metrics
 

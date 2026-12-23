@@ -63,7 +63,7 @@ See the [Quick Start](https://open-hydra.github.io/FUSS/getting-started/quick-st
 ### Run the Test Suite
 
 ```bash
-ctest --test-dir build -L fast                        # 29 tests (30 with TecIO), about a minute
+ctest --test-dir build -L fast                        # 30 tests (31 with TecIO), about a minute
 ctest --test-dir build -LE "needs-mpi|verification"   # the pull-request check (.github/workflows/ctest.yml)
 ctest --test-dir build -L verification -LE gate       # observed order and FAS = single grid, about a minute on 6 cores
 ctest --test-dir build -L gate                        # the gate scripts (-L verification selects them too)

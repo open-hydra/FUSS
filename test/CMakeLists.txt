@@ -151,6 +151,12 @@ add_fortran_executable(cell_volume_check unit/cell_volume_check.f90)
 add_test(NAME CellVolume COMMAND cell_volume_check)
 set_tests_properties(CellVolume PROPERTIES LABELS "fast;numerics;unit" TIMEOUT 60)
 
+# Geometry bundle of a static block (MorphBundle): after the set-up the adapter frees the block's MORPH bundle; the update
+# entry then refuses the block with the library's message instead of reading freed arrays, and a second set-up builds it
+add_fortran_executable(morph_bundle_check unit/morph_bundle_check.f90)
+add_test(NAME MorphBundle COMMAND morph_bundle_check)
+set_tests_properties(MorphBundle PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
+
 # Order of rounding (VolatileOrder): a difference stored in a VOLATILE variable and read back is rounded as written, also
 # with -ffast-math, which lets the compiler evaluate (q - c1) - (c2 - c1) as q - c2; Compute_Metric_Tensor takes its node
 # differences so. The values come from the command line (no folding).
