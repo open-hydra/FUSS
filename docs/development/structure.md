@@ -287,6 +287,7 @@ classDiagram
         +n_bf(:,:) : integer
         +blk(:) FUSS_block_type
         +bc(:) FUSS_bc_type
+        +bctr(:) FUSS_bc_tr_type
         +per(:) periodic_pair_type
     }
     class FUSS_block_type {
@@ -338,6 +339,8 @@ classDiagram
 | `rho_s`, `k_s`, `cp_s`, `mdot_pg` | `1:n` | Solid density, blended conductivity and specific heat, gas mass flux through the cell's downstream face |
 | `p_pg`, `eta_prev`, `eta_st`, `T_prev` | `1-gc:n+gc` (`p_pg`) or `1:n` | Gas pressure (restart/output field) and the extrapolation history of the Darcy pressure solve (`gas-closure = type2`) |
 | `u_pg` | `1:n` (3 components) | Cell gas velocity, written for output |
+
+`bctr(:)` is allocated only when the tr-bdf2 pressure step runs (`[FUSS-Darcy] time-scheme = tr-bdf2` without `quasi-steady = true`): one row per entry of `bc(:)`, at the same index, holding the values of the tr-bdf2 pressure step for that face (the wall pressure and conductance tensor of an open face at the step's three states, the step's weighted face flows, a coupled ablating wall's last exchange values).
 
 `bc%per` is 0 for a block connection, the index into `domain%per(:)` for a periodic face (201), -1 read from `bc.txt` before `Setup_Periodic` resolves it.
 

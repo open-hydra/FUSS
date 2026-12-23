@@ -297,10 +297,10 @@ contains
             enddo
             if ( vh(1) /= 0.0d0 .and. vh(1) /= 1.0d0 .and. vh(1) /= 2.0d0 ) &
               call Fail( 'nwh, the count of the tr-bdf2 exchange history, is not 0, 1 or 2' )
-            domain%bc(i)%nwh = nint( vh(1) )
-            domain%bc(i)%pwh = vh(2:3) ; domain%bc(i)%twh = vh(4:5)
+            domain%bctr(i)%nwh = nint( vh(1) )
+            domain%bctr(i)%pwh = vh(2:3) ; domain%bctr(i)%twh = vh(4:5)
           else
-            domain%bc(i)%nwh = 0
+            domain%bctr(i)%nwh = 0
             nohist = .true.
           endif
         endif
@@ -555,7 +555,7 @@ contains
         if ( obj_darcy%trbdf2 .and. bc%type == 307 ) then
           ! the exchange history of the face (nwh pw_1 pw_2 t_1 t_2) for a continuous restart
           write(u,'(5I8,10ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, bc%s_total, bc%Tw_prev, bc%sdot, bc%beta, bc%Bpg_lag, &
-            real(bc%nwh, R8), bc%pwh, bc%twh
+            real(domain%bctr(i)%nwh, R8), domain%bctr(i)%pwh, domain%bctr(i)%twh
         else
           write(u,'(5I8,5ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, bc%s_total, bc%Tw_prev, bc%sdot, bc%beta, bc%Bpg_lag
         endif
@@ -941,7 +941,7 @@ contains
             if ( bc%type /= 306 .and. bc%type /= 307 ) cycle
             v(o+1:o+25) = [ bc%Tw_prev, bc%beta, bc%Bpg, bc%Bch, bc%hw, bc%mdot_pg, bc%mdot_ch, real(bc%seb_iter, R8), &
                             real(bc%nclamp, R8), bc%seb, bc%Bpg_lag, bc%sdot, bc%s_total, bc%rhoeUeCH0, bc%hr ]
-            if ( nv == 30 ) v(o+26:o+30) = [ real(bc%nwh, R8), bc%pwh, bc%twh ]
+            if ( nv == 30 ) v(o+26:o+30) = [ real(domain%bctr(i)%nwh, R8), domain%bctr(i)%pwh, domain%bctr(i)%twh ]
           else
             if ( bc%type /= 101 ) cycle
             v(o+1:o+3) = [ bc%q_if, bc%qm_if, bc%qh_if ]
@@ -963,7 +963,7 @@ contains
             bc%seb = v(o+13:o+20) ; bc%Bpg_lag = v(o+21) ; bc%sdot = v(o+22) ; bc%s_total = v(o+23)
             bc%rhoeUeCH0 = v(o+24) ; bc%hr = v(o+25)          ! the env values seb.txt prints (Ablation_Update_Env)
             if ( nv == 30 ) then
-              bc%nwh = nint(v(o+26)) ; bc%pwh = v(o+27:o+28) ; bc%twh = v(o+29:o+30)
+              domain%bctr(i)%nwh = nint(v(o+26)) ; domain%bctr(i)%pwh = v(o+27:o+28) ; domain%bctr(i)%twh = v(o+29:o+30)
             endif
           else
             if ( bc%type /= 101 ) cycle

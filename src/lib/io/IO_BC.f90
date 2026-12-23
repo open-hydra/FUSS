@@ -67,6 +67,7 @@ contains
 
   subroutine Allocate_BC ( domain )
     use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_darcy
     implicit none
     type(FUSS_domain_type) :: domain
     ! Local
@@ -82,6 +83,9 @@ contains
 
     domain % nbound = n
     allocate ( domain % bc ( domain % nbound ) )
+    ! the tr-bdf2 step only (tr-bdf2 without quasi-steady): its per-face values, one row per record, on every rank
+    ! (a 307 face's exchange history is restarted into it next, Setup_Ablation); not allocated otherwise
+    if ( obj_darcy%trbdf2 ) allocate ( domain % bctr ( domain % nbound ) )
     allocate ( domain % n_bf ( domain % nb, 6 ) )
     
   end subroutine Allocate_BC

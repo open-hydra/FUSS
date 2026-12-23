@@ -2293,39 +2293,39 @@ contains
         case (306)
           ! the env table at the three times (Ablation_Update_Env evaluated it at t^(n+1) into pw)
           v = domain%bc(i)%env%eval( t_n )
-          domain%bc(i)%qst(1) = v(1)
+          domain%bctr(i)%qst(1) = v(1)
           v = domain%bc(i)%env%eval( tg )
-          domain%bc(i)%qst(2) = v(1)
-          domain%bc(i)%qst(3) = domain%bc(i)%pw
+          domain%bctr(i)%qst(2) = v(1)
+          domain%bctr(i)%qst(3) = domain%bc(i)%pw
         case (307)
           ! the exchange values of the last two steps with their times (without the times the
           ! quadratic is first order): none -> the step-end value (one step), one -> the line, two -> the quadratic
-          associate ( bc => domain%bc(i) )
-            ta = bc%twh(1) ; tb = bc%twh(2)
-            bc%qst(1) = bc%pw ; qg = bc%pw
-            if ( bc%nwh >= 1 ) then
-              bc%qst(1) = bc%pwh(2)
-              if ( t1 > tb ) qg = bc%pwh(2) + ( tg - tb ) / ( t1 - tb ) * ( bc%pw - bc%pwh(2) )
+          associate ( bc => domain%bc(i), tr => domain%bctr(i) )
+            ta = tr%twh(1) ; tb = tr%twh(2)
+            tr%qst(1) = bc%pw ; qg = bc%pw
+            if ( tr%nwh >= 1 ) then
+              tr%qst(1) = tr%pwh(2)
+              if ( t1 > tb ) qg = tr%pwh(2) + ( tg - tb ) / ( t1 - tb ) * ( bc%pw - tr%pwh(2) )
             endif
-            if ( bc%nwh >= 2 .and. ta < tb .and. tb < t1 ) then
+            if ( tr%nwh >= 2 .and. ta < tb .and. tb < t1 ) then
               ! difference form about pw (the weights sum to one): exact for equal exchange values
-              qg = bc%pw + ( bc%pwh(1) - bc%pw ) * ( tg - tb ) * ( tg - t1 ) / ( ( ta - tb ) * ( ta - t1 ) ) &
-                         + ( bc%pwh(2) - bc%pw ) * ( tg - ta ) * ( tg - t1 ) / ( ( tb - ta ) * ( tb - t1 ) )
+              qg = bc%pw + ( tr%pwh(1) - bc%pw ) * ( tg - tb ) * ( tg - t1 ) / ( ( ta - tb ) * ( ta - t1 ) ) &
+                         + ( tr%pwh(2) - bc%pw ) * ( tg - ta ) * ( tg - t1 ) / ( ( tb - ta ) * ( tb - t1 ) )
             endif
             ! inside the gas table of the face cell's material (Gas_State reads the wall tensor's pressure)
             m  = nint( domain%blk(bc%b)%matID(bc%i,bc%j,bc%k) )
-            bc%qst(2) = min( max( qg, obj_pyrolysis%mat(m)%p_lev(1) ), obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) )
-            bc%qst(3) = bc%pw
+            tr%qst(2) = min( max( qg, obj_pyrolysis%mat(m)%p_lev(1) ), obj_pyrolysis%mat(m)%p_lev(obj_pyrolysis%mat(m)%Np) )
+            tr%qst(3) = bc%pw
             ! the history of the next step: once per step (this routine runs once, before the doubled first step),
             ! and only when the clock moved (the times of the quadratic stay distinct)
-            if ( bc%nwh == 0 .or. t1 > tb ) then
-              bc%pwh(1) = bc%pwh(2) ; bc%twh(1) = bc%twh(2)
-              bc%pwh(2) = bc%pw     ; bc%twh(2) = t1
-              bc%nwh    = min( bc%nwh + 1, 2 )
+            if ( tr%nwh == 0 .or. t1 > tb ) then
+              tr%pwh(1) = tr%pwh(2) ; tr%twh(1) = tr%twh(2)
+              tr%pwh(2) = bc%pw     ; tr%twh(2) = t1
+              tr%nwh    = min( tr%nwh + 1, 2 )
             endif
           end associate
         case default
-          domain%bc(i)%qst(:) = domain%bc(i)%pw
+          domain%bctr(i)%qst(:) = domain%bc(i)%pw
       end select
     enddo
 
@@ -2387,7 +2387,7 @@ contains
   !> The TR-BDF2 pressure step in the stored-gas form, in place of the backward-Euler
   !> body of Solve_Pressure when obj_darcy%trbdf2. Inside the parallel region. States 1 = (p^n, Gamma_0),
   !> 2 = stage gamma, 3 = stage 1 (= p^(n+1)); the open faces' wall values and tensors of the three states in
-  !> bc%qst(1:3), bc%gw(:,1:3). The checks of every stage solve are kept per block (TR_Check) and reduced once
+  !> bctr%qst(1:3), bctr%gw(:,1:3). The checks of every stage solve are kept per block (TR_Check) and reduced once
   !> per step (TR_Decide); the components of the 101 graph that fell back are re-solved by backward
   !> Euler from the start-of-step state (TR_Coeffs 4, Assemble_Stage mode 2 = Assemble's row), the others keep
   !> their TR-BDF2 pressure, unchanged bit for bit (identity rows, Assemble_Stage).
@@ -2619,16 +2619,16 @@ contains
       dt = domain%blk(b)%dtlocal(Im,Jm,Km)
       select case ( ic )
         case (1)
-          call Darcy_Cell_Coeffs( m, domain%bc(n)%qst(1), domain%blk(b)%TO(Im,Jm,Km), domain%blk(b)%chiO(:,Im,Jm,Km), &
+          call Darcy_Cell_Coeffs( m, domain%bctr(n)%qst(1), domain%blk(b)%TO(Im,Jm,Km), domain%blk(b)%chiO(:,Im,Jm,Km), &
                                   [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
         case (4)
           call Darcy_Cell_Coeffs( m, domain%bc(n)%pw, domain%blk(b)%TO(Im,Jm,Km), domain%blk(b)%chiO(:,Im,Jm,Km), &
                                   [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
         case default
           call TR_Predict ( domain%blk(b), m, Im, Jm, Km, merge( TR_G, 1.0d0, ic == 2 ), dt, ph, Th, chh, dG )
-          call Darcy_Cell_Coeffs( m, domain%bc(n)%qst(ic), Th, chh, [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
+          call Darcy_Cell_Coeffs( m, domain%bctr(n)%qst(ic), Th, chh, [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
       end select
-      domain%bc(n)%gw(:,sl) = Pack9( Gam )
+      domain%bctr(n)%gw(:,sl) = Pack9( Gam )
     enddo
     !$omp end do
 
@@ -3006,8 +3006,8 @@ contains
           Dir = ( Fm + 1 ) / 2
           s = real( 1 - 2 * mod(Fm,2), R8 )
           if ( Darcy_Is_Open( domain%bc(ii)%type ) ) then
-            q  = domain%bc(ii)%qst(ic)
-            Gw = Tensor9( domain%bc(ii)%gw(:,ic) )
+            q  = domain%bctr(ii)%qst(ic)
+            Gw = Tensor9( domain%bctr(ii)%gw(:,ic) )
             call Wall_Terms( domain%blk(b), 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw ), &
                              Im, Jm, Km, Fm, .true., Cw, Ew, A )
           elseif ( domain%bc(ii)%type == 101 ) then
@@ -3256,7 +3256,7 @@ contains
 
 
   !> Zero the step's b-weighted face sums of this rank's blocks -- af of the interior
-  !> faces, bc%mbar of the open faces, bc%aif of the connections; masked: of the blocks of the components that fell
+  !> faces, bctr%mbar of the open faces, bctr%aif of the connections; masked: of the blocks of the components that fell
   !> back only (their sums restart with the backward-Euler re-solve). Inside the parallel region.
   subroutine Face_Sums_Zero ( domain, masked )
     use FUSS_Advanced_Types_m
@@ -3289,8 +3289,8 @@ contains
       skip = masked
       if ( skip ) skip = .not. act(b)
       if ( skip ) cycle
-      domain%bc(n)%mbar = 0.0d0
-      domain%bc(n)%aif  = 0.0d0
+      domain%bctr(n)%mbar = 0.0d0
+      domain%bctr(n)%aif  = 0.0d0
     enddo
     !$omp end do
 
@@ -3366,11 +3366,11 @@ contains
       Im = domain%bc(n)%i ; Jm = domain%bc(n)%j ; Km = domain%bc(n)%k ; Fm = domain%bc(n)%f
       s = real( 1 - 2 * mod(Fm,2), R8 )
       if ( Darcy_Is_Open( domain%bc(n)%type ) ) then
-        q  = domain%bc(n)%qst(ic)
-        Gw = Tensor9( domain%bc(n)%gw(:,ic) )
+        q  = domain%bctr(n)%qst(ic)
+        Gw = Tensor9( domain%bctr(n)%gw(:,ic) )
         call Wall_Terms( domain%blk(b), 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw ), &
                          Im, Jm, Km, Fm, .true., Cw, Ew, A )
-        domain%bc(n)%mbar = domain%bc(n)%mbar + bwt * ( Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew )
+        domain%bctr(n)%mbar = domain%bctr(n)%mbar + bwt * ( Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew )
       elseif ( domain%bc(n)%type == 101 ) then
         q = domain%bc(n)%pg(1)
         call Connection_Terms( domain%blk(b), domain%bc(n), domain%blk(b)%gam_pg(:,Im,Jm,Km), zero9, Cw, Ew, A )
@@ -3379,8 +3379,8 @@ contains
                                domain%blk(domain%bc(n)%bs)%gam_pg(:,domain%bc(n)%is,domain%bc(n)%js,domain%bc(n)%ks), &
                                Cw, Ew, A )
         aR = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
-        domain%bc(n)%aif(1) = domain%bc(n)%aif(1) + bwt * aL
-        domain%bc(n)%aif(2) = domain%bc(n)%aif(2) + bwt * aR
+        domain%bctr(n)%aif(1) = domain%bctr(n)%aif(1) + bwt * aL
+        domain%bctr(n)%aif(2) = domain%bctr(n)%aif(2) + bwt * aR
       endif
     enddo
     !$omp end do
@@ -3410,9 +3410,9 @@ contains
       if ( Darcy_Is_Open( domain%bc(n)%type ) ) then
         Im = domain%bc(n)%i ; Jm = domain%bc(n)%j ; Km = domain%bc(n)%k
         call Face_Index( domain%bc(n)%f, Dir, Im, Jm, Km, Fi, Fj, Fk )
-        domain%bc(n)%mdot_pg = - domain%bc(n)%mbar / domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A
+        domain%bc(n)%mdot_pg = - domain%bctr(n)%mbar / domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A
       elseif ( domain%bc(n)%type == 101 .and. obj_ablation%dump_interface_flux ) then
-        domain%bc(n)%qm_if = domain%bc(n)%aif(1) + domain%bc(n)%aif(2)
+        domain%bc(n)%qm_if = domain%bctr(n)%aif(1) + domain%bctr(n)%aif(2)
       endif
     enddo
     !$omp end do
@@ -3525,7 +3525,7 @@ contains
           Im = domain%bc(ii)%i ; Jm = domain%bc(ii)%j ; Km = domain%bc(ii)%k ; Fm = domain%bc(ii)%f
           s = real( 1 - 2 * mod(Fm,2), R8 )
           if ( Darcy_Is_Open( domain%bc(ii)%type ) ) then
-            q = domain%bc(ii)%qst(1) + cin * ( domain%bc(ii)%qst(3) - domain%bc(ii)%qst(1) )   ! q_s
+            q = domain%bctr(ii)%qst(1) + cin * ( domain%bctr(ii)%qst(3) - domain%bctr(ii)%qst(1) )   ! q_s
             m = nint( domain%blk(b)%matID(Im,Jm,Km) )
             ! The gas crosses the face at the wall temperature its BC routine
             ! computed this stage (bc%Tw_face; the cell's where no wall BC set
@@ -3540,14 +3540,14 @@ contains
             call Gas_State( m, q, Tf, W, h, mu, [b, Im, Jm, Km] )
             call Face_Index( Fm, Dir, Im, Jm, Km, Fi, Fj, Fk )
             A = domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A
-            inflow = h * domain%bc(ii)%mbar
+            inflow = h * domain%bctr(ii)%mbar
             domain%blk(b)%R(Im,Jm,Km) = domain%blk(b)%R(Im,Jm,Km) - inflow
             domain%bc(ii)%edot_pg = - inflow / A
           elseif ( domain%bc(ii)%type == 101 ) then
             ! the gas enthalpy flux of the connection: Connection_Terms on the
             ! two cells' h Gamma of this stage
-            inflow = wk(b)%g(1,Im,Jm,Km) * domain%bc(ii)%aif(1) &
-                   + wk(domain%bc(ii)%bs)%g(1,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks) * domain%bc(ii)%aif(2)
+            inflow = wk(b)%g(1,Im,Jm,Km) * domain%bctr(ii)%aif(1) &
+                   + wk(domain%bc(ii)%bs)%g(1,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks) * domain%bctr(ii)%aif(2)
             domain%blk(b)%R(Im,Jm,Km) = domain%blk(b)%R(Im,Jm,Km) - inflow
             domain%bc(ii)%qh_if = inflow
           endif

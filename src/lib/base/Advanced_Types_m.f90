@@ -160,13 +160,19 @@ module FUSS_Advanced_Types_m
     ! flux BC_Connection put into the residual, and (type 2) the Darcy mass
     ! and enthalpy fluxes of the face, written to interface-flux.txt
     real(R8) :: q_if = 0d0, qm_if = 0d0, qh_if = 0d0
-    ! time-scheme = tr-bdf2 (set and read only then): an open face's wall value and wall tensor of the
-    ! step's three states n, gamma, n+1 (qst, gw), its b-weighted inflow over the step [kg/s] (mbar); a 101
-    ! record's b-weighted halves of the face flow (aif: this cell's Gamma, the neighbour's); a 307 face's last two
-    ! exchange values, their times and how many it holds (pwh, twh, nwh)
+  end type FUSS_bc_type
+
+  !> time-scheme = tr-bdf2: the per-face values of the pressure step, one row per boundary record at the record's
+  !> index (domain%bctr(i) beside domain%bc(i)), allocated only when the tr-bdf2 step runs (obj_darcy%trbdf2:
+  !> time-scheme = tr-bdf2 without quasi-steady; Allocate_BC), so that it costs no memory per record otherwise.
+  !> An open face's wall value and wall tensor of the step's three states n, gamma, n+1 (qst, gw), its b-weighted
+  !> inflow over the step [kg/s] (mbar); a 101 record's b-weighted halves of the face flow (aif: this cell's Gamma,
+  !> the neighbour's); a 307 face's last two exchange values, their times and how many it holds (pwh, twh, nwh).
+  !> The allocation gives every row these default values
+  type :: FUSS_bc_tr_type
     real(R8) :: qst(3) = 0d0, gw(9,3) = 0d0, mbar = 0d0, aif(2) = 0d0, pwh(2) = 0d0, twh(2) = 0d0
     integer  :: nwh = 0
-  end type FUSS_bc_type
+  end type FUSS_bc_tr_type
 
   !> A pair of periodic faces (201): face f of block b takes as ghost cells the cells of face fs of block bs, moved by
   !> the rigid motion x -> R x + t that takes face fs onto face f (and the cells inside face fs onto the ghost cells
@@ -193,6 +199,7 @@ module FUSS_Advanced_Types_m
     integer, dimension(:,:), allocatable             :: n_bf             ! Number of bc elements per faces per block
     type(FUSS_block_type), dimension(:), allocatable :: blk              ! Allocatable block type
     type(FUSS_bc_type),    dimension(:), allocatable :: bc               ! Allocatable bc object
+    type(FUSS_bc_tr_type), dimension(:), allocatable :: bctr             ! the tr-bdf2 step only: per bc record
     type(periodic_pair_type), dimension(:), allocatable :: per           ! Pairs of periodic faces (201), Setup_Periodic
     ! MPI local BC indices (built by build_local_bc_index)
     integer                                          :: n_local_bc = 0

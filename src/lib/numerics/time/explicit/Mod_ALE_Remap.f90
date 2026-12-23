@@ -260,7 +260,7 @@ contains
       !$omp single
       do ib = 1, domain%nbound
         if ( domain%bc(ib)%type /= 306 .or. domain%bc(ib)%b /= b ) cycle
-        call Wall_Q ( blk, domain%bc(ib), qwall(1:nq,ib) )
+        call Wall_Q ( blk, domain%bc(ib), ib, qwall(1:nq,ib) )
       enddo
       !$omp end single
 
@@ -358,9 +358,10 @@ contains
 
     !> The state a receding 306 face sweeps out of its cell (P-D3): the cell's
     !> vector with E at (T_w, p_w) and the stored gas at p_w.
-    subroutine Wall_Q ( bk, bcf, q )
+    subroutine Wall_Q ( bk, bcf, ibf, q )
       type(FUSS_block_type), intent(inout) :: bk
       type(FUSS_bc_type),    intent(in)    :: bcf
+      integer,               intent(in)    :: ibf     ! bcf's index: domain%bctr(ibf) under tr-bdf2
       real(R8), intent(out) :: q(:)
       real(R8) :: Tw
       integer  :: mm
@@ -370,7 +371,8 @@ contains
       if ( .not. ( Tw > 0.0d0 ) ) Tw = bk%T(bcf%i,bcf%j,bcf%k)
       if ( type2 ) then
         q(QP) = bcf%pw
-        if ( trh ) q(QPP) = bcf%qst(1)        ! tr-bdf2: the wall's p one step before (qst(1) = p_w at t^n); QESP: the cell's
+        ! tr-bdf2: the wall's p one step before (qst(1) = p_w at t^n); QESP: the cell's
+        if ( trh ) q(QPP) = domain%bctr(ibf)%qst(1)
         if ( qs ) then
           q(QG) = ( bk%eta_st(bcf%i,bcf%j,bcf%k) - bk%eta_prev(bcf%i,bcf%j,bcf%k) ) * bcf%pw
         else
