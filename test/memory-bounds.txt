@@ -1,4 +1,4 @@
-# code-state = baseline+chi-on-connections+root-frees-metrics+buffers-by-records
+# code-state = baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
 # the bounds of test/run_memory_gate.sh: the bytes each rank has written and holds at its peak (a block of 192 KiB or
 # more in the pages its writes touch), MiB above the floor of binary + MPI, with the allocator the gate sets; the lines
 # python3 -I test/tools/memmodel.py --bounds prints, unedited (regenerate them after any change of the model or code)
@@ -48,12 +48,12 @@ gatet2  8 other    61.4 blockwise-writes
 gate3d  1 root    277.8 blockwise-writes
 gate3d  8 root    142.3 blockwise-writes
 gate3d  8 other   126.1 blockwise-writes
-gate2d  1 root    710.3 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
-gate2d  8 root    576.9 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
-gate2d  8 other   576.9 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
-gatet2  1 root    784.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
-gatet2  8 root    625.2 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
-gatet2  8 other   626.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
-gate3d  1 root    351.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
-gate3d  8 root    202.6 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
-gate3d  8 other   202.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records
+gate2d  1 root    710.3 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+gate2d  8 root    576.9 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+gate2d  8 other   576.9 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+gatet2  1 root    784.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+gatet2  8 root    625.2 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+gatet2  8 other   626.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+gate3d  1 root    351.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+gate3d  8 root    202.6 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+gate3d  8 other   202.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local

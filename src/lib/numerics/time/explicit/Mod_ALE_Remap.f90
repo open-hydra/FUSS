@@ -408,10 +408,12 @@ contains
   end subroutine Face_Neighbour
 
 
-  !> Once (single thread): the work arrays and the 306 face map.
+  !> Once (single thread): the work arrays, sized by this rank's blocks (the remap runs over them only), and the
+  !> 306 face map.
   subroutine Remap_Setup ( domain, nq, nqm )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_ablation
+    use FUSS_Mod_MPI,        only: is_local_block
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
     integer, intent(in) :: nq, nqm
@@ -427,6 +429,7 @@ contains
     endif
     n = 0
     do b = 1, domain%nb
+      if ( .not. is_local_block(b) ) cycle
       n = max( n, domain%blk(b)%dim )
     enddo
     allocate( qo(nq, n(1), n(2), n(3)), qn(nq, n(1), n(2), n(3)), moved(n(1), n(2), n(3)) )
@@ -441,11 +444,13 @@ contains
 
 
   !> Once (single thread): per block, the receding 306 face id (0 = none)
-  !> and, for a block that has one, the bc index of the 306 face of each cell
-  !> on it (both remaps; idx is read only where f == f306(b) > 0); the ordinal
-  !> of each 306 record among them (ord306, n306).
+  !> and, for a block of this rank that has one, the bc index of the 306 face of
+  !> each cell on it (both remaps, which run over this rank's blocks; idx is read
+  !> only where f == f306(b) > 0); the ordinal of each 306 record among them
+  !> (ord306, n306).
   subroutine Map306_Setup ( domain )
     use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: is_local_block
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
     integer :: b, ib
@@ -461,12 +466,14 @@ contains
     enddo
     do b = 1, domain%nb
       if ( f306(b) == 0 ) cycle
+      if ( .not. is_local_block(b) ) cycle
       allocate( map306(b)%idx(domain%blk(b)%dim(1), domain%blk(b)%dim(2), domain%blk(b)%dim(3)) )
       map306(b)%idx = 0
     enddo
     do ib = 1, domain%nbound
       if ( domain%bc(ib)%type /= 306 ) cycle
       b = domain%bc(ib)%b
+      if ( .not. is_local_block(b) ) cycle
       map306(b)%idx(domain%bc(ib)%i, domain%bc(ib)%j, domain%bc(ib)%k) = ib
     enddo
   end subroutine Map306_Setup
