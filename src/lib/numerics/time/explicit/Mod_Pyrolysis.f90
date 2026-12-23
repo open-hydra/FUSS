@@ -84,12 +84,12 @@ contains
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_pyrolysis
     use FUSS_Lib_Pyrolysis,  only: Solid_State
-    use FUSS_Mod_MPI,        only: is_local_block, mpi_is_root
+    use FUSS_Mod_MPI,        only: is_local_block, mpi_is_root, mpi_allreduce_max_r8
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     ! Local
     integer  :: b, i, j, k, m
-    real(R8) :: tau, eps_pg, T0, dT, dchi, max_dT, max_dchi
+    real(R8) :: tau, eps_pg, T0, dT, dchi, max_dT, max_dchi, red
     real(R8), allocatable :: chi0(:), q(:)
 
     max_dT = 0.0d0 ; max_dchi = 0.0d0
@@ -136,6 +136,11 @@ contains
       enddo ; enddo ; enddo
     enddo
 
+    ! the largest over the ranks (each rank checks its own blocks), so the line does not depend on the number of ranks
+    call mpi_allreduce_max_r8 ( max_dT, red )
+    max_dT = red
+    call mpi_allreduce_max_r8 ( max_dchi, red )
+    max_dchi = red
     if ( mpi_is_root ) write(*,'(A,ES10.2,A,ES10.2)') '   Field list round-trip OK, max dT = ', max_dT, ' K, max dchi = ', max_dchi
 
   end subroutine Pyrolysis_Init_Cells

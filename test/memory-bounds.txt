@@ -1,4 +1,4 @@
-# code-state = local-frees
+# code-state = local-frees+partition-before-arrays
 # the bounds of test/run_memory_gate.sh: the bytes each rank has written and holds at its peak (a block of 192 KiB or
 # more in the pages its writes touch), MiB above the floor of binary + MPI, with the allocator the gate sets; the lines
 # python3 -I test/tools/memmodel.py --bounds prints, unedited (regenerate them after any change of the model or code)
@@ -48,3 +48,12 @@ gatet2  8 other    62.8 blockwise-writes
 gate3d  1 root    277.8 blockwise-writes
 gate3d  8 root    142.3 blockwise-writes
 gate3d  8 other   126.1 blockwise-writes
+gate2d  1 root    710.3 local-frees+partition-before-arrays
+gate2d  8 root    493.5 local-frees+partition-before-arrays
+gate2d  8 other   471.7 local-frees+partition-before-arrays
+gatet2  1 root    784.5 local-frees+partition-before-arrays
+gatet2  8 root    535.3 local-frees+partition-before-arrays
+gatet2  8 other   487.2 local-frees+partition-before-arrays
+gate3d  1 root    351.5 local-frees+partition-before-arrays
+gate3d  8 root    165.9 local-frees+partition-before-arrays
+gate3d  8 other   148.1 local-frees+partition-before-arrays

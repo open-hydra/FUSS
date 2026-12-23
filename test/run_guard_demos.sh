@@ -645,6 +645,9 @@ demo_on "$BASE_ABL_PYRO" abl_pw_outside_gas 1 "lies outside the gas table of the
     "FILE:INPUT/env_demo.dat:$ABL_ENV_HDR
 0.0 2.0e6 0.1 2.0e6 0.0 1.0 0.0 300.0
 1.0e6 2.0e6 0.1 2.0e6 0.0 1.0 0.0 300.0"
+# An edit of the initial field: VALUE becomes the last value of ic.tec (the matID of the last cell, 20, the ablating
+# face's cell in demo_base and demo_base_pyro)
+IC_LAST="L = open('INPUT/ic.tec').read().rstrip('\n').split('\n'); L[-1] = ' VALUE'; open('INPUT/ic.tec', 'w').write('\n'.join(L) + '\n')"
 # exit 3: the solve. A p_w inside the gas table but outside the B' table's p range clamps the lookup;
 # bprime-out-of-range = abort stops there. rhoeUeCH0 1e9 with two Newton iterations cannot converge.
 demo_on "$BASE_ABL_PYRO" abl_bprime_abort 1 "the B' table query left the table (bprime-out-of-range = abort)" \
@@ -674,6 +677,10 @@ demo_on "$BASE_ABL" abl_receding_coupled 1 "recedes (law = nodeshift) and owns a
 # a second material in the receding block: phase.txt, a copy of the properties zone, the last cell's matID
 demo_on "$BASE_ABL" abl_multimat       1 "holds more than one material" \
     "PY:p = 'INPUT/phase.txt'; open(p, 'a').write('mat2 1\n'); s = open('INPUT/properties.dat').read().split('\n'); open('INPUT/properties.dat', 'a').write('\n'.join(['ZONE T=\"mat2\"'] + s[3:]) + '\n'); L = open('INPUT/ic.tec').read().rstrip('\n').split('\n'); L[-1] = ' 2.000000000000000E+00'; open('INPUT/ic.tec', 'w').write('\n'.join(L) + '\n')"
+# a matID that is not finite in the receding block: the check of the initial field's values refuses it (on one grid level it
+# runs after the checks of bc.txt, which leave such a block to it), not the rule of one material
+demo_on "$BASE_ABL" abl_receding_matid_nan 1 "holds a value that is not finite (NaN or infinity): matID of block 1" \
+    "PY:${IC_LAST/VALUE/NaN}"
 # a volumetric source in the receding block: INPUT/st.tec from ic.tec's nodes, qvol 1e3 W/m3 in every cell
 demo_on "$BASE_ABL" abl_qvol           1 "has a volumetric source qvol" \
     "PY:L = open('INPUT/ic.tec').read().split('\n'); nn = 21 * 2 * 2; out = [' VARIABLES =\"x\" \"y\" \"z\" qvol', L[1].replace('[4-5]=CELLCENTERED', '[4]=CELLCENTERED')] + L[2:2 + 3 * nn] + [' 1.000000000000000E+03'] * 20; open('INPUT/st.tec', 'w').write('\n'.join(out) + '\n')"

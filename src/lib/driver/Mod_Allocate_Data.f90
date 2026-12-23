@@ -4,16 +4,69 @@ module FUSS_Mod_Allocate_Data
   
   implicit none
   private
-  public :: Setup_Data_Structure, Allocate_Block, deallocate_remote_computation_data
+  public :: Setup_Block_Geometry, Setup_Data_Structure, Allocate_Block, deallocate_remote_computation_data
 
 contains
 
+  !> The blocks and their nodes, on every rank, from the initial field: before the boundary conditions and the
+  !> partition, which read the dimensions and the nodes only (one grid level; with multigrid Setup_Data_Structure
+  !> builds them with the other arrays, before the partition).
+  subroutine Setup_Block_Geometry ( domain, IOfield )
+    use FUSS_Advanced_Types_m
+    use Lib_ORION_data
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    type(ORION_data), intent(in)          :: IOfield
+    ! Local
+    integer :: b, d
+
+    call Allocate_Blocks ( domain, IOfield )
+    do b = 1, domain%nb
+      allocate( domain%blk(b)%node( 0:domain%blk(b)%dim(1), 0:domain%blk(b)%dim(2), 0:domain%blk(b)%dim(3) ) )
+      domain%blk(b)%node = FUSS_vector_3D_type( [0.0_R8, 0.0_R8, 0.0_R8] )
+      do d = 1, 3
+        domain%blk(b)%node(0:IOfield%block(b)%Ni,0:IOfield%block(b)%Nj,0:IOfield%block(b)%Nk)%c(d) &
+        = IOfield%block(b)%mesh(d,0:,0:,0:)
+      enddo
+    enddo
+
+  end subroutine Setup_Block_Geometry
+
+
+  !> domain%blk(1:nb) and the ijk dimensions of each block (domain is the FUSS-alias of IOfield).
+  subroutine Allocate_Blocks ( domain, IOfield )
+    use FUSS_Advanced_Types_m
+    use Lib_ORION_data
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    type(ORION_data), intent(in)          :: IOfield
+    ! Local
+    integer :: b, nblocks
+
+    nblocks = size ( IOfield%block )
+    allocate( domain%blk( 1:nblocks ) )
+    domain%nb = nblocks
+    do b = 1, nblocks
+      domain%blk(b)%dim(1) = IOfield%block(b)%Ni
+      domain%blk(b)%dim(2) = IOfield%block(b)%Nj
+      domain%blk(b)%dim(3) = IOfield%block(b)%Nk
+    enddo
+
+  end subroutine Allocate_Blocks
+
+
+  !> The arrays of the blocks and the initial state copied from IOfield. A block of this rank gets every array; a
+  !> block of another rank (after the partition, one grid level) only what this rank reads of it (Allocate_Remote_
+  !> Block). Before the partition (multigrid) every block is this rank's, and the blocks and their nodes are built
+  !> here, as Setup_Block_Geometry builds them otherwise.
   subroutine Setup_Data_Structure ( domain, IOfield )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_io, obj_pyrolysis, obj_darcy
     use FUSS_Global_m
     use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Init_Cells
     use FUSS_Mod_Darcy,      only: Darcy_Init_Cells
+    use FUSS_Mod_MPI,        only: is_local_block
+    use FUSS_Mod_GhostExchange, only: connection_source_boxes
     use Lib_ORION_data
     
     implicit none
@@ -21,32 +74,39 @@ contains
     type(ORION_data), intent(inout)       :: IOfield
     ! Local
     integer :: b, d, r, nblocks
+    logical :: nodes_read
+    logical, allocatable :: keep_T(:), keep_gam(:), keep_dir(:)
+    integer, allocatable :: blo(:,:), bhi(:,:)
    
-    ! Domain is the FUSS-alias of IOfield
-    nblocks = size ( IOfield%block )
-    allocate( domain%blk( 1:nblocks ) )
-    domain%nb = nblocks
-
-    ! Define the ijk dimensions of each block
-    do b = 1, nblocks
-      domain%blk(b)%dim(1) = IOfield%block(b)%Ni
-      domain%blk(b)%dim(2) = IOfield%block(b)%Nj
-      domain%blk(b)%dim(3) = IOfield%block(b)%Nk
-    enddo
+    nodes_read = allocated ( domain%blk )
+    if ( .not. nodes_read ) call Allocate_Blocks ( domain, IOfield )
+    nblocks = domain%nb
+    if ( any( [( .not. is_local_block(b), b = 1, nblocks )] ) ) then
+      call Remote_Keep_Masks ( domain, keep_T, keep_gam, keep_dir )
+      allocate( blo(3, nblocks), bhi(3, nblocks) )
+      call connection_source_boxes ( domain, blo, bhi )
+    endif
     
     ! IOfield holds T, matID and qvol in every block, and the pyrolysis and Darcy slots when enabled (Read_vtk_tec
     ! allocates 3 + nchi + ndar variables and stops on an initial condition with fewer than two)
 
     do b = 1, nblocks
 
+      if ( .not. is_local_block(b) ) then
+        call Allocate_Remote_Block ( domain, b, keep_T(b), keep_gam(b), keep_dir(b), blo(:,b), bhi(:,b), IOfield )
+        cycle
+      endif
+
       ! Allocate domain block
       call Allocate_Block ( domain%blk(b), domain%blk(b)%dim )
       
       ! Import domain-block nodes from orion-field
-      do d = 1, 3
-        domain%blk(b)%node(0:IOfield%block(b)%Ni,0:IOfield%block(b)%Nj,0:IOfield%block(b)%Nk)%c(d) &
-        = IOfield%block(b)%mesh(d,0:,0:,0:)
-      enddo
+      if ( .not. nodes_read ) then
+        do d = 1, 3
+          domain%blk(b)%node(0:IOfield%block(b)%Ni,0:IOfield%block(b)%Nj,0:IOfield%block(b)%Nk)%c(d) &
+          = IOfield%block(b)%mesh(d,0:,0:,0:)
+        enddo
+      endif
       ! Import domain-block primitives from orion-field variables
       domain%blk(b)%T(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
       = IOfield%block(b)%vars(1, 1:,1:,1:)
@@ -84,9 +144,9 @@ contains
           = IOfield%block(b)%vars(10+obj_pyrolysis%nsub, 1:,1:,1:)
         endif
       endif
-      domain%time = obj_io%IOtime
 
     enddo
+    domain%time = obj_io%IOtime
 
     ! Darcy state of the initial field: the equation-of-
     ! state coefficient, the stored gas and the history. BEFORE the pyrolysis
@@ -97,6 +157,52 @@ contains
     if ( obj_pyrolysis%enabled ) call Pyrolysis_Init_Cells ( domain )
 
   end subroutine Setup_Data_Structure
+
+
+  !> A block of another rank, after the partition: what this rank reads of it, as deallocate_remote_computation_data
+  !> leaves it (the nodes exist already, Setup_Block_Geometry): T and matID of a chimera donor of a receiver of this
+  !> rank (and its face metrics, unwritten), the bounding box of the source cells of its gam_pg (Darcy), the box of
+  !> the face metrics of its 306 faces (nodeshift), the node displacements (nodeshift).
+  subroutine Allocate_Remote_Block ( domain, b, keep_T, keep_gam, keep_dir, blo, bhi, IOfield )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m,    only: obj_mesh_motion, obj_darcy
+    use FUSS_Global_m
+    use Lib_ORION_data
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in)                   :: b
+    logical, intent(in)                   :: keep_T, keep_gam, keep_dir
+    integer, intent(in)                   :: blo(3), bhi(3)   ! the box of the source cells (connection_source_boxes)
+    type(ORION_data), intent(in)          :: IOfield
+    ! Local
+    integer :: ni, nj, nk, i, j, k
+
+    ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2) ; nk = domain%blk(b)%dim(3)
+    if ( obj_mesh_motion%enabled .and. trim(obj_mesh_motion%law) == 'nodeshift' ) then
+      allocate( domain%blk(b)%node_disp( 0:ni, 0:nj, 0:nk ) )
+      do k = 0, nk ; do j = 0, nj ; do i = 0, ni
+        domain%blk(b)%node_disp(i,j,k)%c = 0.0_R8
+      enddo ; enddo ; enddo
+    endif
+    if ( keep_T ) then
+      allocate( domain%blk(b)%T( 1-gc:ni+gc, 1-gc:nj+gc, 1-gc:nk+gc ) )
+      allocate( domain%blk(b)%matID, mold = domain%blk(b)%T )
+      domain%blk(b)%T     = 0.0_R8
+      domain%blk(b)%matID = 0.0_R8
+      domain%blk(b)%T(1:ni,1:nj,1:nk)     = IOfield%block(b)%vars(1, 1:,1:,1:)
+      domain%blk(b)%matID(1:ni,1:nj,1:nk) = IOfield%block(b)%vars(2, 1:,1:,1:)
+      allocate( domain%blk(b)%dir(1)%f (0:ni, nj, nk) )
+      allocate( domain%blk(b)%dir(2)%f (ni, 0:nj, nk) )
+      allocate( domain%blk(b)%dir(3)%f (ni, nj, 0:nk) )
+    else if ( keep_dir ) then
+      call Keep_306_Dir_Boxes ( domain, b )
+    endif
+    if ( keep_gam .and. obj_darcy%enabled ) then
+      allocate( domain%blk(b)%gam_pg( 9, blo(1):bhi(1), blo(2):bhi(2), blo(3):bhi(3) ) )
+      domain%blk(b)%gam_pg = 0.0_R8
+    endif
+
+  end subroutine Allocate_Remote_Block
 
 
   subroutine Allocate_Block( blk, nijk )
@@ -110,11 +216,13 @@ contains
     ! Local
     integer :: ni, nj, nk, fl, i, j, k
     type(field_entry_t) :: e
+    logical :: new_node
 
     ni = nijk(1) ; nj = nijk(2) ; nk = nijk(3)
 
-    ! Metrics
-    allocate( blk % node ( 0:ni, 0:nj, 0:nk ) )
+    ! Metrics (the nodes: unless Setup_Block_Geometry read them)
+    new_node = .not. allocated( blk % node )
+    if ( new_node ) allocate( blk % node ( 0:ni, 0:nj, 0:nk ) )
 
     ! The ALE bookkeeping (previous-step volumes, swept volumes), needed only by
     ! a moving mesh. Allocated on demand so a static run carries no extra memory.
@@ -172,7 +280,7 @@ contains
     blk % M     = FUSS_tensor_3D_type( reshape([0.0_R8,0.0_R8,0.0_R8, &
                                                 0.0_R8,0.0_R8,0.0_R8, &
                                                 0.0_R8,0.0_R8,0.0_R8], [3,3]) )
-    blk % node  = FUSS_vector_3D_type( [0.0_R8, 0.0_R8, 0.0_R8] )
+    if ( new_node ) blk % node  = FUSS_vector_3D_type( [0.0_R8, 0.0_R8, 0.0_R8] )
 
     blk % T       = 0.0_R8
     blk % TO      = 0.0_R8
@@ -267,22 +375,17 @@ contains
   end subroutine Allocate_Block
   
 
-  subroutine deallocate_remote_computation_data(domain)
+  !> Which blocks of other ranks this rank keeps arrays of (every rank, after the partition and the boundary
+  !> conditions): keep_T the chimera donors of its receivers, keep_gam the source blocks of its connections under the
+  !> Darcy closure, keep_dir the 306 owners under nodeshift.
+  subroutine Remote_Keep_Masks ( domain, needs_remote_T, needs_remote_gam, needs_remote_dir )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_mesh_motion
     use FUSS_Mod_MPI, only: is_local_block
-    use FUSS_Mod_GhostExchange, only: connection_source_boxes
-    use FUSS_Lib_BC_Fluxes, only: Face_Index
-    use FUSS_Field_List_m, only: Field_List_Count, Field_List_Get, field_entry_t
-
     implicit none
-    type(FUSS_domain_type), intent(inout) :: domain
-    integer :: b, d, i, c, fl, fi(3)
-    integer :: blo(3, domain%nb), bhi(3, domain%nb), flo(3, 3), fhi(3, 3)
-    type(field_entry_t) :: e
-    logical, allocatable :: needs_remote_T(:), needs_remote_gam(:), needs_remote_dir(:)
-    real(R8), allocatable :: gbox(:,:,:,:)
-    type(FUSS_f_metrics_type), allocatable :: fbox(:,:,:)
+    type(FUSS_domain_type), intent(in) :: domain
+    logical, allocatable, intent(out) :: needs_remote_T(:), needs_remote_gam(:), needs_remote_dir(:)
+    integer :: b, i, c
 
     ! Build mask of remote blocks whose T and matID (and dir) must be kept:
     !  - chimera (102): remote donors of a receiver block this rank owns.
@@ -315,7 +418,6 @@ contains
       if (is_local_block(domain%bc(i)%b) .and. .not. is_local_block(domain%bc(i)%bs)) &
         needs_remote_gam(domain%bc(i)%bs) = .true.
     end do
-    call connection_source_boxes(domain, blo, bhi)
 
     ! A receding ablating wall (law = nodeshift): a remote block owning 306
     ! faces keeps its face metrics, where Allgather_306_State puts each face's current area
@@ -327,6 +429,59 @@ contains
         if (domain%bc(i)%type == 306) needs_remote_dir(domain%bc(i)%b) = .true.
       end do
     end if
+
+  end subroutine Remote_Keep_Masks
+
+
+  !> The face metrics of a 306 owner of another rank under nodeshift: per direction, the bounding box of its 306 faces,
+  !> zeroed, where Allgather_306_State writes each face's area and normal before the nodal averages read them; a
+  !> direction without 306 faces freed.
+  subroutine Keep_306_Dir_Boxes ( domain, b )
+    use FUSS_Advanced_Types_m
+    use FUSS_Lib_BC_Fluxes, only: Face_Index
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: b
+    integer :: i, d, fi(3), flo(3, 3), fhi(3, 3)
+    type(FUSS_f_metrics_type), allocatable :: fbox(:,:,:)
+
+    flo = huge(1); fhi = -huge(1)
+    do i = 1, domain%nbound
+      if (domain%bc(i)%type /= 306) cycle
+      if (domain%bc(i)%b /= b) cycle
+      call Face_Index(domain%bc(i)%f, d, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, fi(1), fi(2), fi(3))
+      flo(:,d) = min(flo(:,d), fi)
+      fhi(:,d) = max(fhi(:,d), fi)
+    end do
+    do d = 1, 3
+      if (any(fhi(:,d) < flo(:,d))) then
+        if (allocated(domain%blk(b)%dir(d)%f)) deallocate(domain%blk(b)%dir(d)%f)
+      else
+        allocate(fbox(flo(1,d):fhi(1,d), flo(2,d):fhi(2,d), flo(3,d):fhi(3,d)))
+        fbox = FUSS_f_metrics_type( [0.0_R8, 0.0_R8, 0.0_R8], 0.0_R8 )
+        call move_alloc(fbox, domain%blk(b)%dir(d)%f)
+      end if
+    end do
+
+  end subroutine Keep_306_Dir_Boxes
+
+
+  subroutine deallocate_remote_computation_data(domain)
+    use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: is_local_block
+    use FUSS_Mod_GhostExchange, only: connection_source_boxes
+    use FUSS_Field_List_m, only: Field_List_Count, Field_List_Get, field_entry_t
+
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer :: b, d, fl
+    integer :: blo(3, domain%nb), bhi(3, domain%nb)
+    type(field_entry_t) :: e
+    logical, allocatable :: needs_remote_T(:), needs_remote_gam(:), needs_remote_dir(:)
+    real(R8), allocatable :: gbox(:,:,:,:)
+
+    call Remote_Keep_Masks ( domain, needs_remote_T, needs_remote_gam, needs_remote_dir )
+    call connection_source_boxes(domain, blo, bhi)
 
     do b = 1, domain%nb
       if (is_local_block(b)) cycle
@@ -408,26 +563,7 @@ contains
           if (allocated(domain%blk(b)%dir(d)%f)) deallocate(domain%blk(b)%dir(d)%f)
         end do
       else if (.not. needs_remote_T(b)) then
-        ! the 306 owner under nodeshift: per direction, the bounding box of its 306 faces, zeroed, where
-        ! Allgather_306_State writes each face's area and normal before the nodal averages read them
-        flo = huge(1); fhi = -huge(1)
-        do i = 1, domain%nbound
-          if (domain%bc(i)%type /= 306) cycle
-          if (domain%bc(i)%b /= b) cycle
-          call Face_Index(domain%bc(i)%f, d, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, fi(1), fi(2), fi(3))
-          flo(:,d) = min(flo(:,d), fi)
-          fhi(:,d) = max(fhi(:,d), fi)
-        end do
-        do d = 1, 3
-          if (.not. allocated(domain%blk(b)%dir(d)%f)) cycle
-          if (any(fhi(:,d) < flo(:,d))) then
-            deallocate(domain%blk(b)%dir(d)%f)
-          else
-            allocate(fbox(flo(1,d):fhi(1,d), flo(2,d):fhi(2,d), flo(3,d):fhi(3,d)))
-            fbox = FUSS_f_metrics_type( [0.0_R8, 0.0_R8, 0.0_R8], 0.0_R8 )
-            call move_alloc(fbox, domain%blk(b)%dir(d)%f)
-          end if
-        end do
+        call Keep_306_Dir_Boxes ( domain, b )
       end if
     end do
 

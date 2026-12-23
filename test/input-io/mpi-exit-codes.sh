@@ -1,8 +1,9 @@
 #!/bin/bash
 # MPIExitCodes: with two ranks every error stop ends the run with exit code 1, the STOP line of both ranks where the
 # decision is collective, and no hang. The errors: an input error found by rank 0 (broadcast), a bc.txt error (every
-# rank reads it), an initial-condition read error on rank 1 only (MPMD: its folder has no ic.tec), a value of rank 1's
-# initial condition that is not finite, the reading of input.ini during the run with ini-error = stop, a thin block next to a connection.
+# rank reads it), an initial-condition read error on rank 1 only (MPMD: its folder has no ic.tec), a value that is not
+# finite in a block of rank 1 (written as a run on one rank writes it), the reading of input.ini during the run with
+# ini-error = stop, a thin block next to a connection.
 #   usage: mpi-exit-codes.sh <FUSS binary> <work folder>
 BIN=$(readlink -f "$1"); WORK=$(readlink -m "$2"); source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -29,18 +30,19 @@ base bc; sed -i '1s/302/303/; 2s/.*/ 750.0, 0.0,/' "$WORK/bc/INPUT/bc.txt"; run 
 base ic-a; cp -a "$WORK/ic-a" "$WORK/ic-b"; rm "$WORK/ic-b/INPUT/ic.tec"; mpmd "$WORK/ic-a" "$WORK/ic-b"
 both ic-read ic-a 'reading input file.*\(rank 1\)'
 
-# 4. a cell of the initial condition of rank 1 is not finite
-base nan-a; cp -a "$WORK/nan-a" "$WORK/nan-b"
-python3 - "$WORK/nan-b/INPUT/ic.tec" <<'PY'
-import sys
+# 4. a cell of block 2 (rank 1's) is not finite: rank 1 finds it in its blocks and writes it as a run on one rank does
+# (the block, the cell, no rank)
+base nan-a
+python3 - "$WORK/nan-a/INPUT/ic.tec" <<'PY'
+import sys, re
 f = sys.argv[1]; L = open(f).read().split('\n')
-# find the first value after the nodal coordinates: the header zone lines give I, J, K of the first zone
-import re
-m = re.search(r'I=(\d+), J=(\d+), K=(\d+)', L[1]); ni, nj, nk = map(int, m.groups())
-L[2 + 3 * ni * nj * nk + 5] = ' NaN'
+# the second zone's header gives its I, J, K; its temperatures follow its nodal coordinates (one value per line)
+z = [n for n, l in enumerate(L) if l.lstrip().startswith('ZONE')][1]
+m = re.search(r'I=(\d+), J=(\d+), K=(\d+)', L[z]); ni, nj, nk = map(int, m.groups())
+L[z + 1 + 3 * ni * nj * nk + 5] = ' NaN'
 open(f, 'w').write('\n'.join(L))
 PY
-mpmd "$WORK/nan-a" "$WORK/nan-b"; both ic-nan nan-a 'holds a value that is not finite.*\(rank 1\)'
+run "$WORK/nan-a" 2; both ic-nan nan-a 'holds a value that is not finite \(NaN or infinity\): T of block 2, cell i, j, k = 6, 1, 1$'
 
 # 5. input.ini read again with ini-error = stop and a rule broken: both ranks stop at the reading
 base runtime; setkey "$WORK/runtime" iter-threshold 600; setkey "$WORK/runtime" ini-error stop FUSS-IO

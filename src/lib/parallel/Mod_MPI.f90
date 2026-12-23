@@ -43,7 +43,7 @@ module FUSS_Mod_MPI
   !> message per block, posted in increasing block order on both sides, so one tag per gather
   !> matches the k-th receive from a rank with the k-th block that rank sends.
   integer, parameter :: TAG_BLOCK_GATHER = 15, TAG_SEGMENT_GATHER = 16
-  public :: mpi_abort_all, mpi_stop_all, mpi_stop_if_any, stop_from_thread
+  public :: mpi_abort_all, mpi_stop_all, mpi_stop_if_any, mpi_stop_first, stop_from_thread
   public :: check_mpi_error
   public :: fuss_abort, fuss_abort_in_thread, fuss_abort_check
   public :: mpi_barrier_all
@@ -945,6 +945,28 @@ contains
     call mpi_stop_all(message)
 
   end subroutine mpi_stop_if_any
+
+
+  !> Stop of the ranks on an error that each rank looks for in its own blocks, named as a run on one rank names it:
+  !> every rank calls this routine with key = the position of its first finding in the scan order of a run on one rank
+  !> (huge(1.0_R8): none; integer values, exact below 2**53). The smallest key decides; the rank that holds it (the
+  !> lowest, when the blocks are on every rank) writes detail without a rank, the text of a run on one rank, then every
+  !> rank stops together with mpi_stop_all(message). Without an error it returns after one MPI_ALLREDUCE. Not for
+  !> OpenMP regions.
+  subroutine mpi_stop_first(key, message, detail)
+    real(R8),         intent(in) :: key       !< The position of this rank's first finding, huge(1.0_R8) for none
+    character(len=*), intent(in) :: message   !< The line of the stop, as mpi_stop_all gives it
+    character(len=*), intent(in) :: detail    !< What this rank found first
+    ! Local
+    real(R8) :: kmin, first
+
+    call mpi_allreduce_min_r8(key, kmin)
+    if (kmin >= huge(1.0_R8)) return
+    call mpi_allreduce_min_r8(merge(real(mpi_rank_, R8), huge(1.0_R8), key == kmin), first)
+    if (key == kmin .and. nint(first) == mpi_rank_) write(*,'(A)') trim(detail)
+    call mpi_stop_all(message)
+
+  end subroutine mpi_stop_first
 
 
   !> Stop of the process from inside an OpenMP parallel region (the time step state check), where no MPI call is allowed

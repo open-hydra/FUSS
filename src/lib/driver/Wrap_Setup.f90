@@ -15,7 +15,7 @@ contains
     use FUSS_Load_Table,           only: Load_Table
     use FUSS_Assign_Setup,         only: Assign_Setup
     use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution
-    use FUSS_Mod_Allocate_Data,    only: Setup_Data_Structure, deallocate_remote_computation_data
+    use FUSS_Mod_Allocate_Data,    only: Setup_Block_Geometry, Setup_Data_Structure, deallocate_remote_computation_data
     use FUSS_Mod_Multigrid,        only: Setup_Multigrid, Restriction
     use FUSS_IO_BC,                only: Setup_BC
     use FUSS_Mod_Metrics,          only: Setup_Metrics
@@ -101,15 +101,19 @@ contains
       'and a restart goes on from the time of its solution. To start from this solution, use it as the initial '// &
       'condition: INPUT/ic.* with newrun = true.' )
 
-    ! Allocation of data structures and copy solution from IOfield.
-    call Setup_Data_Structure ( simulation%domain(1), simulation%IOfield(1) )
-    ! Every value that the initial condition gives the domain is finite, before the state is tested and the coarse
-    ! levels are built from it
-    call Check_IC_Values ( simulation%domain(1) )
-    call Check_State ( simulation%domain(1) )
-
-    ! With multigrid, allocate Grid and IOfield 2,...,MGL
-    if ( obj_multigrid%MGL > 1 ) then
+    if ( obj_multigrid%MGL == 1 ) then
+      ! One grid level: the blocks and their nodes now, which the boundary conditions and the partition read; the
+      ! arrays after the partition, whole for this rank's blocks only (Setup_Data_Structure below)
+      call Setup_Block_Geometry ( simulation%domain(1), simulation%IOfield(1) )
+    else
+      ! Multigrid builds the coarse levels from every fine block on every rank: the arrays of every block before the
+      ! partition. Allocation of data structures and copy solution from IOfield.
+      call Setup_Data_Structure ( simulation%domain(1), simulation%IOfield(1) )
+      ! Every value that the initial condition gives the domain is finite, before the state is tested and the coarse
+      ! levels are built from it
+      call Check_IC_Values ( simulation%domain(1) )
+      call Check_State ( simulation%domain(1) )
+      ! Allocate Grid and IOfield 2,...,MGL
       call Setup_Multigrid ( simulation )
     end if
 
@@ -147,6 +151,14 @@ contains
         reshape([(simulation%domain(1)%blk(ios)%dim(1:3), ios=1, simulation%domain(1)%nb)], &
                 [3, simulation%domain(1)%nb]), &
         'INPUT/'//trim(FUSS_phase_prefix)//trim(obj_io%decomposition_map))
+    end if
+
+    if ( obj_multigrid%MGL == 1 ) then
+      ! The arrays of the blocks, whole for this rank's blocks, and the copy of the solution from IOfield; then every
+      ! value that the initial condition gives the domain is finite, before the state is tested
+      call Setup_Data_Structure ( simulation%domain(1), simulation%IOfield(1) )
+      call Check_IC_Values ( simulation%domain(1) )
+      call Check_State ( simulation%domain(1) )
     end if
 
     call allocate_exchange_schedules(obj_multigrid%MGL)
@@ -421,26 +433,41 @@ contains
     !> stops the run at set-up, with the place of the value. Not_Finite reads the bits of each value, an operation on
     !> integers that raises no floating-point exception: a test by comparison would stop a build that traps the invalid
     !> operations (the DEBUG build) with SIGFPE at the first such operation on the value, and -ffast-math cannot fold the
-    !> test away. Each rank checks the values it holds; the ranks decide together (mpi_stop_if_any), the first rank that
-    !> found a value writes it, and every rank stops: exit code 1, in every build. Under time-scheme = tr-bdf2 also the
+    !> test away. Each rank checks the blocks it holds; the ranks decide together (mpi_stop_first): the first value in
+    !> the order of a run on one rank (block, then its nodes, its cells, its history cells) is written, as that run
+    !> writes it, and every rank stops: exit code 1, in every build. Under time-scheme = tr-bdf2 also the
     !> three history columns of a restart (p_prev, eta_st_prev, dt_prev; -1 where the file carries none).
     subroutine Check_IC_Values ( domain )
       use FUSS_Advanced_Types_m
       use FUSS_Finite_m, only: Not_Finite
-      use FUSS_Mod_MPI,  only: mpi_stop_if_any
+      use FUSS_Mod_MPI,  only: mpi_stop_first, is_local_block
       implicit none
       type(FUSS_domain_type), intent(in) :: domain
       ! Local
       character(len=1), parameter :: axis(3) = ['x', 'y', 'z']
       character(len=hlen) :: what
-      integer :: b, i, j, k, d
+      integer :: b, i, j, k, d, ni, nj
+      real(R8) :: key, wpart, base(0:2)
 
+      ! the scan position: ((b - 1) 3 + part) wpart + the index in the part (0 nodes, 1 cells, 2 history cells), wpart
+      ! the largest part (3 values per node)
+      wpart = 0.0_R8
+      do b = 1, domain%nb
+        wpart = max( wpart, 3.0_R8 * real( product( domain%blk(b)%dim + 1 ), R8 ) )
+      enddo
       what = ''
+      key = huge(1.0_R8)
       blocks: do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) cycle
+        ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2)
+        do d = 0, 2
+          base(d) = ( real(b - 1, R8) * 3 + d ) * wpart
+        enddo
         do k = 0, domain%blk(b)%dim(3); do j = 0, domain%blk(b)%dim(2); do i = 0, domain%blk(b)%dim(1)
           do d = 1, 3
             if ( Not_Finite( domain%blk(b)%node(i,j,k)%c(d) ) ) then
               write(what,'(3A,I0,A,2(I0,A),I0)') 'coordinate ', axis(d), ' of block ', b, ', node i, j, k = ', i, ', ', j, ', ', k
+              key = base(0) + ( ( real(k, R8) * (nj + 1) + j ) * (ni + 1) + i ) * 3 + d - 1
               exit blocks
             endif
           enddo
@@ -448,12 +475,15 @@ contains
         do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
           if ( Not_Finite( domain%blk(b)%T(i,j,k) ) ) then
             write(what,'(A,I0,A,2(I0,A),I0)') 'T of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+            key = base(1) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3
             exit blocks
           elseif ( Not_Finite( domain%blk(b)%matID(i,j,k) ) ) then
             write(what,'(A,I0,A,2(I0,A),I0)') 'matID of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+            key = base(1) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 1
             exit blocks
           elseif ( Not_Finite( domain%blk(b)%qvol(i,j,k) ) ) then
             write(what,'(A,I0,A,2(I0,A),I0)') 'qvol of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+            key = base(1) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 2
             exit blocks
           endif
         enddo; enddo; enddo
@@ -461,48 +491,58 @@ contains
           do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
             if ( Not_Finite( domain%blk(b)%p_prev(i,j,k) ) ) then
               write(what,'(A,I0,A,2(I0,A),I0)') 'p_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              key = base(2) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3
               exit blocks
             elseif ( Not_Finite( domain%blk(b)%eta_st_prev(i,j,k) ) ) then
               write(what,'(A,I0,A,2(I0,A),I0)') 'eta_st_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              key = base(2) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 1
               exit blocks
             elseif ( Not_Finite( domain%blk(b)%dt_prev(i,j,k) ) ) then
               write(what,'(A,I0,A,2(I0,A),I0)') 'dt_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              key = base(2) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 2
               exit blocks
             endif
           enddo; enddo; enddo
         endif
       enddo blocks
 
-      call mpi_stop_if_any ( len_trim(what) > 0, 'initial condition error (see above)', &
+      call mpi_stop_first ( key, 'initial condition error (see above)', &
         '[ERROR] '//trim(obj_io%nameinit)//' holds a value that is not finite (NaN or infinity): '//trim(what) )
 
     end subroutine Check_IC_Values
 
 
     !> The initial field must be admissible: every matID a table index, every T inside the table. Each rank checks the
-    !> field it read; the ranks decide together (mpi_stop_if_any), the first rank that found a cell writes it.
+    !> blocks it holds; the ranks decide together (mpi_stop_first): the first cell in the order of a run on one rank
+    !> (block, then its cells, matID before T) is written, as that run writes it.
     subroutine Check_State ( domain )
       use FUSS_Advanced_Types_m
       use FUSS_Config_Types_m, only: obj_table
-      use FUSS_Mod_MPI, only: mpi_stop_if_any
+      use FUSS_Mod_MPI, only: mpi_stop_first, is_local_block
       use ir_precision, only: str
       implicit none
       type(FUSS_domain_type), intent(in) :: domain
       ! Local
-      integer :: b, i, j, k, m
-      real(R8) :: T
-      logical :: found
+      integer :: b, i, j, k, m, ni, nj
+      real(R8) :: T, key, wpart
       character(len=hlen) :: detail
 
-      found = .false.
+      ! the scan position: (b - 1) wpart + 2 x the cell's index in the block (+ 1 for T), wpart = 2 x the most cells
+      wpart = 0.0_R8
+      do b = 1, domain%nb
+        wpart = max( wpart, 2.0_R8 * real( product( domain%blk(b)%dim ), R8 ) )
+      enddo
+      key = huge(1.0_R8)
       detail = ''
       blocks: do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) cycle
+        ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2)
         do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
           m = nint ( domain%blk(b)%matID(i,j,k) )
           if (m < 1 .or. m > obj_table%n) then
             write(detail,'(A,4I6,A)') ' [ERROR] initial condition: matID '//trim(str(.true.,m))// &
               ' at b, i, j, k:', b, i, j, k, ' is not a material of properties.dat (1..'//trim(str(.true.,obj_table%n))//')'
-            found = .true.
+            key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 2
             exit blocks
           endif
           T = domain%blk(b)%T(i,j,k)
@@ -510,13 +550,13 @@ contains
             write(detail,'(A,4I6,A,ES12.4,A)') ' [ERROR] initial condition at b, i, j, k:', b, i, j, k, &
               '  T =', T, ' K, outside the properties table ['//trim(str(.true.,obj_table%Tmin))//', '// &
               trim(str(.true.,obj_table%Tmax))//') K'
-            found = .true.
+            key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 2 + 1
             exit blocks
           endif
         enddo; enddo; enddo
       enddo blocks
 
-      call mpi_stop_if_any ( found, 'initial condition outside the properties table', detail )
+      call mpi_stop_first ( key, 'initial condition outside the properties table', detail )
 
     end subroutine Check_State
 
@@ -961,12 +1001,13 @@ contains
 
     !> bc.txt-level rules of the ablating wall 306, with or without pyrolysis (root, after Check_BC).
     subroutine Check_Ablation ( domain, has_error )
+      use FUSS_Finite_m, only: Not_Finite
       implicit none
       type(FUSS_domain_type), intent(in) :: domain
       logical, intent(out) :: has_error
-      logical :: bad
+      logical :: bad, usable
       integer :: i, r, m, fo
-      real(R8) :: v(8)
+      real(R8) :: v(8), x
 
       bad = .false.
       ! (the MPI refusal is lifted: ablating walls run under MPI)
@@ -1018,7 +1059,16 @@ contains
             cycle
           endif
           m = 0
-          if ( obj_pyrolysis%enabled ) m = nint( domain%blk(bc%b)%matID(bc%i,bc%j,bc%k) )
+          ! root's IOfield (the cell's matID as read): the block arrays exist only after the partition, and so do the
+          ! checks of the initial field (Check_IC_Values, Check_State), which refuse a value that is not finite or not a
+          ! material. Until then the value indexes nothing: a cell whose value is not one of the pyrolysis materials is
+          ! skipped here (finiteness tested in a statement of its own: nint of a NaN is undefined)
+          if ( obj_pyrolysis%enabled ) then
+            x = simulation%IOfield(1)%block(bc%b)%vars(2,bc%i,bc%j,bc%k)
+            usable = .not. Not_Finite( x )
+            if ( usable ) usable = x >= 0.5d0 .and. x < size( obj_pyrolysis%mat ) + 0.5d0
+            if ( usable ) m = nint( x )
+          endif
           do r = 1, bc%env%nrow
             v(1) = bc%env%time(r)
             v(2:8) = bc%env%var(:,r)
@@ -1062,6 +1112,7 @@ contains
     !> bc.txt-level rules of a RECEDING mesh (law = nodeshift), with or without pyrolysis (root, after Check_Ablation). The node-
     !> map rules (a) and (b) need the surface-node map and are Setup_Recession's.
     subroutine Check_Ablation_BC_Topology ( domain, has_error )
+      use FUSS_Finite_m, only: Not_Finite
       implicit none
       type(FUSS_domain_type), intent(in) :: domain
       logical, intent(out) :: has_error
@@ -1116,14 +1167,19 @@ contains
       enddo
       do b = 1, domain%nb
         if ( face_of(b) == 0 ) cycle
-        associate ( blk => domain%blk(b) )
-          m0 = blk%matID(1,1,1)
-          if ( any( blk%matID(1:blk%dim(1),1:blk%dim(2),1:blk%dim(3)) /= m0 ) ) then
+        ! root's IOfield (matID and qvol as read, vars 2 and 3): the block arrays exist only after the partition, and so
+        ! does the check of the initial field that refuses a value that is not finite (Check_IC_Values): a block that
+        ! holds one is not judged here, so that it gets that refusal
+        if ( any( Not_Finite( simulation%IOfield(1)%block(b)%vars(2:3,1:domain%blk(b)%dim(1),1:domain%blk(b)%dim(2), &
+                                                                1:domain%blk(b)%dim(3)) ) ) ) cycle
+        associate ( blk => domain%blk(b), vars => simulation%IOfield(1)%block(b)%vars )
+          m0 = vars(2,1,1,1)
+          if ( any( vars(2,1:blk%dim(1),1:blk%dim(2),1:blk%dim(3)) /= m0 ) ) then
             write(*,'(A,I0,A)') ' [ERROR] block ', b, ' recedes (law = nodeshift) and holds more than one material: '// &
               'matID is not remapped, so a receding block must be single-material.'
             bad = .true.
           endif
-          if ( any( blk%qvol(1:blk%dim(1),1:blk%dim(2),1:blk%dim(3)) /= 0.0d0 ) ) then
+          if ( any( vars(3,1:blk%dim(1),1:blk%dim(2),1:blk%dim(3)) /= 0.0d0 ) ) then
             write(*,'(A,I0,A)') ' [ERROR] block ', b, ' recedes (law = nodeshift) and has a volumetric source qvol: '// &
               'qvol stays attached to the cells and is not remapped.'
             bad = .true.
