@@ -487,6 +487,10 @@ contains
     end select
     entry_size = ncomp * gc
 
+    ! A field without components (chi when no material has a reaction) carries nothing: it gets no buffers and
+    ! no requests, and every call on its halo returns at once, as on a rank without a neighbour (ncomp is the
+    ! same on every rank, so no rank posts a message for it)
+    if (entry_size == 0) return
     if (ghost_sched%n_send == 0 .and. ghost_sched%n_recv == 0) return
 
     allocate(h%send_buf(entry_size * max(ghost_sched%n_send, 1)))
@@ -609,7 +613,11 @@ contains
     do i = 2, n
       tmp = list(i)
       j = i - 1
-      do while (j >= 1 .and. list(j)%remote_rank > tmp%remote_rank)
+      ! the index test in a statement of its own: Fortran may evaluate both operands of .and., so a joined test
+      ! would read list(0)
+      do
+        if (j < 1) exit
+        if (list(j)%remote_rank <= tmp%remote_rank) exit
         list(j+1) = list(j)
         j = j - 1
       end do
