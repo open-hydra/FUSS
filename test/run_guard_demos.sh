@@ -975,10 +975,9 @@ demo_on "$ROOT/test/pyrolysis/darcy/periodic_static" periodic_aniso 1 "is not in
     "PYRO:K_v 1.6e-11 0 0 0 1.6e-11 0 0 0 3.2e-11" "PYRO:K_c 2e-11 0 0 0 2e-11 0 0 0 4e-11"
 
 # ---------------------------------------------------------------------------
-# A left-handed block (plan 14 S9d, D-S9d-6): MIRROR_Z mirrors N040 (z -> -z in INPUT/ic.tec, whose nodes FUSS reads, and
-# in MESH/mesh.tec), so that every cell has a negative signed volume. Ours' interior metrics (MORPH) refuse the block, as
-# before S9d (upstream accepts a consistently left-handed block: O-LEFT-HANDED); the message must now say that the
-# block is left-handed and how to fix it.
+# A left-handed block: MIRROR_Z mirrors N040 (z -> -z in INPUT/ic.tec, whose nodes FUSS reads, and in MESH/mesh.tec),
+# so that every cell has a negative signed volume. The interior metrics (MORPH) take the block's sign from its first
+# cell and accept a block numbered left-handed, as upstream does: the run must go to its end.
 # ---------------------------------------------------------------------------
 MIRROR_Z='import re
 # INPUT/ic.tec (the node coordinates FUSS reads, IO_Solution) and MESH/mesh.tec: z -> -z in every zone, by toggling the sign
@@ -999,7 +998,30 @@ def mirror(p):
     open(p, "w").write("\n".join(out))
 mirror("INPUT/ic.tec")
 mirror("MESH/mesh.tec")'
-demo_on "$BASE" left_handed_block 1 "is left-handed in (i, j, k)" "PY:$MIRROR_Z"
+demo_on "$BASE" left_handed_block 0 "Elapsed" "PY:$MIRROR_Z"
+
+# A cell turned against its block inside its corners: TWIST writes, on the skewed_3D deck, one block of 1 x 1 x 2 cells,
+# a cube and above it the box whose top face, a 1.5 x 0.5 rectangle, is turned half a turn. Its eight corner Jacobians
+# are positive (at least 3/4 of the cube's), so the folded-cell check passes it; the determinant of its mean edges is
+# -1/16 of the cube's, of the other sign. MORPH refuses the cell, and the run stops with the block and the cell.
+TWIST='H = 0.05
+def node(i, j, k):
+    if k < 2:
+        return (i * H, j * H, k * H)
+    return (0.5 * H - (i - 0.5) * 1.5 * H, 0.5 * H - (j - 0.5) * 0.5 * H, 2 * H)
+pts = [node(i, j, k) for k in range(3) for j in range(2) for i in range(2)]
+zone = " ZONE  T = %s, I=2, J=2, K=3, DATAPACKING=BLOCK, VARLOCATION=(%s), SOLUTIONTIME=0.0, STRANDID = 0\n"
+xyz = [" %.15E" % p[d] for d in range(3) for p in pts]
+open("MESH/mesh.tec", "w").write(" VARIABLES =\"x\" \"y\" \"z\"\n" + zone % ("Block1", "[1-3]=NODAL") + "\n".join(xyz) + "\n")
+open("INPUT/ic.tec", "w").write(" VARIABLES =\"x\" \"y\" \"z\" T matID\n" + zone % ("B1-SP", "[1-3]=NODAL,[4-5]=CELLCENTERED")
+                                + "\n".join(xyz + [" %.15E" % 1300.0] * 2 + [" %.15E" % 1.0] * 2) + "\n")
+bc = []
+for face in range(1, 7):
+    for k in (1, 2):
+        if face <= 4 or (face == 5 and k == 1) or (face == 6 and k == 2):
+            bc += ["%8d%8d%8d%8d%8d%8d" % (1, 1, 1, k, face, 302), "    %.15E," % 1000.0]
+open("INPUT/bc.txt", "w").write("\n".join(bc) + "\n")'
+demo_on "$ROOT/test/numerics-features/skewed_3D" twisted_cell 1 "at block 1, cell (1,1,2)" "PY:$TWIST"
 
 # f3401c5 (plan 14 S1): a temperature past the end of properties.dat stops the run (code 3 until
 # plan 14 S6) instead of reading past the table. The table is cut 2 K above the initial field's

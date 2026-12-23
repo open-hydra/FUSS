@@ -488,7 +488,7 @@ contains
 
     ! Degenerate cell: |det| against the product of the lengths of the rows of A, its bound (Hadamard's inequality:
     ! equal for an orthogonal cell, whatever its stretching). A ghost cell of the first layer behind a chimera face must
-    ! also keep the sign and the size of det of the first cell, to 1e-12 (a block may be left-handed: Compute_Norm_Area
+    ! also keep the sign and the size of det of the first cell, to 1e-12 (a block may be left-handed: MORPH
     ! takes the orientation of the normals from its first cell): a row of A that rounding leaves tiny but still in its
     ! direction passes the first test, not this one. A mesh error, or ghost cells extrapolated from a wall-thin first cell
     ! whose coordinates were read back in single precision.
