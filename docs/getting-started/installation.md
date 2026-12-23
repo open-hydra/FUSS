@@ -135,8 +135,11 @@ configures its own tree, `build-mpi/`, and builds executables of its own, `bin/F
   names) and with `-fallow-argument-mismatch` (gfortran 10 and later reject one MPI routine called with a scalar and
   with an array).
 - In this build and in the serial one, `src/lib/numerics/space/Lib_Stencil_Metrics.f90` is compiled with
-  `-ffp-contract=off` (gfortran): the two builds contracted its face-metric arithmetic into fused multiply-adds
-  differently, and the MPI binary on one rank then differed from the serial binary in the last bits on skewed meshes.
+  `-fno-lto` (gfortran): through link-time optimisation the two builds inlined and contracted its face-metric
+  arithmetic into fused multiply-adds differently, and the MPI binary on one rank then differed from the serial
+  binary in the last bits on skewed meshes. Compiled outside link-time optimisation the file gives the same machine
+  code in both builds (measured on the objects of gfortran 12); that the two binaries then agree on one rank is
+  measured on the test cases, not a property of the code.
 - `test/check_build_config.sh --preset mpi` checks `build-mpi/` against the preset; without `--preset` it checks
   `build/` against `default`.
 

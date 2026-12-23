@@ -530,3 +530,16 @@ every case here starts from its initial condition.
     for the pressures.
   - **How measured:** `run_regression.sh -p 1` on a fresh preset build, compared with the previous record row by row;
     `-m 1 -k` (FUSS-mpi at one rank) writes the same 2076 rows.
+- **2026-12-23, `src/lib/numerics/space/Lib_Stencil_Metrics.f90` compiled with `-fno-lto` instead of
+  `-ffp-contract=off` (gfortran). 2076 rows.** 95 rows changed in 27 of the 83 cases, 1981 identical, none added or
+  removed.
+  - **Why:** the file's face-metric arithmetic is now contracted into fused multiply-adds as in every other file; it is
+    compiled outside link-time optimisation, so that the default and the MPI builds make the same machine code of it.
+  - **How large:** on each case's own scale, the largest move is 5.2e-12 (`mdot_pg` in `darcy/periodic_static`); 3
+    cases move some quantity by more than 1e-13 of its scale (`darcy/periodic_static` and `periodic_static1`,
+    `ablation/periodic_receding`), the other 24 by less. No number quoted in the V&V pages moves, and the V&V
+    figures are unchanged. The smoothing case's two-block run now takes the Darcy sweep counts of the one-block run
+    at every step, the branch its README describes: seam 1.0e-16 m and T 5.9e-13 of the maximum (were 1.38e-12 m and
+    1.13e-9, the one-sweep branch).
+  - **How measured:** `run_regression.sh -p 1` on a fresh preset build, compared with the previous record row by row;
+    `-m 1 -k` (FUSS-mpi at one rank) writes the same 2076 rows.

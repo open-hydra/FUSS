@@ -31,12 +31,16 @@ IF(USE_MPI)
 ENDIF(USE_MPI)
 
 # Lib_Stencil_Metrics computes the face metrics of the diffusive fluxes (at set-up, and after every step of a moving
-# mesh). gfortran contracts its routine Face_Inverse into fused multiply-adds differently in the default and in the
-# MPI build (29 and 32 of them), so the MPI binary on one rank did not give the serial binary's bytes on skewed
-# meshes. Without contraction in this one file both builds compute the same metric. It is set-up and per-step
-# metric code, not a hot loop.
+# mesh). Through link-time optimisation gfortran inlined and contracted its routine Face_Inverse differently in the
+# default and in the MPI build (29 and 32 fused multiply-adds in the linked binaries), so the MPI binary on one rank
+# did not give the serial binary's bytes on skewed meshes. Compiled without link-time optimisation the file gives the
+# same machine code in both builds (gfortran 12: the two objects hold the same code and data bytes and the same
+# relocations, 23 fused multiply-adds in Face_Inverse), and contraction is left as in every other file. On the cases
+# where it was compared, the MPI binary on one rank then gives the serial binary's bytes, and the serial binary the
+# bytes of a build with no option for this file. These are identities measured on those cases, not an equivalence of
+# the code: a change of this file or of the compiler is measured again.
 IF(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
-    set_source_files_properties(numerics/space/Lib_Stencil_Metrics.f90 PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+    set_source_files_properties(numerics/space/Lib_Stencil_Metrics.f90 PROPERTIES COMPILE_OPTIONS -fno-lto)
 ENDIF()
 
 # The TecIO switch is ORION's (USE_TECIO). Without TecIO ORION stops with exit
