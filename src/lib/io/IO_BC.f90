@@ -50,10 +50,11 @@ contains
       call Read_BCfile ( domain(m) % bc, domain(m) % n_bf, m, dims )
       deallocate ( dims )
 
-      ! Pyrolysis: the ghost chi stencil of every BC
-      ! entry is allocated and zeroed here; it is filled at connections.
+      ! Pyrolysis: the ghost chi stencil of every connection (101) record is allocated and zeroed here;
+      ! Fill_Ghost_chi fills it and Connection_Fluxes reads it, no other record does
       if ( obj_pyrolysis%enabled ) then
         do i = 1, domain(m) % nbound
+          if ( domain(m) % bc(i) % type /= 101 ) cycle
           if ( allocated(domain(m) % bc(i) % chig) ) deallocate( domain(m) % bc(i) % chig )
           allocate( domain(m) % bc(i) % chig( obj_pyrolysis%nsub ) )
           domain(m) % bc(i) % chig = 0.0d0

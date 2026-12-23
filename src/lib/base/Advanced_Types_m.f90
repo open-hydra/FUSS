@@ -56,7 +56,7 @@ module FUSS_Advanced_Types_m
     ! not whatever the heap held (BC 303's never-assigned qw was such a read).
     real(R8)                   :: volg(2) = 0d0                             ! Ghost cell volume
     real(R8)                   :: Tg(6) = 0d0, matIDg = 0d0                 ! Ghost cell primitive stencil
-    real(R8), allocatable      :: chig(:)                                   ! Ghost chi stencil (nsub): allocated and zeroed with pyrolysis on
+    real(R8), allocatable      :: chig(:)                                   ! Ghost chi stencil (nsub): with pyrolysis, allocated and zeroed on 101 records only
     real(R8)                   :: pg(6) = 0d0                               ! Ghost gas-pressure stencil: filled by Fill_Ghost_p as Tg is
     integer                    :: ni(2)                                     ! BC chimera
     integer, allocatable       :: donorID(:,:)                              ! BC chimera
