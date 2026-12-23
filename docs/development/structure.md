@@ -201,11 +201,19 @@ sequenceDiagram
     Setup->>Setup: Load_Pyrolysis_Tables (pyrolysis.dat, virgin/char/gas.dat, if [FUSS-Pyrolysis])
     Setup->>Setup: Assign_Setup (schemes, procedure pointers)
     Setup->>Setup: Read_IC (ic.tec, st.tec or restart file)
-    Setup->>Setup: Setup_Data_Structure
-    Setup->>Setup: Setup_Ablation (bc306-state.dat on restart)
-    Setup->>Setup: Setup_Multigrid (if levels > 1)
-    Setup->>Setup: Setup_BC (bc.txt, and bc2.txt ... on coarse levels)
-    Setup->>Setup: partition_blocks, exchange schedules, Fill_matIDg
+    alt one grid level
+        Setup->>Setup: Setup_Block_Geometry (the blocks and their nodes)
+    else levels > 1
+        Setup->>Setup: Setup_Data_Structure, Check_IC_Values, Check_State, Setup_Cell_State
+        Setup->>Setup: Setup_Multigrid
+    end
+    Setup->>Setup: Setup_BC (bc.txt, and bc2.txt ... on coarse levels), Check_BC
+    Setup->>Setup: Setup_Ablation (bc306-state.dat on restart), Setup_Recession
+    Setup->>Setup: partition_blocks
+    opt one grid level
+        Setup->>Setup: Setup_Data_Structure (this rank's blocks), Check_IC_Values, Check_State, Setup_Cell_State
+    end
+    Setup->>Setup: exchange schedules, Fill_matIDg
     Setup->>Setup: Setup_Metrics (every level; fits each periodic pair's rigid motion)
     Setup->>Setup: Check_Periodic_Permeability (201 faces, gas-closure = type2)
     Setup->>Setup: Setup_Probes, Setup_Output_Solution, Initialize_Wall_File

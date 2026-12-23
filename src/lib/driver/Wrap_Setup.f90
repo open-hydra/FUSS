@@ -16,7 +16,7 @@ contains
     use FUSS_Assign_Setup,         only: Assign_Setup
     use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution, Share_Read_IC
     use FUSS_Mod_Allocate_Data,    only: Setup_Block_Geometry, Setup_Data_Structure, deallocate_remote_computation_data, &
-                                         Root_Reads_IC
+                                         Root_Reads_IC, Setup_Cell_State
     use FUSS_Mod_Multigrid,        only: Setup_Multigrid, Restriction
     use FUSS_IO_BC,                only: Setup_BC
     use FUSS_Mod_Metrics,          only: Setup_Metrics
@@ -118,9 +118,11 @@ contains
       ! partition. Allocation of data structures and copy solution from IOfield.
       call Setup_Data_Structure ( simulation%domain(1), simulation%IOfield(1) )
       ! Every value that the initial condition gives the domain is finite, before the state is tested and the coarse
-      ! levels are built from it
+      ! levels are built from it; then the Darcy and pyrolysis state of the cells, which reads the material tables at
+      ! each cell's matID and T that Check_State has accepted
       call Check_IC_Values ( simulation%domain(1) )
       call Check_State ( simulation%domain(1) )
+      call Setup_Cell_State ( simulation%domain(1) )
       ! Allocate Grid and IOfield 2,...,MGL
       call Setup_Multigrid ( simulation )
     end if
@@ -163,10 +165,13 @@ contains
 
     if ( obj_multigrid%MGL == 1 ) then
       ! The arrays of the blocks, whole for this rank's blocks, and the copy of the solution from IOfield; then every
-      ! value that the initial condition gives the domain is finite, before the state is tested
+      ! value that the initial condition gives the domain is finite, before the state is tested; then the Darcy and
+      ! pyrolysis state of the cells, which reads the material tables at each cell's matID and T that Check_State has
+      ! accepted (every rank stops together at a refusal, before its own cells are set up)
       call Setup_Data_Structure ( simulation%domain(1), simulation%IOfield(1) )
       call Check_IC_Values ( simulation%domain(1) )
       call Check_State ( simulation%domain(1) )
+      call Setup_Cell_State ( simulation%domain(1) )
     end if
 
     call allocate_exchange_schedules(obj_multigrid%MGL)
@@ -453,9 +458,10 @@ contains
     !> integers that raises no floating-point exception: a test by comparison would stop a build that traps the invalid
     !> operations (the DEBUG build) with SIGFPE at the first such operation on the value, and -ffast-math cannot fold the
     !> test away. Each rank checks the blocks it holds; the ranks decide together (mpi_stop_first): the first value in
-    !> the order of a run on one rank (block, then its nodes, its cells, its history cells) is written, as that run
-    !> writes it, and every rank stops: exit code 1, in every build. Under time-scheme = tr-bdf2 also the
-    !> three history columns of a restart (p_prev, eta_st_prev, dt_prev; -1 where the file carries none).
+    !> the order of a run on one rank (block, then its nodes, its cells, the gas pressure of its cells, its history
+    !> cells) is written, as that run writes it, and every rank stops: exit code 1, in every build. Under the pressure
+    !> model a restart's gas pressure p_pg (on a new run p-init, not a value of the file), and under time-scheme =
+    !> tr-bdf2 the three history columns of a restart (p_prev, eta_st_prev, dt_prev; -1 where the file carries none).
     subroutine Check_IC_Values ( domain )
       use FUSS_Advanced_Types_m
       use FUSS_Finite_m, only: Not_Finite
@@ -466,10 +472,12 @@ contains
       character(len=1), parameter :: axis(3) = ['x', 'y', 'z']
       character(len=hlen) :: what
       integer :: b, i, j, k, d, ni, nj
-      real(R8) :: key, wpart, base(0:2)
+      real(R8) :: key, wpart, base(0:3)
+      logical :: restart_p
 
-      ! the scan position: ((b - 1) 3 + part) wpart + the index in the part (0 nodes, 1 cells, 2 history cells), wpart
-      ! the largest part (3 values per node)
+      ! the scan position: ((b - 1) 4 + part) wpart + the index in the part (0 nodes, 1 cells, 2 gas pressure, 3 history
+      ! cells), wpart the largest part (3 values per node)
+      restart_p = obj_darcy%enabled .and. .not. obj_sim_param%newrun
       wpart = 0.0_R8
       do b = 1, domain%nb
         wpart = max( wpart, 3.0_R8 * real( product( domain%blk(b)%dim + 1 ), R8 ) )
@@ -479,8 +487,8 @@ contains
       blocks: do b = 1, domain%nb
         if ( .not. is_local_block(b) ) cycle
         ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2)
-        do d = 0, 2
-          base(d) = ( real(b - 1, R8) * 3 + d ) * wpart
+        do d = 0, 3
+          base(d) = ( real(b - 1, R8) * 4 + d ) * wpart
         enddo
         do k = 0, domain%blk(b)%dim(3); do j = 0, domain%blk(b)%dim(2); do i = 0, domain%blk(b)%dim(1)
           do d = 1, 3
@@ -506,19 +514,28 @@ contains
             exit blocks
           endif
         enddo; enddo; enddo
+        if ( restart_p ) then
+          do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
+            if ( Not_Finite( domain%blk(b)%p_pg(i,j,k) ) ) then
+              write(what,'(A,I0,A,2(I0,A),I0)') 'p_pg of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              key = base(2) + ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1
+              exit blocks
+            endif
+          enddo; enddo; enddo
+        endif
         if ( obj_darcy%trbdf2 .and. allocated( domain%blk(b)%p_prev ) ) then
           do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
             if ( Not_Finite( domain%blk(b)%p_prev(i,j,k) ) ) then
               write(what,'(A,I0,A,2(I0,A),I0)') 'p_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
-              key = base(2) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3
+              key = base(3) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3
               exit blocks
             elseif ( Not_Finite( domain%blk(b)%eta_st_prev(i,j,k) ) ) then
               write(what,'(A,I0,A,2(I0,A),I0)') 'eta_st_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
-              key = base(2) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 1
+              key = base(3) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 1
               exit blocks
             elseif ( Not_Finite( domain%blk(b)%dt_prev(i,j,k) ) ) then
               write(what,'(A,I0,A,2(I0,A),I0)') 'dt_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
-              key = base(2) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 2
+              key = base(3) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 2
               exit blocks
             endif
           enddo; enddo; enddo
@@ -531,12 +548,14 @@ contains
     end subroutine Check_IC_Values
 
 
-    !> The initial field must be admissible: every matID a table index, every T inside the table. Each rank checks the
-    !> blocks it holds; the ranks decide together (mpi_stop_first): the first cell in the order of a run on one rank
-    !> (block, then its cells, matID before T) is written, as that run writes it.
+    !> The initial field must be admissible: every matID a table index, every T inside the table and, under pyrolysis,
+    !> inside the Newton bracket of the cell's material (the range of the pyrolysis tables that the set-up of the cells
+    !> reads at T). Each rank checks the blocks it holds; the ranks decide together (mpi_stop_first): the first cell in
+    !> the order of a run on one rank (block, then its cells, matID before T before the bracket) is written, as that
+    !> run writes it, and every rank stops before any rank sets up its cells.
     subroutine Check_State ( domain )
       use FUSS_Advanced_Types_m
-      use FUSS_Config_Types_m, only: obj_table
+      use FUSS_Config_Types_m, only: obj_table, obj_pyrolysis
       use FUSS_Mod_MPI, only: mpi_stop_first, is_local_block
       use ir_precision, only: str
       implicit none
@@ -546,10 +565,11 @@ contains
       real(R8) :: T, key, wpart
       character(len=hlen) :: detail
 
-      ! the scan position: (b - 1) wpart + 2 x the cell's index in the block (+ 1 for T), wpart = 2 x the most cells
+      ! the scan position: (b - 1) wpart + 3 x the cell's index in the block (+ 1 for T, + 2 for the bracket), wpart =
+      ! 3 x the most cells
       wpart = 0.0_R8
       do b = 1, domain%nb
-        wpart = max( wpart, 2.0_R8 * real( product( domain%blk(b)%dim ), R8 ) )
+        wpart = max( wpart, 3.0_R8 * real( product( domain%blk(b)%dim ), R8 ) )
       enddo
       key = huge(1.0_R8)
       detail = ''
@@ -561,7 +581,7 @@ contains
           if (m < 1 .or. m > obj_table%n) then
             write(detail,'(A,4I6,A)') ' [ERROR] initial condition: matID '//trim(str(.true.,m))// &
               ' at b, i, j, k:', b, i, j, k, ' is not a material of properties.dat (1..'//trim(str(.true.,obj_table%n))//')'
-            key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 2
+            key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3
             exit blocks
           endif
           T = domain%blk(b)%T(i,j,k)
@@ -569,13 +589,23 @@ contains
             write(detail,'(A,4I6,A,ES12.4,A)') ' [ERROR] initial condition at b, i, j, k:', b, i, j, k, &
               '  T =', T, ' K, outside the properties table ['//trim(str(.true.,obj_table%Tmin))//', '// &
               trim(str(.true.,obj_table%Tmax))//') K'
-            key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 2 + 1
+            key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 1
             exit blocks
+          endif
+          if ( obj_pyrolysis%enabled ) then
+            if ( T < obj_pyrolysis%mat(m)%T_brk_lo .or. T > obj_pyrolysis%mat(m)%T_brk_hi ) then
+              write(detail,'(2A,A,4I6,A,F10.3,A,I0,A,I0,A)') &
+                ' [ERROR] pyrolysis: initial temperature outside the Newton bracket of its material', new_line('a'), &
+                '         b, i, j, k =', b, i, j, k, '  T = ', T, '  bracket [', obj_pyrolysis%mat(m)%T_brk_lo, ', ', &
+                obj_pyrolysis%mat(m)%T_brk_hi, '] K'
+              key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 2
+              exit blocks
+            endif
           endif
         enddo; enddo; enddo
       enddo blocks
 
-      call mpi_stop_first ( key, 'initial condition outside the properties table', detail )
+      call mpi_stop_first ( key, 'initial condition error (see above)', detail )
 
     end subroutine Check_State
 

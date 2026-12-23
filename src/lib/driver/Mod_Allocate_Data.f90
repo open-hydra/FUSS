@@ -4,7 +4,7 @@ module FUSS_Mod_Allocate_Data
   
   implicit none
   private
-  public :: Setup_Block_Geometry, Setup_Data_Structure, Allocate_Block, deallocate_remote_computation_data
+  public :: Setup_Block_Geometry, Setup_Data_Structure, Setup_Cell_State, Allocate_Block, deallocate_remote_computation_data
   public :: Root_Reads_IC
 
 contains
@@ -100,13 +100,12 @@ contains
   !> The arrays of the blocks and the initial state copied from IOfield. A block of this rank gets every array; a
   !> block of another rank (after the partition, one grid level) only what this rank reads of it (Allocate_Remote_
   !> Block). Before the partition (multigrid) every block is this rank's, and the blocks and their nodes are built
-  !> here, as Setup_Block_Geometry builds them otherwise.
+  !> here, as Setup_Block_Geometry builds them otherwise. The Darcy and pyrolysis state of the cells follows the checks
+  !> of the copied state (Setup_Cell_State).
   subroutine Setup_Data_Structure ( domain, IOfield )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_io, obj_pyrolysis, obj_darcy
     use FUSS_Global_m
-    use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Init_Cells
-    use FUSS_Mod_Darcy,      only: Darcy_Init_Cells
     use FUSS_Mod_MPI,        only: is_local_block, mpi_is_root, mpi_size_, block_owner, mpi_bcast_integer, &
                                    mpi_send_to_rank, mpi_recv_from_root, message_count
     use FUSS_Mod_GhostExchange, only: connection_source_boxes
@@ -226,14 +225,6 @@ contains
     endif
     domain%time = obj_io%IOtime
 
-    ! Darcy state of the initial field: the equation-of-
-    ! state coefficient, the stored gas and the history. BEFORE the pyrolysis
-    ! caches, whose field-list round trip (T -> E -> T) reads the stored gas.
-    if ( obj_darcy%enabled ) call Darcy_Init_Cells ( domain )
-    ! Property caches from (T, chi), the initial-condition range check and the
-    ! field-list round-trip self-check.
-    if ( obj_pyrolysis%enabled ) call Pyrolysis_Init_Cells ( domain )
-
   contains
 
     !> Block b's values from rank 0: rank 0 sends the block's variables to its rank and T, matID to each rank that keeps
@@ -275,6 +266,28 @@ contains
     end subroutine Free_Values
 
   end subroutine Setup_Data_Structure
+
+
+  !> The Darcy and pyrolysis state of the cells of this rank's blocks, from the initial state Setup_Data_Structure
+  !> copied. Both take each cell's matID as an index of the material tables and read the pyrolysis tables at its T: the
+  !> caller runs them after the checks of the initial field (Check_IC_Values, Check_State in Wrap_Setup), which refuse,
+  !> on every rank together, a matID that is not finite or not a material and, under pyrolysis, a T outside the Newton
+  !> bracket of the cell's material.
+  subroutine Setup_Cell_State ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_pyrolysis, obj_darcy
+    use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Init_Cells
+    use FUSS_Mod_Darcy,      only: Darcy_Init_Cells
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+
+    ! Darcy state of the initial field: the equation-of-state coefficient, the stored gas and the history. BEFORE the
+    ! pyrolysis caches, whose field-list round trip (T -> E -> T) reads the stored gas.
+    if ( obj_darcy%enabled ) call Darcy_Init_Cells ( domain )
+    ! Property caches from (T, chi) and the field-list round-trip self-check
+    if ( obj_pyrolysis%enabled ) call Pyrolysis_Init_Cells ( domain )
+
+  end subroutine Setup_Cell_State
 
 
   !> A block of another rank, after the partition: what this rank reads of it, as deallocate_remote_computation_data

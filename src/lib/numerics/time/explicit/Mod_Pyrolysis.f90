@@ -77,9 +77,8 @@ contains
   end subroutine Pyrolysis_Assign_Setup
 
 
-  !> Caches of every cell from (T, chi), the initial-condition bracket check,
-  !> and the field-list round-trip self-check. Called from
-  !> Setup_Data_Structure once T, matID and chi are in place.
+  !> Caches of every cell from (T, chi) and the field-list round-trip self-check. Called from
+  !> Setup_Cell_State once T, matID and chi are in place and Check_State has accepted them.
   subroutine Pyrolysis_Init_Cells ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_pyrolysis
@@ -100,18 +99,8 @@ contains
       do k = 1, domain%blk(b)%dim(3)
       do j = 1, domain%blk(b)%dim(2)
       do i = 1, domain%blk(b)%dim(1)
+        ! a material of the tables with T inside its Newton bracket: Check_State refused every other cell before
         m = nint( domain%blk(b)%matID(i,j,k) )
-        if ( m < 1 .or. m > obj_pyrolysis%nmat ) then
-          write(*,'(A,4I6)') ' [ERROR] pyrolysis: matID outside the material list at b, i, j, k =', b, i, j, k
-          call fuss_abort ( 1 )
-        endif
-        if ( domain%blk(b)%T(i,j,k) < obj_pyrolysis%mat(m)%T_brk_lo .or. &
-             domain%blk(b)%T(i,j,k) > obj_pyrolysis%mat(m)%T_brk_hi ) then
-          write(*,'(A)') ' [ERROR] pyrolysis: initial temperature outside the Newton bracket of its material'
-          write(*,'(A,4I6,A,F10.3,A,I0,A,I0,A)') '         b, i, j, k =', b, i, j, k, '  T = ', domain%blk(b)%T(i,j,k), &
-            '  bracket [', obj_pyrolysis%mat(m)%T_brk_lo, ', ', obj_pyrolysis%mat(m)%T_brk_hi, '] K'
-          call fuss_abort ( 1 )
-        endif
         call Solid_State( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), &
                           domain%blk(b)%rho_s(i,j,k), domain%blk(b)%cp_s(i,j,k), domain%blk(b)%k_s(i,j,k), tau, eps_pg )
 

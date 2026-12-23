@@ -38,6 +38,7 @@ BASE_PYRO="$ROOT/test/pyrolysis/energy_audit"
 BASE_ABL="$ROOT/test/pyrolysis/ablation/demo_base"
 BASE_ABL_PYRO="$ROOT/test/pyrolysis/ablation/demo_base_pyro"
 BASE_ABL_2BLK="$ROOT/test/pyrolysis/ablation/demo_base_2blk"
+BASE_DARCY_2BLK="$ROOT/test/pyrolysis/darcy/mass_balance_1d_2x"   # two blocks of 200 cells, type 2, no ablating face
 BASE_R5="$ROOT/test/moving-mesh/conjugate_receding"
 BASE_PER="$ROOT/test/moving-mesh/periodic"       # the periodic decks (generate.py)
 WORK="${TMPDIR:-/tmp}/fuss-guard-demos.$$"
@@ -304,6 +305,19 @@ demo_on () {
   if [ "$rc" -ne "$expect_rc" ]; then
     bad "$name: refused correctly but exited $rc, expected $expect_rc"
     return
+  fi
+  if [ -n "${ONCE:-}" ]; then   # ONCE=1 demo_on ...: one error line, the expected one; on N ranks a stop line from each
+    local n
+    n=$(grep -c '\[ERROR\]' "$d/run.log")
+    if [ "$n" -ne 1 ] || [ "$(grep -cF "$expect" "$d/run.log")" -ne 1 ]; then
+      bad "$name: $n error lines, expected the one line \"$expect\""
+      return
+    fi
+    n=$(grep -c '^ *\[RANK *[0-9]*\] STOP: ' "$d/run.log")
+    if [ "$NMPI" -gt 1 ] && [ "$n" -ne "$NMPI" ]; then
+      bad "$name: $n stop lines, expected one from each of the $NMPI ranks"
+      return
+    fi
   fi
   pass "$name -> exit $rc, $(grep -m1 -F "$expect" "$d/run.log" | sed 's/^ *//')"
 }
@@ -681,6 +695,42 @@ demo_on "$BASE_ABL" abl_multimat       1 "holds more than one material" \
 # runs after the checks of bc.txt, which leave such a block to it), not the rule of one material
 demo_on "$BASE_ABL" abl_receding_matid_nan 1 "holds a value that is not finite (NaN or infinity): matID of block 1" \
     "PY:${IC_LAST/VALUE/NaN}"
+# A matID that the material tables cannot index (not a material, or not finite): the checks of the initial field refuse
+# it before the Darcy and pyrolysis state of the cells indexes the tables with it (which used to crash the run), in the
+# ablating face's cell of the pressure-model deck and in an interior cell of block 2 of a two-block pressure-model deck.
+# Block 2 is rank 1's on two ranks (equal blocks keep the mesh order): the refusal is written once, every rank stops.
+# IC_CELL: an edit of ic.tec (one value per line) that puts VALUE in the variable VAR (T or matID) of cell CELL of block
+# BLK, whose line must hold a matID of 1 or a temperature inside [257, 3974] K, the Newton bracket of these decks' one
+# material (their TACOT tables)
+IC_CELL='import re
+b, (i, j, k), var, v = BLK, (CELL), "VAR", "VALUE"
+L = open("INPUT/ic.tec").read().split("\n")
+z = [n for n, l in enumerate(L) if l.lstrip().startswith("ZONE")] + [len(L)]
+I, J, K = (int(x) for x in re.search(r"I=(\d+),\s*J=(\d+),\s*K=(\d+)", L[z[b - 1]]).groups())
+ni, nj, nk = max(I - 1, 1), max(J - 1, 1), max(K - 1, 1)
+assert 1 <= i <= ni and 1 <= j <= nj and 1 <= k <= nk and var in ("T", "matID")
+n = z[b - 1] + 1 + 3 * I * J * K + (ni * nj * nk if var == "matID" else 0) + ((k - 1) * nj + j - 1) * ni + i - 1
+assert n < z[b] and len(L[n].split()) == 1, "not one value"
+x = float(L[n]); assert x == 1.0 if var == "matID" else 257.0 <= x <= 3974.0, "not a matID of 1 or a T in the bracket"
+L[n] = " " + v
+open("INPUT/ic.tec", "w").write("\n".join(L))'
+ic_cell () { local s=${IC_CELL/BLK/$1}; s=${s/CELL/$2}; s=${s/VAR/$3}; printf 'PY:%s' "${s/VALUE/$4}"; }
+ONCE=1 demo_on "$BASE_ABL_PYRO" abl_ic_matid_outside 1 \
+    "matID 2 at b, i, j, k:     1    20     1     1 is not a material of properties.dat (1..1)" "$(ic_cell 1 '20, 1, 1' matID 2.0)"
+ONCE=1 demo_on "$BASE_ABL_PYRO" abl_ic_matid_nan 1 \
+    "holds a value that is not finite (NaN or infinity): matID of block 1, cell i, j, k = 20, 1, 1" "$(ic_cell 1 '20, 1, 1' matID NaN)"
+ONCE=1 demo_on "$BASE_DARCY_2BLK" darcy_ic_matid_outside_block2 1 \
+    "matID 2 at b, i, j, k:     2    50     1     1 is not a material of properties.dat (1..1)" "$(ic_cell 2 '50, 1, 1' matID 2.0)"
+ONCE=1 demo_on "$BASE_DARCY_2BLK" darcy_ic_matid_nan_block2 1 \
+    "holds a value that is not finite (NaN or infinity): matID of block 2, cell i, j, k = 50, 1, 1" "$(ic_cell 2 '50, 1, 1' matID NaN)"
+# A temperature inside the properties table (1 to 4000 K) and outside the Newton bracket of the pyrolysis tables
+# (257 to 3974 K): the state check refuses it, once, on every rank, before the set-up of the cells reads the tables
+# at it (under the pressure model the Darcy state read the solid table below its first row), on a pyrolysis deck
+# without and with the pressure model (block 2's cell, rank 1's on two ranks)
+ONCE=1 demo_on "$BASE_PYRO" pyro_ic_t_below_bracket 1 \
+    "initial temperature outside the Newton bracket of its material" "$(ic_cell 1 '5, 1, 1' T 100.0)"
+ONCE=1 demo_on "$BASE_DARCY_2BLK" darcy_ic_t_below_bracket_block2 1 \
+    "initial temperature outside the Newton bracket of its material" "$(ic_cell 2 '50, 1, 1' T 100.0)"
 # a volumetric source in the receding block: INPUT/st.tec from ic.tec's nodes, qvol 1e3 W/m3 in every cell
 demo_on "$BASE_ABL" abl_qvol           1 "has a volumetric source qvol" \
     "PY:L = open('INPUT/ic.tec').read().split('\n'); nn = 21 * 2 * 2; out = [' VARIABLES =\"x\" \"y\" \"z\" qvol', L[1].replace('[4-5]=CELLCENTERED', '[4]=CELLCENTERED')] + L[2:2 + 3 * nn] + [' 1.000000000000000E+03'] * 20; open('INPUT/st.tec', 'w').write('\n'.join(out) + '\n')"
@@ -842,6 +892,12 @@ demo_tr_restart trbdf2_restart_eta_st_prev_nan 1 "holds a value that is not fini
     field.tec "$TEC_SET, 'eta_st_prev', '1', '1', 'NaN']))" tr
 demo_tr_restart trbdf2_restart_dt_prev_inf 1 "holds a value that is not finite (NaN or infinity): dt_prev of block 1, cell i, j, k = 20, 1, 1" \
     field.tec "$TEC_SET, 'dt_prev', '1', '20', 'Infinity']))" tr
+# the gas pressure of the solution, with the history columns and without them (tools/drop_columns.py: the restart then
+# starts the history from the read state)
+demo_tr_restart trbdf2_restart_p_pg_nan 1 "holds a value that is not finite (NaN or infinity): p_pg of block 1, cell i, j, k = 3, 1, 1" \
+    field.tec "$TEC_SET, 'p_pg', '1', '3', 'NaN']))" tr
+demo_tr_restart trbdf2_restart_p_pg_nan_no_history 1 "holds a value that is not finite (NaN or infinity): p_pg of block 1, cell i, j, k = 3, 1, 1" \
+    field.tec "import subprocess, sys; f, t = sys.argv[1], '$ROOT/test/pyrolysis/tools/'; subprocess.check_call([sys.executable, t + 'drop_columns.py', f, f + '.cut', 'p_prev', 'eta_st_prev', 'dt_prev']); subprocess.check_call(['mv', f + '.cut', f]); sys.exit(subprocess.call([sys.executable, t + 'set_tec_value.py', f, 'p_pg', '1', '3', 'NaN']))" tr
 # the 307 row's exchange history (Setup_Ablation): a truncated row, nwh out of 0..2, a value that is not finite; and
 # the file read by backward Euler (a NOTICE, the history not read): a file written under tr-bdf2 is read by a
 # backward-Euler run, so that a run can go back to the default scheme
