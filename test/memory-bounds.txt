@@ -1,4 +1,4 @@
-# code-state = baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
+# code-state = local-frees
 # the bounds of test/run_memory_gate.sh: the bytes each rank has written and holds at its peak (a block of 192 KiB or
 # more in the pages its writes touch), MiB above the floor of binary + MPI, with the allocator the gate sets; the lines
 # python3 -I test/tools/memmodel.py --bounds prints, unedited (regenerate them after any change of the model or code)
@@ -16,8 +16,8 @@ gate2d  1 root    710.3 local-frees
 gate2d  8 root    576.9 local-frees
 gate2d  8 other   576.9 local-frees
 gatet2  1 root    784.5 local-frees
-gatet2  8 root    622.5 local-frees
-gatet2  8 other   622.5 local-frees
+gatet2  8 root    623.1 local-frees
+gatet2  8 other   623.1 local-frees
 gate3d  1 root    351.5 local-frees
 gate3d  8 root    202.6 local-frees
 gate3d  8 other   202.5 local-frees
@@ -25,8 +25,8 @@ gate2d  1 root    710.3 partition-first
 gate2d  8 root    493.5 partition-first
 gate2d  8 other   460.5 partition-first
 gatet2  1 root    784.5 partition-first
-gatet2  8 root    533.9 partition-first
-gatet2  8 other   469.8 partition-first
+gatet2  8 root    535.3 partition-first
+gatet2  8 other   471.1 partition-first
 gate3d  1 root    351.5 partition-first
 gate3d  8 root    165.9 partition-first
 gate3d  8 other   135.1 partition-first
@@ -34,8 +34,8 @@ gate2d  1 root    294.1 compact-null-faces
 gate2d  8 root     94.3 compact-null-faces
 gate2d  8 other    63.5 compact-null-faces
 gatet2  1 root    367.0 compact-null-faces
-gatet2  8 root    133.5 compact-null-faces
-gatet2  8 other    71.5 compact-null-faces
+gatet2  8 root    134.8 compact-null-faces
+gatet2  8 other    72.8 compact-null-faces
 gate3d  1 root    351.8 compact-null-faces
 gate3d  8 root    166.2 compact-null-faces
 gate3d  8 other   135.4 compact-null-faces
@@ -43,17 +43,8 @@ gate2d  1 root    213.6 blockwise-writes
 gate2d  8 root     64.6 blockwise-writes
 gate2d  8 other    53.4 blockwise-writes
 gatet2  1 root    286.5 blockwise-writes
-gatet2  8 root     79.8 blockwise-writes
-gatet2  8 other    61.4 blockwise-writes
+gatet2  8 root     81.2 blockwise-writes
+gatet2  8 other    62.8 blockwise-writes
 gate3d  1 root    277.8 blockwise-writes
 gate3d  8 root    142.3 blockwise-writes
 gate3d  8 other   126.1 blockwise-writes
-gate2d  1 root    710.3 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
-gate2d  8 root    576.9 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
-gate2d  8 other   576.9 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
-gatet2  1 root    784.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
-gatet2  8 root    625.2 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
-gatet2  8 other   626.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
-gate3d  1 root    351.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
-gate3d  8 root    202.6 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local
-gate3d  8 other   202.5 baseline+chi-on-connections+root-frees-metrics+buffers-by-records+remap-arrays-local

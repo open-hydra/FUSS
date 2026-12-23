@@ -185,12 +185,14 @@ contains
   !> solver = tridiag; two or three directions, or none, use the Jacobi sweep.
   subroutine Darcy_Setup_Blocks ( domain )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_darcy
-    use FUSS_Mod_MPI,        only: is_local_block
+    use FUSS_Config_Types_m,    only: obj_darcy
+    use FUSS_Mod_MPI,           only: is_local_block
+    use FUSS_Mod_GhostExchange, only: connection_source_boxes
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
     ! Local
     integer :: b, i, d, nd, ni, nj, nk, it, bs
+    integer :: blo(3, domain%nb), bhi(3, domain%nb)
     logical :: hasdir(3), changed
     integer, allocatable :: nopen(:)
 
@@ -271,13 +273,12 @@ contains
 
     ! a block on another rank that is the source of a connection into a block of
     ! this one: the energy pass reads its h_g Gamma at the
-    ! source cells, which Exchange_G_Halo brings every stage
-    do i = 1, domain%nbound
-      if ( domain%bc(i)%type /= 101 ) cycle
-      bs = domain%bc(i)%bs
-      if ( is_local_block(bs) .or. .not. is_local_block(domain%bc(i)%b) ) cycle
-      if ( allocated(wk(bs)%g) ) cycle
-      allocate( wk(bs)%g(9, domain%blk(bs)%dim(1), domain%blk(bs)%dim(2), domain%blk(bs)%dim(3)) )
+    ! source cells, which Exchange_G_Halo brings every stage; held over the
+    ! bounding box of those cells (the indices of the block)
+    call connection_source_boxes ( domain, blo, bhi )
+    do bs = 1, domain%nb
+      if ( any( bhi(:,bs) < blo(:,bs) ) ) cycle
+      allocate( wk(bs)%g(9, blo(1,bs):bhi(1,bs), blo(2,bs):bhi(2,bs), blo(3,bs):bhi(3,bs)) )
       wk(bs)%g = 0.0d0
     enddo
 

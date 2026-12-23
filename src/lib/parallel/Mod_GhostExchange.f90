@@ -159,6 +159,7 @@ module FUSS_Mod_GhostExchange
 
   public :: build_ghost_schedule
   public :: build_local_bc_index
+  public :: connection_source_boxes
   public :: cleanup_ghost_schedule
   public :: exchange_ghost_T_post_recv, exchange_ghost_T_pack
   public :: exchange_ghost_T_post_send, exchange_ghost_T_wait_unpack
@@ -419,6 +420,31 @@ contains
       next(b,f) = next(b,f) + 1
     end do
   end subroutine build_local_bc_index
+
+
+  !> The bounding box, per block, of the source cells of the connections (101) whose receiving block lives on this
+  !> rank and whose source block does not: the cells of the recv entries of build_ghost_schedule, where the Darcy
+  !> halos write the source block's values and the connection rows read them. lo(:,b) > hi(:,b): no such cell.
+  subroutine connection_source_boxes(domain, lo, hi)
+    use FUSS_Advanced_Types_m
+
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    integer, intent(out) :: lo(3, domain%nb), hi(3, domain%nb)
+    ! Local
+    integer :: i, bs, c(3)
+
+    lo = huge(1); hi = -huge(1)
+    do i = 1, domain%nbound
+      if (domain%bc(i)%type /= 101) cycle
+      if (.not. is_local_block(domain%bc(i)%b)) cycle
+      bs = domain%bc(i)%bs
+      if (is_local_block(bs)) cycle
+      c = [domain%bc(i)%is, domain%bc(i)%js, domain%bc(i)%ks]
+      lo(:,bs) = min(lo(:,bs), c)
+      hi(:,bs) = max(hi(:,bs), c)
+    end do
+  end subroutine connection_source_boxes
 
 
   !> Free persistent MPI requests and deallocate schedule arrays.

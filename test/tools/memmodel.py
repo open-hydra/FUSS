@@ -326,12 +326,12 @@ def replay(case, N, rank, state, detail=False):
             if tr:  # Allocate_Block: the managed rows of the tr-bdf2 option
                 for v in ("p_prev", "eta_st_prev", "dt_prev"): A((v, b), 8 * c["C"])
     if has(state, "partition-before-arrays"):
-        # partition-first's keep mask: a remote neighbour's gam_pg (local-frees's box: the source cells of the local 101
-        # records = one face layer)
+        # partition-first's keep mask: a remote neighbour's gam_pg over the bounding box of the source cells of the
+        # local 101 records (connection_source_boxes)
         for b in rnb:
             if darcy:
                 B = [x for x in blocks if x["b"] == b][0]
-                A(("gam_pg.box", b), 8 * 9 * face_layer(B, local, blocks))
+                A(("gam_pg.box", b), 8 * 9 * source_box(B, local))
     # Check_IC_Values, Check_State: no allocation
 
     # 3. Setup_BC (IO_BC.f90: Allocate_BC bc(nbound); chig per record under pyrolysis)
@@ -367,7 +367,7 @@ def replay(case, N, rank, state, detail=False):
                 A(("wk.tr", b, v), 8 * nc * c["C"])
         for b in rnb:
             B = [x for x in blocks if x["b"] == b][0]; c = counts(B["dim"])
-            A(("wk.g", b), 8 * 9 * (face_layer(B, local, blocks) if has(state, "bounding-boxes") else c["C"]))
+            A(("wk.g", b), 8 * 9 * (source_box(B, local) if has(state, "bounding-boxes") else c["C"]))
     # 6. Setup_Metrics (Mod_Metrics.f90: MORPH per local block; Lib_Stencil_Metrics.f90 Setup_Face_Metrics: xc, fm, bm)
     H.phase = "metrics"
     for b in sorted(local):
@@ -399,7 +399,9 @@ def replay(case, N, rank, state, detail=False):
                   "u_pg", "p_new", "eta_pg", "eta_prev", "eta_st", "eta_stO", "pi_pg", "T_prev", "T", "matID",
                   "p_prev", "eta_st_prev", "dt_prev"):
             H.free((v, b))
-        if not (darcy and b in rnb) or has(state, "partition-before-arrays"): H.free(("gam_pg", b))
+        if darcy and b in rnb and has(state, "bounding-boxes") and not has(state, "partition-before-arrays"):  # the box copied out, the whole freed
+            A(("gam_pg.box", b), 8 * 9 * source_box(B, local))
+        if not (darcy and b in rnb) or has(state, "bounding-boxes"): H.free(("gam_pg", b))
         if has(state, "root-frees-metrics") or not is_root:                                # local-frees: root frees them too
             for v in ("M", "dl", "vol", "dir1", "dir2", "dir3"): H.free((v, b))
     # 8. Setup_Output_Solution (IO_Solution.f90): every rank frees its IOfield vars and re-allocates Onvar; then root
@@ -455,12 +457,19 @@ def replay(case, N, rank, state, detail=False):
     H.free(("kept_Tg",)); H.free(("kept_matIDg",)); H.free(("wall_buf",))
     return H, terms
 
-def face_layer(B, local, blocks):
-    """cells of block B that are the source cells of 101 records of local blocks (local-frees's box, one layer per face)"""
-    ni, nj, nk = B["dim"]; n = 0
+def source_box(B, local):
+    """cells of the bounding box of block B's cells that are the source cells of 101 records of local blocks (the
+    layer of B at each face whose neighbour is local; Mod_GhostExchange connection_source_boxes)"""
+    dims = B["dim"]; lo, hi = [None] * 3, [None] * 3
     for f, nb_ in B["nbrs"].items():
-        if nb_ in local: n += {1: nj * nk, 2: nj * nk, 3: ni * nk, 4: ni * nk}[f]
-    return n
+        if nb_ not in local: continue
+        d = (f - 1) // 2
+        for e in range(3):
+            if e == d: a = b_ = (1 if f % 2 == 1 else dims[e])
+            else: a, b_ = 1, dims[e]
+            lo[e] = a if lo[e] is None else min(lo[e], a); hi[e] = b_ if hi[e] is None else max(hi[e], b_)
+    if lo[0] is None: return 0
+    return (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)
 
 # Darcy_Setup_Blocks (Mod_Darcy.f90): the work arrays of a local block, (name, values per cell), in the order of their
 # allocate statement; those of the tr-bdf2 option

@@ -271,13 +271,18 @@ contains
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_mesh_motion
     use FUSS_Mod_MPI, only: is_local_block
+    use FUSS_Mod_GhostExchange, only: connection_source_boxes
+    use FUSS_Lib_BC_Fluxes, only: Face_Index
     use FUSS_Field_List_m, only: Field_List_Count, Field_List_Get, field_entry_t
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
-    integer :: b, d, i, c, fl
+    integer :: b, d, i, c, fl, fi(3)
+    integer :: blo(3, domain%nb), bhi(3, domain%nb), flo(3, 3), fhi(3, 3)
     type(field_entry_t) :: e
     logical, allocatable :: needs_remote_T(:), needs_remote_gam(:), needs_remote_dir(:)
+    real(R8), allocatable :: gbox(:,:,:,:)
+    type(FUSS_f_metrics_type), allocatable :: fbox(:,:,:)
 
     ! Build mask of remote blocks whose T and matID (and dir) must be kept:
     !  - chimera (102): remote donors of a receiver block this rank owns.
@@ -300,8 +305,9 @@ contains
     end do
 
     ! Under the Darcy closure, the remote source block of a connection
-    ! into a block this rank owns keeps its gam_pg: the connection rows read the
-    ! neighbour's Gamma at the source cell, which Exchange_Gam_Halo refreshes there
+    ! into a block this rank owns keeps its gam_pg over the bounding box of the source
+    ! cells: the connection rows read the neighbour's Gamma there, which Exchange_Gam_Halo
+    ! refreshes
     allocate(needs_remote_gam(domain%nb))
     needs_remote_gam = .false.
     do i = 1, domain%nbound
@@ -309,6 +315,7 @@ contains
       if (is_local_block(domain%bc(i)%b) .and. .not. is_local_block(domain%bc(i)%bs)) &
         needs_remote_gam(domain%bc(i)%bs) = .true.
     end do
+    call connection_source_boxes(domain, blo, bhi)
 
     ! A receding ablating wall (law = nodeshift): a remote block owning 306
     ! faces keeps its face metrics, where Allgather_306_State puts each face's current area
@@ -354,8 +361,17 @@ contains
           case ('eta_prev'); if (allocated(domain%blk(b)%eta_prev)) deallocate(domain%blk(b)%eta_prev)
           case ('eta_st') ; if (allocated(domain%blk(b)%eta_st))  deallocate(domain%blk(b)%eta_st)
           case ('eta_stO'); if (allocated(domain%blk(b)%eta_stO)) deallocate(domain%blk(b)%eta_stO)
-          case ('gam_pg') ; if (allocated(domain%blk(b)%gam_pg) .and. .not. needs_remote_gam(b)) &
-                              deallocate(domain%blk(b)%gam_pg)
+          case ('gam_pg')
+            if (allocated(domain%blk(b)%gam_pg)) then
+              if (needs_remote_gam(b)) then
+                ! the box of the source cells, with the values it holds (indices of the block)
+                allocate(gbox(size(domain%blk(b)%gam_pg, 1), blo(1,b):bhi(1,b), blo(2,b):bhi(2,b), blo(3,b):bhi(3,b)))
+                gbox = domain%blk(b)%gam_pg(:, blo(1,b):bhi(1,b), blo(2,b):bhi(2,b), blo(3,b):bhi(3,b))
+                call move_alloc(gbox, domain%blk(b)%gam_pg)
+              else
+                deallocate(domain%blk(b)%gam_pg)
+              end if
+            end if
           case ('pi_pg')  ; if (allocated(domain%blk(b)%pi_pg))   deallocate(domain%blk(b)%pi_pg)
           case ('T_prev') ; if (allocated(domain%blk(b)%T_prev))  deallocate(domain%blk(b)%T_prev)
           case ('p_prev') ; if (allocated(domain%blk(b)%p_prev))  deallocate(domain%blk(b)%p_prev)
@@ -390,6 +406,27 @@ contains
       if (.not. needs_remote_T(b) .and. .not. needs_remote_dir(b)) then
         do d = 1, 3
           if (allocated(domain%blk(b)%dir(d)%f)) deallocate(domain%blk(b)%dir(d)%f)
+        end do
+      else if (.not. needs_remote_T(b)) then
+        ! the 306 owner under nodeshift: per direction, the bounding box of its 306 faces, zeroed, where
+        ! Allgather_306_State writes each face's area and normal before the nodal averages read them
+        flo = huge(1); fhi = -huge(1)
+        do i = 1, domain%nbound
+          if (domain%bc(i)%type /= 306) cycle
+          if (domain%bc(i)%b /= b) cycle
+          call Face_Index(domain%bc(i)%f, d, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, fi(1), fi(2), fi(3))
+          flo(:,d) = min(flo(:,d), fi)
+          fhi(:,d) = max(fhi(:,d), fi)
+        end do
+        do d = 1, 3
+          if (.not. allocated(domain%blk(b)%dir(d)%f)) cycle
+          if (any(fhi(:,d) < flo(:,d))) then
+            deallocate(domain%blk(b)%dir(d)%f)
+          else
+            allocate(fbox(flo(1,d):fhi(1,d), flo(2,d):fhi(2,d), flo(3,d):fhi(3,d)))
+            fbox = FUSS_f_metrics_type( [0.0_R8, 0.0_R8, 0.0_R8], 0.0_R8 )
+            call move_alloc(fbox, domain%blk(b)%dir(d)%f)
+          end if
         end do
       end if
     end do
