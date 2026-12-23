@@ -1,16 +1,16 @@
-!> The single list of per-cell fields every list walker consumes (plan 06 §3.1).
+!> The single list of per-cell fields every list walker consumes.
 !>
 !> Rows with managed = .true. are allocated, zeroed, freed, written and read
 !> back by the walkers (Allocate_Block, deallocate_remote_computation_data,
 !> Setup_Output_Solution / Write_vtk_tec / Read_vtk_tec); an unknown managed
 !> name aborts at setup, so a row added without its handler fails loudly. The
 !> legacy fields (T, TO, R, matID, qvol, dtlocal, RS1, RS2) are registered with
-!> managed = .false. for documentation and for plan 11's exchange list: their
+!> managed = .false. for documentation and for the halo-exchange list: their
 !> explicit allocation and I/O code is untouched, which is what keeps the
 !> feature-off path byte-identical.
 !>
 !> The to_conserved / from_conserved pair of a row with remap = 'conserved' is
-!> what plan 08's ALE remap and plan 11's exchange call. This module sits in
+!> what the ALE remap and the halo exchange call. This module sits in
 !> base/ and must not depend on the physics modules, so it only declares the
 !> procedure-pointer components; FUSS_Mod_Pyrolysis fills them through
 !> Field_List_Set_Converters right after Field_List_Init.
@@ -29,11 +29,11 @@ module FUSS_Field_List_m
   public :: FLD_T, FLD_CHI, FLD_P_PG, FLD_TO, FLD_RHO_S, FLD_MDOT_PG, FLD_U_PG, FLD_ETA_PREV, FLD_ETA_ST, FLD_T_PREV
   public :: FLD_P_PGO, FLD_ETA_STO, FLD_P_PREV, FLD_ETA_ST_PREV, FLD_DT_PREV
 
-  !> The arrays plan 11 moves between ranks: the halo exchange (the rows with exchange and
+  !> The arrays moved between ranks: the halo exchange (the rows with exchange and
   !> has_ghost: T, chi, p_pg) and the gathers to root for the solution file (the output rows,
   !> and TO for the type-2 T_prev column). A row's code names its array for the one accessor
-  !> pair Field_Cell_Get / Field_Cell_Set (0: no array plan 11 knows; the exchange and the
-  !> gather refuse such a row).
+  !> pair Field_Cell_Get / Field_Cell_Set (0: no array the exchange or the
+  !> gather knows; such a row is refused).
   integer, parameter :: FLD_T = 1, FLD_CHI = 2, FLD_P_PG = 3, FLD_TO = 4, FLD_RHO_S = 5, FLD_MDOT_PG = 6, &
                         FLD_U_PG = 7, FLD_ETA_PREV = 8, FLD_ETA_ST = 9, FLD_T_PREV = 10
   !> time-scheme = tr-bdf2: its three output rows, and p_pgO / eta_stO, which the writer puts in the
@@ -58,9 +58,9 @@ module FUSS_Field_List_m
     character(len=9)  :: remap     = 'none'  ! 'none' | 'conserved'
     logical           :: restart   = .false. ! written AND read back on restart
     logical           :: output    = .false. ! appended to Ovarnames (ncomp columns, name_1..name_ncomp)
-    logical           :: exchange  = .false. ! plan 11: halo exchange / root gather needed
+    logical           :: exchange  = .false. ! halo exchange / root gather needed
     logical           :: managed   = .false. ! .true. = allocated/zeroed/freed/written by the list walkers
-    integer           :: code      = 0       ! plan 11: FLD_* of the array the halo exchange moves, 0 = none
+    integer           :: code      = 0       ! FLD_* of the array the halo exchange moves, 0 = none
     procedure(field_convert_if), pointer, nopass :: to_conserved   => null()
     procedure(field_convert_if), pointer, nopass :: from_conserved => null()
   end type field_entry_t
@@ -72,7 +72,7 @@ contains
 
   !> Build the list. Legacy rows always; the pyrolysis rows only when the
   !> feature is on (nsub = number of reactions over all materials); the Darcy
-  !> rows (plan 07 section 3.1) only under gas-closure = type2.
+  !> rows only under gas-closure = type2.
   subroutine Field_List_Init ( nsub, with_pyrolysis, with_darcy, with_trbdf2 )
     implicit none
     integer, intent(in) :: nsub
@@ -209,7 +209,7 @@ contains
   end subroutine Field_List_Set_Converters
 
 
-  !> v(1:ncomp) = the values in cell (i,j,k) of blk of the array with code `code` (plan 11:
+  !> v(1:ncomp) = the values in cell (i,j,k) of blk of the array with code `code` (used by
   !> the pack of the halo exchange and of the gathers; one accessor for every field).
   subroutine Field_Cell_Get ( blk, code, i, j, k, v )
     implicit none

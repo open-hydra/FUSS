@@ -38,7 +38,7 @@ contains
     Gradient = matmul ( Gradient, Mf )
 
     ! Face conductivity. One material: k at the mean face temperature; with pyrolysis the mean of
-    ! the two cells' (T, chi) caches k_s (plan 06 section 3.2). A material jump inside the block:
+    ! the two cells' (T, chi) caches k_s. A material jump inside the block:
     ! the two half cells in series, as at a block connection, each with its own k (the table at
     ! its own temperature; with pyrolysis its k_s)
     if ( present(ks1) ) then

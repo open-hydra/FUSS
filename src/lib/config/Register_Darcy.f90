@@ -1,4 +1,4 @@
-!> Registry entries of the [FUSS-Darcy] section (plan 07 §3.8) and the parser
+!> Registry entries of the [FUSS-Darcy] section and the parser
 !> of its one list-valued key.
 !>
 !> The section configures the gas momentum closure selected by

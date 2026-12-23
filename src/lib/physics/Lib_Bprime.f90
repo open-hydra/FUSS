@@ -1,4 +1,4 @@
-!> B' tables of the ablating wall (plan 08 section 2.1): PATO's five-column
+!> B' tables of the ablating wall: PATO's five-column
 !> file, read and interpolated as PATO 3.1 does (BprimeTable::BprimeC).
 !>
 !> FILE. `//` lines are comments; blank lines are skipped; every other line

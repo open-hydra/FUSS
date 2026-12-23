@@ -44,7 +44,7 @@ contains
         
         ! Compute local cell dt according to VNN number
         if ( obj_pyrolysis%enabled ) then
-          ! plan 06 section 3.2: alpha from the (T, chi) caches; the gas heat
+          ! alpha from the (T, chi) caches; the gas heat
           ! capacity is left out, which only shortens dt (the safe side). The limit
           ! is upstream a4b8227's sum_d |grad xi_d|^2 from the cell metric M.
           call compute_cache (alpha = domain % blk(b) % k_s(i,j,k) / &
@@ -72,7 +72,7 @@ contains
     enddo ! end of loop over blocks
 
     ! The cells whose face conductivities differ from their own get the face step
-    ! Not under pyrolysis (plan 14 D12): the cell step already uses the k_s cache the fluxes use. A face between two
+    ! Not under pyrolysis: the cell step already uses the k_s cache the fluxes use. A face between two
     ! materials needs no face step either: it takes the two half cells in series, whose term of the energy norm is
     ! C (Ta - Tb)^2 = min over Tf of [ Da (Ta - Tf)^2 + Db (Tf - Tb)^2 ] <= Da Ta^2 + Db Tb^2 (D = 2 k_s A / h of
     ! a half cell), so the spectrum is bounded by the two materials apart, each with a fixed temperature on the
@@ -120,7 +120,7 @@ contains
       end subroutine compute
 
       ! The pyrolysis branch of compute: alpha from the (T, chi) caches, the same limit
-      ! alpha dt f sum_d |grad xi_d|^2 <= vnn (upstream a4b8227, b8d8eb3, be42ad9; plan 14 D12, D19)
+      ! alpha dt f sum_d |grad xi_d|^2 <= vnn (upstream a4b8227, b8d8eb3, be42ad9)
       subroutine compute_cache ( alpha, M, dtmin, vnn )
         use FUSS_Global_m
         implicit none

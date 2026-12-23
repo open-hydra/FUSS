@@ -15,7 +15,7 @@ module FUSS_Series_Data_m
     procedure, pass(self) :: update
   end type time_series_type
 
-  !> An n-column table in time (plan 08 section 2.1: the env table of an
+  !> An n-column table in time (the env table of an
   !> ablating wall, columns p_w rhoeUeCH0 h_r q_rad chem hconv T_edge).
   !> Linear in t between rows, evaluated as v_i + w (v_(i+1) - v_i): that form
   !> returns v_i exactly between equal rows, which (1 - w) v_i + w v_(i+1) does

@@ -4,7 +4,7 @@ module FUSS_Read_Ini
 
   ! Warnings on keys that are set but have no effect, printed by Check_Input
   character(len=256), allocatable :: input_warnings(:)
-  !> Set by Read_Inifile when input.ini carries options nothing reads, or a repeated section (plan 10 D1). Reported by
+  !> Set by Read_Inifile when input.ini carries options nothing reads, or a repeated section. Reported by
   !> Check_Input (Wrap_Setup), which refuses the input: every such option is listed in one pass.
   character(len=1024), public :: unknown_options_message = ''
   !> Set by Read_Inifile when a string value is longer than its variable (it would be cut without a message). Reported
@@ -59,7 +59,7 @@ contains
     call Find_Input_Warnings(fini, nmgl)
 
     ! Anything in a FUSS-owned section that nothing registered is a typo or a stale key, and either way it is NOT
-    ! being applied (plan 10 D1, plan 14 D7). Recorded here, reported by Check_Input.
+    ! being applied. Recorded here, reported by Check_Input.
     call Check_Unknown_Options(fini, unknown_options_message)
     call Check_Value_Lengths(fini, long_values_message)
 
@@ -136,11 +136,11 @@ contains
 
 
   !> input.ini read again during the run, every ini-diter iterations (FUSS_postprocess, at iteration iter).
-  !> The reading (plan 14 D8-A2): rank 0 reads the file and passes its text to every rank (Load_Input_File); the whole
+  !> The reading: rank 0 reads the file and passes its text to every rank (Load_Input_File); the whole
   !> reading keeps to the rules of the registry, as at set-up, and an error of it does what ini-error says (warn, the
   !> default: the reading is not taken, Write_Not_Taken; stop: every rank stops, exit code 1). The value of ini-error in
   !> force when the reading starts decides.
-  !> What a reading without error changes (plan 10 D3, user decision 2026-09-14): only the keys of RUNTIME_MUTABLE
+  !> What a reading without error changes: only the keys of RUNTIME_MUTABLE
   !> (Backend_INI), each checked again on its own (Reload_Runtime_Ini); a changed value of any other key is IGNORED, the
   !> run goes on with the value it started with, so the set-up guards (mesh motion, pyrolysis, Darcy, ablation) cannot be
   !> bypassed mid-run. Every ignored change, and every reading not taken, is a line of
@@ -205,7 +205,7 @@ contains
 
 
   !> A record of OUTPUT/<prefix>runtime-ini-ignored.txt (rank 0 only), opened in append mode, so that the file exists only
-  !> once something was ignored or not taken (plan 10 D3). iter >= 0: one line 'iteration <iter>:  <text>'; iter < 0:
+  !> once something was ignored or not taken. iter >= 0: one line 'iteration <iter>:  <text>'; iter < 0:
   !> text already holds its lines (Reload_Runtime_Ini's report).
   subroutine Append_Ignored(iter, text)
     use FUSS_Global_m, only: FUSS_phase_prefix

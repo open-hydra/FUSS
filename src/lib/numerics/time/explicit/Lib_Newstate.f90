@@ -12,7 +12,7 @@ module FUSS_Lib_Newstate
 
   !> The FAS guards (the prolongated correction in Lib_Multigrid, the coarse smoothing update here)
   !> halve down to 2**-10, then do not apply. The IRS admissibility fallback that used the same
-  !> constant was removed in October 2026 (decision D2 of the hydra sync, as MOSE): a smoothed
+  !> constant was removed, matching MOSE's own fix: a smoothed
   !> update that leaves the properties table stops the run like an explicit one.
   integer, parameter, public :: FAS_HALVINGS = 10
   public :: Admissible_T
@@ -117,8 +117,8 @@ contains
       end subroutine Scale_Residual_Cons
 
       ! RK stage after IRS smoothing. A smoothed update that leaves the properties table stops
-      ! the run, as an explicit one does (Check_And_Fix_State): the halving fallback of 2026-10-14
-      ! was removed in October 2026 (decision D2 of the hydra sync, as MOSE a24a236).
+      ! the run, as an explicit one does (Check_And_Fix_State): the halving fallback
+      ! was removed, matching MOSE's own fix (a24a236).
       subroutine Update_State_Cons_IRS( T, TO, matID, residual, irk, n_rk, b, i, j, k )
         implicit none
         real(R8), intent(inout) :: T, residual
@@ -180,7 +180,7 @@ contains
 
 
   ! ===========================================================================
-  !  CONSERVATIVE NEWSTATE WITH PYROLYSIS (plan 06 section 3.4)
+  !  CONSERVATIVE NEWSTATE WITH PYROLYSIS
   !
   !  Integrates the stored energy E(T, chi) and the reaction advancements chi
   !  with the same RK_stage weights, from the start-of-step state (TO, chiO)
@@ -203,7 +203,7 @@ contains
     integer  :: i, j, k, b, m, r, n_rk
     real(R8) :: residual, E_n, E_k, E_new, T_new, tau, eps_pg, p_gas
 
-    ! Type 2 (plan 07): its own routine, so that this one stays plan 06's text
+    ! Type 2: its own routine, so that this one stays the type-1 text
     if ( obj_darcy%enabled ) then
       call Newstate_Conservative_Darcy( domain, irk )
       return
@@ -241,7 +241,7 @@ contains
 
 
   ! ===========================================================================
-  !  CONSERVATIVE NEWSTATE WITH THE TYPE-2 GAS CLOSURE (plan 07 section 3.5)
+  !  CONSERVATIVE NEWSTATE WITH THE TYPE-2 GAS CLOSURE
   !
   !  E = H_s(T, tau) + G h_g(p, T) - eps_pg p with the stored gas mass G a state
   !  (FUSS_Lib_Pyrolysis, type-2 section). The pressure solve of the step fixed

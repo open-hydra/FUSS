@@ -151,7 +151,7 @@ contains
     ! after both, and needs no other chimera step. (MOSE fills its connection Pg(:,3:6)
     ! before Ghost_Chimera: a connection face that ends on a chimera face reads that ghost
     ! one stage old there.)
-    ! (Read one stage old, a deforming 2x2 split on 4 ranks moved by 1.5e-5 K against 1 rank: plan 11, 114f520.)
+    ! (Read one stage old, a deforming 2x2 split on 4 ranks moved by 1.5e-5 K against 1 rank: 114f520.)
     !$omp do schedule (dynamic) private(ii, i, Bs, Is, Js, Ks, Fs, d11s, d12s, d21s, d22s)
     do ii = 1, domain % n_local_bs
       i  = domain % local_bs_idx(ii)
@@ -196,13 +196,13 @@ contains
   end subroutine Fill_Ghost_Cell
 
 
-  !> Ghost reaction state (plan 06 section 3.1): mirrored at wall, symmetry
+  !> Ghost reaction state: mirrored at wall, symmetry
   !> and null faces exactly as Ghost_Symmetry mirrors T; across a block
   !> connection (101, type 2 only: guard 9) the neighbour's chi, as
   !> Fill_Ghost_p copies p, with bc%chig = the first ghost layer (the
-  !> conductivity of the connection kernel, plan 08 section 2.9). Chimera
+  !> conductivity of the connection kernel). Chimera
   !> (102) is refused under pyrolysis. A neighbour block on another rank
-  !> sends its chi in the chi halo (plan 11 stage 3), posted before the local
+  !> sends its chi in the chi halo, posted before the local
   !> work and unpacked after it, as Fill_Ghost_Cell moves T.
   subroutine Fill_Ghost_chi ( domain )
     use FUSS_Parameters_m, only: guide
@@ -260,7 +260,7 @@ contains
         case (102)
           write(*,'(A)') ' [ERROR] pyrolysis: chimera (102) faces are refused'
 #ifdef USE_MPI
-          call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+          call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
           error stop 1
         case default

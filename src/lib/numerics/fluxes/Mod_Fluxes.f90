@@ -20,7 +20,7 @@ contains
     do b = 1, domain % nb ! Loop over blocks
       if (.not. is_local_block(b)) cycle
       ! The metrics of the cells build the diffusive face metric. With pyrolysis, the face conductivity from the
-      ! per-cell caches (plan 06 section 3.2), passed only in this branch, never as an unallocated actual
+      ! per-cell caches, passed only in this branch, never as an unallocated actual
       if ( obj_pyrolysis%enabled ) then
         call Fluxes_blk ( domain % blk(b) % T,   &
                           domain % blk(b) % matID, &
@@ -171,7 +171,7 @@ contains
 
     else
 
-    ! Pyrolysis (plan 06 section 3.2): the face conductivity from the two
+    ! Pyrolysis: the face conductivity from the two
     ! cells' k_s caches instead of the table: their mean within one material,
     ! the two half cells in series between two (Diffusive_Flux).
     !$omp do collapse (2)

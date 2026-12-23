@@ -1,4 +1,4 @@
-!> Loader and validator of the pyrolysis material files (plan 06 §3.2):
+!> Loader and validator of the pyrolysis material files:
 !>   INPUT/<prefix>pyrolysis.dat   phase constants and kinetics, PATO key names
 !>   INPUT/<prefix>virgin.dat      1 K rows: cp h ki kj kk emissivity absorptivity, one zone per material
 !>   INPUT/<prefix>char.dat        same layout and the same T range as virgin.dat
@@ -206,7 +206,7 @@ contains
             obj_pyrolysis%reac(k)%w = obj_pyrolysis%reac(k)%eps_rho_F / ( mt%rho_v - mt%rho_c )
           enddo
         endif
-        ! Darcy closure (plan 07 section 3.1): permeability tensors K_v, K_c
+        ! Darcy closure: permeability tensors K_v, K_c
         ! (9 components, PATO's constantProperties layout written out) and the
         ! Klinkenberg tensors B_v, B_c; all optional here (type 1 never reads
         ! them), required under type 2 by Check_Pyrolysis_Tables.
@@ -483,7 +483,7 @@ contains
     bad = .false.
     do m = 1, obj_pyrolysis%nmat
       associate ( mt => obj_pyrolysis%mat(m) )
-        ! Darcy closure (plan 07 section 3.1): the permeability tensors exist,
+        ! Darcy closure: the permeability tensors exist,
         ! are symmetric and have positive diagonals; the Klinkenberg tensors
         ! exist when the key asks for them. Only under gas-closure = type2.
         if ( obj_darcy%enabled ) then

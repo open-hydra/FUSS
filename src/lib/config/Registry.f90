@@ -404,8 +404,8 @@ contains
 
   !> The checks of Validate_Registry on ONE parameter (upstream's rules, 189ba21 and ae408c3: a value that does not read
   !> as its type, a required key, a real that is not finite, every rule form on every value of a list). Factored out so
-  !> that Reload_Runtime_Ini (Backend_INI) applies to one runtime-mutable key mid-run the rule it passed at set-up (plan
-  !> 10 D3). `out` is left untouched if the parameter is valid, so callers can chain.
+  !> that Reload_Runtime_Ini (Backend_INI) applies to one runtime-mutable key mid-run the rule it passed at set-up.
+  !> `out` is left untouched if the parameter is valid, so callers can chain.
   subroutine Validate_Param(i, out)
     use FUSS_Finite_m, only: Not_Finite
     implicit none

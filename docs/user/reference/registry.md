@@ -70,7 +70,7 @@
 
 | Parameter | Default | Allowed | Required | Description |
 |-----------|---------|---------|----------|-------------|
-| law | static | static ,  prescribed ,  translation ,  nodeshift |  no | Mesh motion law (nodeshift: the ablating faces 306 recede, plan 08) |
+| law | static | static ,  prescribed ,  translation ,  nodeshift |  no | Mesh motion law (nodeshift: the ablating faces 306 recede) |
 | vel | 0.0 |  |  no | Rigid-translation velocity [m/s] |
 | amp | 0.0 | >= 0 |  no | Prescribed-motion displacement amplitude per coordinate [m] |
 | kx | 0.0 |  |  no | Prescribed-motion wavenumbers multiplying x [1/m] |
@@ -85,7 +85,7 @@
 
 | Parameter | Default | Allowed | Required | Description |
 |-----------|---------|---------|----------|-------------|
-| gas-closure | type1 | type1 ,  type2 |  no | Pyrolysis-gas closure: type1 = quasi-steady 1-D outflow (type2 = Darcy, plan 07) |
+| gas-closure | type1 | type1 ,  type2 |  no | Pyrolysis-gas closure: type1 = quasi-steady 1-D outflow (type2 = Darcy) |
 | outflow-direction | none | none ,  +i ,  -i ,  +j ,  -j ,  +k ,  -k |  no | Index direction along which the pyrolysis gas leaves the (single) block |
 | p-gas | 101325.0 | > 0 |  no | Prescribed pyrolysis-gas pressure [Pa] at which the gas table is evaluated (type1) |
 | hbar-guard-report | .false. | logical |  no | Print at setup the materials whose hbar guard fired (rho_v = rho_c, no net decomposition) |

@@ -60,7 +60,7 @@ contains
     ! residual anyway. Guard demo: run_guard_demos.sh irs_beta.
     ! irs-beta alone switches IRS (upstream 3447dd9: the `irs` key is gone)
     obj_irs%enabled = ( obj_irs%beta > 0d0 )
-    ! Same reason, plan 07: the Darcy closure is selected by a [FUSS-Pyrolysis]
+    ! Same reason: the Darcy closure is selected by a [FUSS-Pyrolysis]
     ! key; every guard, the table checks and Assign_Setup read this flag.
     obj_darcy%enabled = obj_pyrolysis%enabled .and. ( trim(obj_pyrolysis%gas_closure) == 'type2' )
     ! The scheme the pressure step RUNS: tr-bdf2 only without quasi-steady (the key is then ignored, not refused),
@@ -72,7 +72,7 @@ contains
     call Stop_Together ( setup_error, 'input file error (see above)' )
     call Check_FAS ()
 
-    ! Pyrolysis material files (plan 06 section 3.2): loaded on every rank once the input is validated (a file every
+    ! Pyrolysis material files: loaded on every rank once the input is validated (a file every
     ! rank reads stops every rank together, mpi_stop_all), value-checked on rank 0
     if (obj_pyrolysis%enabled) call Load_Pyrolysis_Tables ()
     setup_error = .false.
@@ -116,13 +116,13 @@ contains
     ! Read Boundary Conditions file
     call Setup_BC ( simulation%domain )
     ! The checks of rank 0 on the boundary conditions, in the order of a run that stops at the first refusal: a later
-    ! check reads what an earlier one refused (plan 14 S6, D22)
+    ! check reads what an earlier one refused
     setup_error = .false.
     if (mpi_is_root) then
       call Check_BC ( setup_error )
       if ( .not. setup_error .and. obj_pyrolysis%enabled ) &
         call Check_Pyrolysis_BC_Topology ( simulation%domain(1), setup_error )
-      ! Ablating walls (plan 08): their rules hold with or without pyrolysis, so they are checked apart
+      ! Ablating walls: their rules hold with or without pyrolysis, so they are checked apart
       if ( .not. setup_error .and. obj_ablation%enabled ) call Check_Ablation ( simulation%domain(1), setup_error )
       if ( .not. setup_error .and. ( obj_ablation%enabled .or. trim(obj_mesh_motion%law) == 'nodeshift' ) ) &
         call Check_Ablation_BC_Topology ( simulation%domain(1), setup_error )
@@ -157,7 +157,7 @@ contains
       call fill_matIDg (simulation%domain(m))
     end do
 
-    ! Darcy closure (plan 07 section 3.3): the per-block sweep direction and
+    ! Darcy closure: the per-block sweep direction and
     ! the sweep work arrays, once the BC types and the block ownership are known.
     if (obj_darcy%enabled) call Darcy_Setup_Blocks ( simulation%domain(1) )
 
@@ -166,12 +166,12 @@ contains
       call Setup_Metrics ( simulation%domain(m) )
     end do
 
-    ! Periodic faces (201) with ours' features (plan 14 S9d Part B), on the pairs of the finest level (the only level of a
+    ! Periodic faces (201) with ours' features, on the pairs of the finest level (the only level of a
     ! moving mesh, Check_Mesh_Motion_Compatibility), fitted by Setup_Metrics; every rank, from the same data.
     ! law = translation: a velocity that the copies of the periodic domain cannot follow stops here (Mod_Periodic_Checks)
     call Check_Periodic_Translation ( simulation%domain(1) )
     ! law = nodeshift: the periodic seams of the receding surface, then its smoothing windows (Mod_Recession; also
-    ! without a periodic face: the windows are built here since S9d)
+    ! without a periodic face: the windows are built here too)
     call Setup_Recession_Seams ( simulation%domain(1) )
     ! gas-closure = type2: the permeability tensors invariant under the rotation of every pair (Mod_Periodic_Checks)
     call Check_Periodic_Permeability ( simulation%domain(1) )
@@ -190,7 +190,7 @@ contains
     call Setup_Output_Solution ( simulation%IOfield )
 
     ! Initialize the wall files, one per multigrid level (wall, wall-level<n>): the variables on
-    ! every rank (they size the wall values' reduction, plan 11), the files and patch meshes on root
+    ! every rank (they size the wall values' reduction), the files and patch meshes on root
     allocate ( IOwall(obj_multigrid%MGL) )
     if (obj_io % write_wall) call Set_Wall_Variables ()
     if (mpi_is_root .and. obj_io % write_wall) then
@@ -301,10 +301,10 @@ contains
           call Restart_Probes ( simulation%domain(1)%time, &
                                 resume = .not. ( obj_io%restart%steady .and. obj_time_scheme%time_accurate ) )
         call Fill_Ghost_Cell ( simulation%domain(1) )
-        ! Ablating walls (plan 08): the env values at the start time, so the
+        ! Ablating walls: the env values at the start time, so the
         ! first step and a restart see the table's p_w
         call Ablation_Update_Env ( simulation%domain(1), simulation%domain(1)%time, setup = .true. )
-        ! Gas-pressure ghosts and the t = 0 cell velocity (plan 07): serial
+        ! Gas-pressure ghosts and the t = 0 cell velocity: serial
         ! here, inside the parallel region of every later step.
         if (obj_darcy%enabled) then
           call Fill_Ghost_p ( simulation%domain(1) )
@@ -322,7 +322,7 @@ contains
     end select
 
     ! Pyrolysis energy budget at t = t0, after the caches are built and the
-    ! clock is set (plan 06 section 3.6); every rank (its block sums go to root)
+    ! clock is set; every rank (its block sums go to root)
     if (obj_pyrolysis%enabled) call Write_Energy_Budget ( simulation%domain(1) )
 
     ! Print warnings onto the logfile/shell.
@@ -530,9 +530,9 @@ contains
       integer :: r
 
       has_error = .false.
-      ! Order (plan 14 S6, D-S6-2): Scan_Ini's errors first (levels that are not an integer, a probe numbered past a gap; upstream
+      ! Order: Scan_Ini's errors first (levels that are not an integer, a probe numbered past a gap; upstream
       ! 189ba21): a probe past a gap is also an option nothing registered, and its own message is the useful one. Then ours'
-      ! two checks (plan 10 D1, plan 14 D7), before the registry as in plan 10: a misspelt key keeps its default and passes
+      ! two checks, before the registry: a misspelt key keeps its default and passes
       ! the registry, so the unknown option is the cause to name. Then the registry (upstream's rules on every key).
       out = ''
       if ( allocated(reg%load_error) ) then
@@ -570,7 +570,7 @@ contains
         enddo
       endif
 
-      ! Ours' rules between keys (plan 05/06/07/08): each runs only on an input that passed what precedes it, as when
+      ! Ours' rules between keys: each runs only on an input that passed what precedes it, as when
       ! each of them stopped the run at its end
       if ( .not. has_error ) call Check_Input_Consistency ( has_error )
       if ( .not. has_error ) call Check_Mesh_Motion_Compatibility ( has_error )
@@ -712,7 +712,7 @@ contains
     end subroutine Check_Mesh_Motion_Compatibility
 
 
-    !> Refuse the combinations pyrolysis (plan 06) has no treatment for. This
+    !> Refuse the combinations pyrolysis has no treatment for. This
     !> is the single, per-phase-extensible home for every pyrolysis / Darcy /
     !> ablation setup guard: later phases add their refusals here, each with a
     !> run_guard_demos.sh entry that shows it firing. Deliberately NOT inside
@@ -728,7 +728,7 @@ contains
 
       bad = .false.
 
-      ! 12. [FUSS-Darcy] is read only under gas-closure = type2 (plan 07 §3.8);
+      ! 12. [FUSS-Darcy] is read only under gas-closure = type2;
       !     present with another closure, or without [FUSS-Pyrolysis], nothing
       !     would apply it -- the silent-non-application the input layer refuses.
       if ( obj_darcy%section_present .and. .not. obj_darcy%enabled ) then
@@ -759,7 +759,7 @@ contains
         bad = .true.
       endif
 
-      ! 3. The stored energy E(T, chi) is the integrated variable (plan 06 R1).
+      ! 3. The stored energy E(T, chi) is the integrated variable.
       if ( trim(obj_time_scheme%integration_variables) /= 'cons' ) then
         write(*,'(A)') ' [ERROR] pyrolysis requires integration-variables = cons.'
         write(*,'(A)') '         The primitive path integrates T with a rho*cp coefficient that'
@@ -767,7 +767,7 @@ contains
         bad = .true.
       endif
 
-      ! 4. (the type-2 refusal of phase 2 was lifted by plan 07)
+      ! 4. (the type-2 refusal of phase 2 was lifted once it was implemented)
 
       ! 5. The kinetics integrate physical time.
       if ( .not. obj_time_scheme%time_accurate .and. .not. obj_sim_param%HYDRA_time_accurate ) then
@@ -779,7 +779,7 @@ contains
       endif
 
       ! 6. The pyrolysis state is remapped through the swept volumes only for
-      !    the receding mesh of an ablating wall (plan 08 section 2.9).
+      !    the receding mesh of an ablating wall.
       if ( trim(obj_mesh_motion%law) /= 'static' .and. trim(obj_mesh_motion%law) /= 'nodeshift' ) then
         write(*,'(A)') ' [ERROR] pyrolysis on a moving mesh needs law = nodeshift.'
         write(*,'(A)') '         Only the receding mesh of an ablating wall (306) remaps the pyrolysis state.'
@@ -794,10 +794,10 @@ contains
         bad = .true.
       endif
 
-      ! 8. (lifted by plan 11 stages 3a and 3b: pyrolysis runs on any rank count;
-      !    the ablating wall keeps its own refusal in Check_Ablation until stage 4)
+      ! 8. (lifted: pyrolysis runs on any rank count, and so does the ablating wall;
+      !    Check_Ablation holds no MPI refusal any more)
 
-      ! Darcy closure, ini-level rules (plan 07 §3.8).
+      ! Darcy closure, ini-level rules.
       if ( obj_darcy%enabled ) then
         ! 13. p-gas prescribes the gas pressure of type 1; under type 2 the
         !     pressure is solved, so an explicit p-gas contradicts the choice.
@@ -851,8 +851,8 @@ contains
       bad = .false.
       nexit103 = 0
 
-      ! Darcy closure, bc-level rules (plan 07 §3.4, §3.8). The chimera
-      ! refusal must outlive plan 08's lifting of the single-block rule below.
+      ! Darcy closure, bc-level rules. The chimera
+      ! refusal must outlive the lifting of the single-block rule below.
       if ( obj_darcy%enabled ) then
         do i = 1, domain%nbound
           if ( domain%bc(i)%type == 102 .or. domain%bc(i)%type == 104 ) then
@@ -883,7 +883,7 @@ contains
         endif
       endif
 
-      ! Guard 9 (plan 08 section 2.9): block connections (101) under type 2
+      ! Guard 9: block connections (101) under type 2
       ! only -- the type-1 outflow line integral restarts at every block, so a
       ! second block's gas would be lost; chimera (102, 104) has no chi or p
       ! donor path. A coupled face (103) mirrors chi as a wall does (the other
@@ -959,8 +959,7 @@ contains
     end subroutine Check_Pyrolysis_BC_Topology
 
 
-    !> bc.txt-level rules of the ablating wall 306 (plan 08 sections 2.1, 2.3,
-    !> 2.10), with or without pyrolysis (root, after Check_BC).
+    !> bc.txt-level rules of the ablating wall 306, with or without pyrolysis (root, after Check_BC).
     subroutine Check_Ablation ( domain, has_error )
       implicit none
       type(FUSS_domain_type), intent(in) :: domain
@@ -970,7 +969,7 @@ contains
       real(R8) :: v(8)
 
       bad = .false.
-      ! (the MPI refusal is lifted: plan 11 stage 4)
+      ! (the MPI refusal is lifted: ablating walls run under MPI)
       if ( mod( obj_ablation%smoothing_width, 2 ) == 0 ) then
         write(*,'(A,I0,A)') ' [ERROR] [FUSS-Ablation] smoothing-width = ', obj_ablation%smoothing_width, &
           ' must be odd: the stencil is centred on its node (1 = no smoothing).'
@@ -981,7 +980,7 @@ contains
         select case ( trim(obj_mesh_motion%law) )
           case ( 'translation', 'prescribed' )
             write(*,'(A)') ' [ERROR] the ablating wall (306) cannot ride a '//trim(obj_mesh_motion%law)// &
-              ' mesh: its recession moves the mesh (law = nodeshift, plan 08), or nothing does (law = static).'
+              ' mesh: its recession moves the mesh (law = nodeshift), or nothing does (law = static).'
             bad = .true.
         end select
       endif
@@ -1007,7 +1006,7 @@ contains
               ' face must be the outflow face (outflow-direction): the gas it blows is the line integral that ends there.'
             bad = .true.
           endif
-          ! a coupled ablating wall runs with the chemistry on (plan 08 section 2.5 ii);
+          ! a coupled ablating wall runs with the chemistry on;
           ! its exchange values have no table here (hydra, or Setup_Ablation's coupled-env-file)
           if ( bc%type == 307 ) then
             if ( .not. obj_pyrolysis%enabled ) then
@@ -1060,8 +1059,7 @@ contains
     end subroutine Check_Ablation
 
 
-    !> bc.txt-level rules of a RECEDING mesh (law = nodeshift, plan 08 section
-    !> 2.3), with or without pyrolysis (root, after Check_Ablation). The node-
+    !> bc.txt-level rules of a RECEDING mesh (law = nodeshift), with or without pyrolysis (root, after Check_Ablation). The node-
     !> map rules (a) and (b) need the surface-node map and are Setup_Recession's.
     subroutine Check_Ablation_BC_Topology ( domain, has_error )
       implicit none

@@ -1,4 +1,4 @@
-!> Periodic faces (201) on ours' moving mesh (plan 14 S9d, Part B).
+!> Periodic faces (201) on ours' moving mesh.
 !>
 !> A periodic pair (Lib_Periodic, upstream) makes the domain one period of the ring, or row, of its copies: face f of
 !> block b takes as ghost cells the cells inside face fs of block bs, moved by the rigid motion x -> R x + t that

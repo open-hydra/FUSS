@@ -1,4 +1,4 @@
-!> The ablating wall, BC 306 (plan 08 section 2.1): the surface energy balance
+!> The ablating wall, BC 306: the surface energy balance
 !> of thesis eqs. 3.46-3.50, PATO's BprimeBoundaryConditions, per boundary face.
 !>
 !>   F(T_w) = G (T_w - T_c)                                  conduction into the solid
@@ -147,7 +147,7 @@ contains
     ! h_w all grow with it). Converged when, at the current iterate, the step
     ! it would take is <= seb-tol T_w and |F| <= seb-tol max|term| (the Picard
     ! has already met |d beta| <= seb-tol); that iterate is returned, so the
-    ! stored F and terms are those of the returned T_w and beta (section 3.2).
+    ! stored F and terms are those of the returned T_w and beta (docs/theory/ablation.md, the Stop step).
     converged = .false.
     dbeta = 0.0d0
     do it = 1, nmax
@@ -193,7 +193,7 @@ contains
       if ( abs(dbeta) > tol ) write(*,'(A,ES14.6,A,ES12.4)') '         the blowing correction did not settle: beta = ', &
         beta, '  last change ', dbeta
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -203,7 +203,7 @@ contains
       write(*,'(A,4I6)') '         face (i, j, k, f) =', Im, Jm, Km, Fm
       write(*,'(A,ES14.6,A,ES14.6,A,ES14.6)') '         p_w = ', bc%pw, '  B''g = ', Bpg, '  T_w = ', Tw
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -271,7 +271,7 @@ contains
       else
         t(2) = bc%hconv_env * ( bc%Tedge - Tw_ )
         if ( frac .and. consume .and. bc%ibprime > 0 ) then
-          ! the 60-60.1 s ramp (P-D2): PATO keeps receding with B'_c at the
+          ! the 60-60.1 s ramp: PATO keeps receding with B'_c at the
           ! lagged B'_pg and the frozen beta; the balance itself is chem-off
           rc = bc%rhoeUeCH0 * bc%beta
           call Bprime_Lookup ( bc%ibprime, bc%pw, max( bc%Bpg_lag, 0.0d0 ), Tw_, rc, Bcv, hw_, cl_ )

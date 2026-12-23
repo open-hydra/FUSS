@@ -86,7 +86,7 @@ contains
     ! Outside the OpenMP region below -- the geometry kernels open their own.
     call Update_Mesh ( domain(level), t_n, domain(level)%dtglobal )
 
-    ! Ablating walls (plan 08): the env values at t^(n+1), before the type-2
+    ! Ablating walls: the env values at t^(n+1), before the type-2
     ! pressure solve reads the faces' p_w. Serial, outside the parallel region.
     call Ablation_Update_Env ( domain(level), t_np1 )
     ! time-scheme = tr-bdf2: the open faces' wall values at t^n, t^n + gamma dt, t^(n+1)
@@ -95,8 +95,8 @@ contains
 
     !$omp parallel
 
-    ! T^(n-1) of the Darcy closure, shifted BEFORE the remap (plan 08 section
-    ! 2.9 phase 0): the remap moves the histories onto the new mesh, so they
+    ! T^(n-1) of the Darcy closure, shifted BEFORE the remap: the remap moves
+    ! the histories onto the new mesh, so they
     ! must already hold this step's values. On a static mesh nothing between
     ! here and Copy_State, where the shift used to be, touches TO or T_prev.
     if ( obj_darcy%enabled ) call Darcy_Shift_History ( domain(level) )
@@ -107,7 +107,7 @@ contains
     ! no-ops when the mesh is static.
     if ( obj_mesh_motion%enabled ) then
       if ( obj_pyrolysis%enabled ) then
-        ! the pyrolysis state (plan 08 section 2.9; law = nodeshift): energy,
+        ! the pyrolysis state (law = nodeshift): energy,
         ! sub-phase masses and the type-2 gas state, no ghost read
         call Remap_Pyrolysis_ALE ( domain(level) )
       else
@@ -118,14 +118,14 @@ contains
 
     call Copy_State ( domain(level) )
 
-    ! Darcy pressure of this step (plan 07 section 3.3): solved ONCE from the
+    ! Darcy pressure of this step: solved ONCE from the
     ! start-of-step state, before the RK loop; every stage then reads
     ! p^(n+1) as frozen data (PATO solves its mass model once per step and
     ! feeds the energy model explicitly). A new run's first step is run
     ! twice: its mid-step extrapolations (production rate, storage
     ! coefficient) have no history on the first pass; the second pass takes
-    ! it from the first pass's end state. The stage loop below is plan 06's,
-    ! untouched; the first pass repeats it here, clock included.
+    ! it from the first pass's end state. The stage loop below is the original
+    ! pyrolysis text, untouched; the first pass repeats it here, clock included.
     if ( obj_darcy%enabled ) then
       if ( Darcy_First_Step_Pending() ) then
         call Solve_Pressure ( domain(level), t_np1 )
@@ -158,7 +158,7 @@ contains
         !$omp end single
       endif
       call Fill_Ghost_Cell ( domain(level) )               ! Fill ghost cells (301/302 time tables at the stage's time)
-      if ( obj_pyrolysis%enabled ) call Fill_Ghost_chi ( domain(level) )   ! mirror chi at wall faces (plan 06 section 3.1)
+      if ( obj_pyrolysis%enabled ) call Fill_Ghost_chi ( domain(level) )   ! mirror chi at wall faces
       call Fluxes ( domain(level) )                        ! Diffusive fluxes 
       call BC_Fluxes ( domain(level) )                     ! Boundary fluxes
       if ( obj_pyrolysis%enabled ) call Pyrolysis_Stage ( domain(level), i_rk )   ! kinetics, gas outflow, advection flux, budget
@@ -171,11 +171,11 @@ contains
 
     enddo rk
 
-    ! Gas-mass closure of the type-2 step (plan 07): the realised minus the
+    ! Gas-mass closure of the type-2 step: the realised minus the
     ! predicted production goes into the stored gas, T re-inverted at constant E
     if ( obj_darcy%enabled ) call Darcy_Mass_Correction ( domain(level) )
     !$omp end parallel
-    ! a fatal error that a worker thread recorded in the region (plan 11)
+    ! a fatal error that a worker thread recorded in the region
     call fuss_abort_check ()
     if (advance) domain(level) % time = t_n + domain(level) % dtglobal
 
@@ -228,12 +228,12 @@ contains
                                 average=average, &
                                 total=res_block(b) )
       enddo
-      ! With pyrolysis the reaction state is part of the residual (plan 06):
+      ! With pyrolysis the reaction state is part of the residual:
       ! a constant temperature with reactions still advancing is not converged.
-      ! Added per block into res_block (plan 14 S5), before the reduce: each entry
+      ! Added per block into res_block, before the reduce: each entry
       ! still comes from the one rank that holds the block.
       if ( obj_pyrolysis%enabled ) call Pyrolysis_Residual ( domain(level), res_block )
-      ! ... and so is the gas pressure under type 2 (plan 07): a stationary
+      ! ... and so is the gas pressure under type 2: a stationary
       ! temperature with p still relaxing (the quasi-steady Picard steps of
       ! gates 4.2/4.3) is not converged either.
       if ( obj_darcy%enabled ) call Darcy_Residual ( domain(level), res_block )
@@ -258,7 +258,7 @@ contains
     ! Determine simulation control flags on root, then broadcast to all ranks. Only one of endsim
     ! (finest level) and endmg (coarse levels) is evaluated below; both are initialised at the top of
     ! the root block (uninitialised, they renumbered the output files run to run and could end a
-    ! multigrid run early: plan 10, upstream 83562b5). Non-root ranks never read them.
+    ! multigrid run early: upstream 83562b5). Non-root ranks never read them.
     if (mpi_is_root) then
       endsim = .false.
       endmg  = .false.
@@ -467,7 +467,7 @@ contains
       !$omp end do
     enddo
 
-    ! Start-of-step reaction state, the chi analogue of TO (plan 06 section 3.1)
+    ! Start-of-step reaction state, the chi analogue of TO
     if ( obj_pyrolysis%enabled ) then
       do b = 1, domain % nb
         if (.not. is_local_block(b)) cycle
@@ -481,7 +481,7 @@ contains
       enddo
     endif
 
-    ! Start-of-step gas pressure p^n and stored-gas coefficient (plan 07 section 3.3)
+    ! Start-of-step gas pressure p^n and stored-gas coefficient
     if ( obj_darcy%enabled ) then
       do b = 1, domain % nb
         if (.not. is_local_block(b)) cycle
@@ -499,7 +499,7 @@ contains
   end subroutine Copy_State
 
 
-  !> T^(n-1) of the Darcy closure (plan 07; plan 08 section 2.9 phase 0),
+  !> T^(n-1) of the Darcy closure,
   !> taken from TO, which still holds the previous step's start temperature --
   !> not on the first step of a run, where TO is unset and T_prev keeps what
   !> setup gave it (T on a new run, the file's on a restart). Called before the

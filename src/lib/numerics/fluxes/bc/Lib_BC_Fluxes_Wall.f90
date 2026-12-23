@@ -9,7 +9,7 @@ module FUSS_Lib_BC_Fluxes_Wall
   public :: BC_Wall, Wall_Temperature, Wall_Conduction, Wall_Newton
 
   !> 304/305 wall-temperature solves of this rank that reached the 50-step Newton cap (the last iterate is
-  !> used, plan 14 D17); summed over the ranks and printed once at the end of the run (Wrap_Postprocess).
+  !> used); summed over the ranks and printed once at the end of the run (Wrap_Postprocess).
   !> A real: exact to 2**53, reduced by mpi_reduce_sum_r8 as it is.
   real(R8), public :: wall_newton_capped = 0d0
   !> True while the solution output re-evaluates the walls (Extract_Properties_From_BC: its ghost fill and its own
@@ -43,7 +43,7 @@ contains
   !> The face gradient takes its normal part from Tw - T across the half cell and its tangential
   !> parts from the cells along the face, so q_in = G (Tw - T) + C (Wall_Conduction).
   !> 302 prescribes Tw; 301, 303, 304, 305 prescribe q_in = q + hconv (Tref - Tw) + eps sigma (Tref^4 - Tw^4),
-  !> with q = qw (301) or qrad (303). 306, 307 (the ablating walls, plan 08) give the Tw of the face's last
+  !> with q = qw (301) or qrad (303). 306, 307 (the ablating walls) give the Tw of the face's last
   !> converged surface energy balance (bc%Tw_prev; the cell's before the first one): their balance is
   !> FUSS_Lib_BC_Fluxes_Wall_Ablating's, this routine serves their ghost cells. Tangential differences use
   !> the ghost cells (ghosts = .true.) or stay inside the block, one-sided at the face edges
@@ -90,8 +90,8 @@ contains
 
     call Wall_Newton ( T, G, C, q, h, es, Tref, Tw, q_in, converged )
 
-    ! Not converged in the 50 steps: the last iterate is used, as upstream (plan 14 D17, user 2026-11-11;
-    ! plan 10 D12's stop retired). Every such solve is counted; the first one of the rank prints one line
+    ! Not converged in the 50 steps: the last iterate is used, as upstream (an earlier
+    ! version's stop was retired). Every such solve is counted; the first one of the rank prints one line
     ! (this routine runs in OpenMP threads: the count and the line are one critical section; no MPI here).
     if ( .not. converged .and. .not. wall_newton_quiet ) then
       !$omp critical (wall_newton_cap)
@@ -110,7 +110,7 @@ contains
   !> The conduction through a wall face, q_in = G (Tw - T) + C: G = 2 kappa grad(xi_n).n over the
   !> half cell, C the tangential part from the cells along the face (ghosts = .true.: across the face
   !> edges into the ghost cells; .false.: inside the block, one-sided at the face edges). T is the
-  !> boundary cell's temperature; kappa its k_s(T, chi) under pyrolysis (plan 06 section 3.2), else co_Kappa(T).
+  !> boundary cell's temperature; kappa its k_s(T, chi) under pyrolysis, else co_Kappa(T).
   subroutine Wall_Conduction ( Im, Jm, Km, Fm, Blk, ghosts, T, G, C )
     use FUSS_Lib_Solid, only: co_Kappa
     use FUSS_Config_Types_m, only: obj_pyrolysis
@@ -133,7 +133,7 @@ contains
     end if
     T = Blk % T(Im,Jm,Km)
     if ( obj_pyrolysis % enabled ) then
-      kappa = Blk % k_s(Im,Jm,Km)     ! (T, chi) cache, plan 06 section 3.2
+      kappa = Blk % k_s(Im,Jm,Km)     ! (T, chi) cache
     else
       call co_Kappa( Blk % matID(Im,Jm,Km), T, kappa )
     endif

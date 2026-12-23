@@ -54,14 +54,14 @@ contains
       = IOfield%block(b)%vars(2, 1:,1:,1:)
       domain%blk(b)%qvol(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
       = IOfield%block(b)%vars(3, 1:,1:,1:)
-      ! Pyrolysis state (plan 06 section 3.6): vars(4:3+nsub) as Read_vtk_tec left them
+      ! Pyrolysis state: vars(4:3+nsub) as Read_vtk_tec left them
       if ( obj_pyrolysis%enabled ) then
         do r = 1, obj_pyrolysis%nsub
           domain%blk(b)%chi(r,1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk) &
           = IOfield%block(b)%vars(3+r, 1:,1:,1:)
         enddo
       endif
-      ! Darcy state (plan 07 section 3.8), as Read_vtk_tec left it: vars(4+nsub)
+      ! Darcy state, as Read_vtk_tec left it: vars(4+nsub)
       ! p_pg (p-init on a new run), vars(5+nsub) T_prev (T when the file
       ! carries none), vars(6+nsub) eta_prev and vars(7+nsub) eta_st (negative
       ! sentinels when absent: Darcy_Init_Cells takes the equation of state).
@@ -88,12 +88,12 @@ contains
 
     enddo
 
-    ! Darcy state of the initial field (plan 07 section 3.3): the equation-of-
+    ! Darcy state of the initial field: the equation-of-
     ! state coefficient, the stored gas and the history. BEFORE the pyrolysis
     ! caches, whose field-list round trip (T -> E -> T) reads the stored gas.
     if ( obj_darcy%enabled ) call Darcy_Init_Cells ( domain )
     ! Property caches from (T, chi), the initial-condition range check and the
-    ! field-list round-trip self-check (plan 06 section 3.1).
+    ! field-list round-trip self-check.
     if ( obj_pyrolysis%enabled ) call Pyrolysis_Init_Cells ( domain )
 
   end subroutine Setup_Data_Structure
@@ -124,7 +124,7 @@ contains
       allocate( blk % dV_swept ( 6, 1:ni, 1:nj, 1:nk ) )
       blk % vol_old  = 0.0_R8
       blk % dV_swept = 0.0_R8
-      ! law = nodeshift (plan 08 section 2.3): the per-step displacement of
+      ! law = nodeshift: the per-step displacement of
       ! the receding face's nodes, every incarnation of a shared node alike
       if ( trim(obj_mesh_motion%law) == 'nodeshift' ) then
         allocate( blk % node_disp ( 0:ni, 0:nj, 0:nk ) )
@@ -185,7 +185,7 @@ contains
       blk % RS2 = 0.0_R8
     end if
 
-    ! Fields of the list (plan 06 section 3.1): allocated and zeroed here,
+    ! Fields of the list: allocated and zeroed here,
     ! freed in deallocate_remote_computation_data, written by IO_Solution. A
     ! managed name without a handler stops the run, so a row added without its
     ! handler fails loudly instead of silently staying unallocated.
@@ -214,7 +214,7 @@ contains
         case ('mdot_pg')
           allocate( blk % mdot_pg ( 1:ni, 1:nj, 1:nk ) )
           blk % mdot_pg = 0.0_R8
-        ! Darcy closure (plan 07 section 3.1)
+        ! Darcy closure
         case ('p_pg')
           allocate( blk % p_pg ( 1-gc:ni+gc, 1-gc:nj+gc, 1-gc:nk+gc ) )
           blk % p_pg = 0.0_R8
@@ -299,7 +299,7 @@ contains
       end select
     end do
 
-    ! Under the Darcy closure (plan 11 stage 3), the remote source block of a connection
+    ! Under the Darcy closure, the remote source block of a connection
     ! into a block this rank owns keeps its gam_pg: the connection rows read the
     ! neighbour's Gamma at the source cell, which Exchange_Gam_Halo refreshes there
     allocate(needs_remote_gam(domain%nb))
@@ -310,7 +310,7 @@ contains
         needs_remote_gam(domain%bc(i)%bs) = .true.
     end do
 
-    ! A receding ablating wall (law = nodeshift, plan 11 stage 4): a remote block owning 306
+    ! A receding ablating wall (law = nodeshift): a remote block owning 306
     ! faces keeps its face metrics, where Allgather_306_State puts each face's current area
     ! and normal every step for the nodal recession rates
     allocate(needs_remote_dir(domain%nb))
@@ -334,7 +334,7 @@ contains
       if (allocated(domain%blk(b)%dtlocal))      deallocate(domain%blk(b)%dtlocal)
       if (allocated(domain%blk(b)%qvol))         deallocate(domain%blk(b)%qvol)
 
-      ! Fields of the list (plan 06 section 3.1), same policy as TO/R
+      ! Fields of the list, same policy as TO/R
       do fl = 1, Field_List_Count()
         e = Field_List_Get( fl )
         if ( .not. e%managed ) cycle
@@ -374,13 +374,13 @@ contains
       end if
 
       ! The motion history of a moving mesh: only a block's own rank moves it and
-      ! remaps its cells (plan 11 stage 2)
+      ! remaps its cells
       if (allocated(domain%blk(b)%vol_old))  deallocate(domain%blk(b)%vol_old)
       if (allocated(domain%blk(b)%dV_swept)) deallocate(domain%blk(b)%dV_swept)
 
       ! Metrics — free on non-root ranks only (root needs them for wall I/O)
       ! Keep dir on blocks needed for manifold (BC_Manifold reads blk(Bs)%dir%f%A)
-      ! The nodes stay on every rank (plan 11 stage 2): a block connection between
+      ! The nodes stay on every rank: a block connection between
       ! two ranks builds its ghost metric from the neighbour's node planes, which
       ! exchange_node_planes refreshes each step, and root gathers them for output.
       if (.not. mpi_is_root) then

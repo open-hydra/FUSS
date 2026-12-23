@@ -2,12 +2,12 @@
 !>
 !> MORPH is a standalone geometry component (lib/MORPH) that must never
 !> depend on FUSS, so that extracting it into its own hydra solver is a
-!> directory move rather than a rewrite (plan 09). This adapter is the seam.
+!> directory move rather than a rewrite. This adapter is the seam.
 !> Keeping it to one file is checked mechanically by test/run_morph_guards.sh.
 !>
 !> WHY THERE IS A COPY HERE
 !> ------------------------
-!> Plan 09 assumed that giving MORPH structurally identical types would make the
+!> Giving MORPH structurally identical types was assumed to make the
 !> adapter a copy-free pass-through. It does not: Fortran treats structurally
 !> identical derived types as DISTINCT types, so a FUSS_vector_3D_type array
 !> cannot be passed to a morph_vec3_t dummy. The options were to alias the
@@ -16,7 +16,7 @@
 !>   * it is obviously correct, with no aliasing or contiguity assumptions;
 !>   * it is O(nodes) per call, the same order as the metric computation it
 !>     feeds, so it cannot be worse than a constant factor;
-!>   * plan 05 section 4.2 says to profile the per-step metric refresh before
+!>   * profiling the per-step metric refresh comes before
 !>     optimising it, and this is part of that same measurement.
 !>
 !> If profiling later shows the copy matters, the fix is local to this file
@@ -54,7 +54,7 @@ module FUSS_Adapter_Morph
   type(morph_motion_static_t),                  save :: law_static_
   type(morph_motion_translation_t),             save :: law_trans_
   type(morph_motion_prescribed_t), allocatable, save :: law_pre_(:)
-  !> nodeshift (plan 08 section 2.3): one instance per block, holding that
+  !> nodeshift: one instance per block, holding that
   !> block's receding face and this step's displacement of its nodes.
   type(morph_motion_nodeshift_t),  allocatable, save :: law_shift_(:)
 

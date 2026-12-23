@@ -37,7 +37,7 @@ contains
     real(R8), intent(in)         :: Tg(6), matIDg
     type(FUSS_block_type), intent(in) :: Blk
     real(R8), intent(out)        :: Flux
-    !> pyrolysis (plan 08 section 2.9): the conductivities of the two sides, k_s(T, chi) -- this cell's from the cache,
+    !> pyrolysis: the conductivities of the two sides, k_s(T, chi) -- this cell's from the cache,
     !> the neighbour's from Solid_State at the ghost state (Connection_Fluxes); absent = co_Kappa of both
     real(R8), intent(in), optional :: kappa_pair(2)
     ! Local
@@ -195,8 +195,8 @@ contains
     tf = Face_Tangential ( Fm, Im, Jm, Km )
     Gradient = matmul ( Gradient, Blk % bm(Fm) % cM(:,:,tf(1),tf(2)) )
 
-    ! Conductivity as at an interior face (lower cell first); with pyrolysis (plan 14 D11 (b)) the two k_s: their
-    ! mean for one material, as the interior faces take it (plan 06 section 3.2), the two half cells in series for two
+    ! Conductivity as at an interior face (lower cell first); with pyrolysis the two k_s: their
+    ! mean for one material, as the interior faces take it, the two half cells in series for two
     if ( present(kappa_pair) .and. Blk % matID(Im,Jm,Km) == bc % matIDg ) then
       kappa = 0.5d0 * ( kappa_pair(1) + kappa_pair(2) )
     else if ( Blk % matID(Im,Jm,Km) == bc % matIDg ) then
@@ -363,7 +363,7 @@ contains
       Bm = domain % bc(i) % b
       p  = domain % bc(i) % partner
       if ( obj_pyrolysis % enabled ) then
-        ! k_s(T, chi) on both sides (plan 08 section 2.9): this cell's from the cache, the neighbour's from Solid_State at
+        ! k_s(T, chi) on both sides: this cell's from the cache, the neighbour's from Solid_State at
         ! the ghost state Tg(1), chig (Fill_Ghost_Cell, Fill_Ghost_chi: both run before Fluxes)
         kp(1) = domain % blk(Bm) % k_s ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k )
         call Solid_State ( nint(domain % bc(i) % matIDg), domain % bc(i) % Tg(1), domain % bc(i) % chig, &

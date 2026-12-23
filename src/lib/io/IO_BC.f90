@@ -50,8 +50,8 @@ contains
       call Read_BCfile ( domain(m) % bc, domain(m) % n_bf, m, dims )
       deallocate ( dims )
 
-      ! Pyrolysis (plan 06 section 3.1): the ghost chi stencil of every BC
-      ! entry is allocated and zeroed here; plan 08 fills it at connections.
+      ! Pyrolysis: the ghost chi stencil of every BC
+      ! entry is allocated and zeroed here; it is filled at connections.
       if ( obj_pyrolysis%enabled ) then
         do i = 1, domain(m) % nbound
           if ( allocated(domain(m) % bc(i) % chig) ) deallocate( domain(m) % bc(i) % chig )
@@ -226,7 +226,7 @@ contains
       ! n_bf update
       n_bf( bc(i) % b, bc(i) % f ) = n_bf( bc(i) % b, bc(i) % f ) + 1
 
-      ! Open-face gas pressure of plan 07 (read only under type 2): p-wall
+      ! Open-face gas pressure (read only under type 2): p-wall
       ! unless a 303/305 value line carries its own fourth real below.
       bc(i)%pw = obj_darcy%p_wall
 
@@ -316,7 +316,7 @@ contains
           obj_io_bc%viscous_flag( bc(i)%b , bc(i)%f ) = .true.
           bc(i)%hconv = EMPTY ; bc(i)%qrad = EMPTY ; bc(i)%Tref = EMPTY
           call Next_Line ( unitfile, pline, ios, nline )
-          ! `hconv, qrad, Tref[, p_w]` (plan 07 section 4.3): four values first; a three-value line fails that read (end of
+          ! `hconv, qrad, Tref[, p_w]`: four values first; a three-value line fails that read (end of
           ! the internal record) and is read again for three, as upstream reads it, so no existing case moves and its
           ! errors are upstream's. A null fourth item (a trailing comma) leaves the -huge sentinel (a sentinel a user could
           ! type, such as -1, would be read as "not given").
@@ -368,7 +368,7 @@ contains
           endif
 
         case(306)
-          ! Ablating wall (plan 08 section 2.1): `lambda  T_inf  <bprime-file>
+          ! Ablating wall: `lambda  T_inf  <bprime-file>
           ! <env-file>`, the files bare names under INPUT/, read whole
           ! (Next_Line), the file names included; `none` = no B' table, legal
           ! only when every env row has chem = 0 (checked at setup, Check_Ablation).
@@ -403,7 +403,7 @@ contains
           endif
 
         case(307)
-          ! Coupled ablating wall (plan 08 section 2.5 ii): the 103
+          ! Coupled ablating wall: the 103
           ! connectivity record `bs is js ks fs d11 d12 d21 d22`, then `T_inf
           ! <bprime-file>` -- exactly 11 tokens; no lambda, a coupled face runs
           ! at lambda = 0 (the CFD's coefficient is already blown). The face is
@@ -544,7 +544,7 @@ contains
     if (nperiodic > 0) write(*,'(A,T35,I0)') '   Periodic', nperiodic
     if (has_tdep_bc) write(*,'(A)') '   Time-dependent BC detected'
     ! A steady run stays at time -1 (Wrap_Setup): each 301/302 time table gives one value for the whole run,
-    ! its first (a periodic table: its value at -1 within the period; Series_Data_m). Plan 14 D16, user 2026-11-11
+    ! its first (a periodic table: its value at -1 within the period; Series_Data_m).
     if ( has_tdep_bc .and. .not. ( obj_time_scheme%time_accurate .or. obj_sim_param%HYDRA_time_accurate ) ) &
       write(*,'(A)') ' [WARNING] steady run: every 301/302 time table is held at its value at time -1 for the whole run'// &
                      ' (its first value; a periodic table: its value at -1 within the period)'
@@ -553,7 +553,7 @@ contains
 
 
   !> The number of list-directed values on a line: blank-, tab- or comma-
-  !> separated tokens (bare names hold none of these, plan 08 section 2.1).
+  !> separated tokens (bare names hold none of these).
   pure function Count_Tokens ( line ) result ( n )
     implicit none
     character(len=*), intent(in) :: line

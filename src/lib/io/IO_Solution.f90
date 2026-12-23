@@ -340,14 +340,14 @@ contains
         IOfield%block(b)%vars(3,:,:,:) = 0.0d0
       endif
 
-      ! Pyrolysis state (plan 06 section 3.6), by column POSITION. A new run's
+      ! Pyrolysis state, by column POSITION. A new run's
       ! initial field never carries it (virgin). A restart file written with
       ! pyrolysis on carries the seven legacy columns, chi_1..chi_nsub (one
       ! reaction: chi), rho_s and mdot_pg (nv = 9 + nsub) -- the names are
       ! checked when the reader kept them; a legacy restart file (nv = 7)
       ! resets to virgin with a notice; anything else is refused, because a
       ! file written with a different pyrolysis.dat must not be read
-      ! positionally. A type-2 file (plan 07 section 3.8) adds p_pg,
+      ! positionally. A type-2 file adds p_pg,
       ! u_pg_1..3, eta_prev, eta_st and T_prev (nv = 16 + nsub).
       if ( obj_pyrolysis%enabled ) then
         if ( obj_sim_param%newrun ) then
@@ -386,7 +386,7 @@ contains
         endif
       endif
 
-      ! Darcy state (plan 07 section 3.8): on a restart from a type-2 file the
+      ! Darcy state: on a restart from a type-2 file the
       ! columns p_pg (10 + nsub), eta_prev (14 + nsub), eta_st (15 + nsub) and
       ! T_prev (16 + nsub), names checked; a new run, or a type-1 / legacy
       ! file, starts from p-init, T_prev = T and the equation of state
@@ -544,7 +544,7 @@ contains
     obj_io%Ovarnames=' "T" "matID" "qvol" "k" "rho" "cs" "h" '
     obj_io%Onvar = 1 + 6
 
-    ! Pyrolysis (plan 06 section 3.6): the field-list rows with output = .true.
+    ! Pyrolysis: the field-list rows with output = .true.
     ! are appended after the seven legacy columns, in list order, ncomp
     ! columns each (chi_1..chi_nsub, rho_s, mdot_pg); "h" carries E and
     ! "k"/"rho"/"cs" the caches. The legacy string stays byte-identical
@@ -648,11 +648,11 @@ contains
     call gather_T_to_root(domain)
     call gather_matID_to_root(domain)
     call gather_qvol_to_root(domain)
-    ! a moving mesh: root writes every block's CURRENT nodes (plan 11 stage 2); this
+    ! a moving mesh: root writes every block's CURRENT nodes; this
     ! file is also the restart, which would otherwise carry the setup geometry
     if ( obj_mesh_motion%enabled ) call gather_node_to_root(domain)
 #ifdef USE_MPI
-    ! pyrolysis (plan 11 stage 3): the field-list output rows -- chi, rho_s, mdot_pg; type 2
+    ! pyrolysis: the field-list output rows -- chi, rho_s, mdot_pg; type 2
     ! p_pg, u_pg, eta_prev, eta_st, T_prev -- and, under type 2, TO (the T_prev column once a
     ! step has run). Root then evaluates the auxiliary columns k, rho, cs, h of every block
     ! from the gathered (T, chi, p_pg, eta_st); the k_s / cp_s caches are not gathered.
@@ -689,7 +689,7 @@ contains
         ! written cell volumes -- an energy-conservation audit, for instance --
         ! silently compares moved-mesh values against initial-mesh volumes and
         ! reports an imbalance that is entirely an artefact of the output.
-        ! Restarts need this too (plan 05 section 4.5).
+        ! Restarts need this too.
         if ( obj_mesh_motion%enabled ) then
           do k = 0, IOfield%block(b)%Nk ; do j = 0, IOfield%block(b)%Nj ; do i = 0, IOfield%block(b)%Ni
             IOfield%block(b)%mesh(1,i,j,k) = domain%blk(b)%node(i,j,k)%c(1)
@@ -703,9 +703,9 @@ contains
         IOfield%block(b)%vars(3,:,:,:) = domain%blk(b)%qvol(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
         ! Auxiliary variables
         if ( obj_pyrolysis%enabled ) then
-          ! plan 06 section 3.6: k_s, total density rho_s + eps_pg rho_pg, cp_s,
+          ! k_s, total density rho_s + eps_pg rho_pg, cp_s,
           ! the integrated energy E in the "h" slot, then the list's output rows
-          ! type 2 (plan 07): the "rho" slot carries rho_s + G (the stored gas)
+          ! under type 2: the "rho" slot carries rho_s + G (the stored gas)
           ! and "h" the type-2 E with the cell's p_pg and G = eta_st p_pg
           if ( obj_darcy%enabled ) then
             do k = 1, IOfield%block(b)%Nk ; do j = 1, IOfield%block(b)%Nj ; do i = 1, IOfield%block(b)%Ni
@@ -745,7 +745,7 @@ contains
               case ('mdot_pg')
                 col = col + 1
                 IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%mdot_pg(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-              ! Darcy closure (plan 07 section 3.8)
+              ! Darcy closure
               case ('p_pg')
                 col = col + 1
                 IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_pg(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
@@ -844,14 +844,14 @@ contains
 
     if ( obj_sim_param%iter_general /= text_rows_iter ) then
       text_rows_iter = obj_sim_param%iter_general
-      ! Ablating walls (plan 08 sections 2.3 R3, 3.2): seb.txt and the restart state; the
+      ! Ablating walls: seb.txt and the restart state; the
       ! TEST ONLY interface fluxes. On every rank: the faces of the other ranks' blocks
-      ! travel to root, which writes (plan 11 stage 4)
+      ! travel to root, which writes
       if ( obj_ablation%enabled ) call Write_Ablation_Outputs( domain )
       call Write_Interface_Flux( domain )
 
-      ! Energy budget line at every solution write (plan 06 section 3.6), on every rank:
-      ! the block sums travel to root, which writes (plan 11 stage 3)
+      ! Energy budget line at every solution write, on every rank:
+      ! the block sums travel to root, which writes
       if ( obj_pyrolysis%enabled ) call Write_Energy_Budget( domain )
     endif
 

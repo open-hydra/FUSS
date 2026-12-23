@@ -35,7 +35,7 @@ contains
       RK_Newstate => Newstate_Primitive
     case ('cons')
       ! With pyrolysis the conserved variable is the stored energy E(T, chi)
-      ! and the reaction state advances with it (plan 06 section 3.4); the
+      ! and the reaction state advances with it; the
       ! legacy routine is untouched.
       if ( obj_pyrolysis%enabled ) then
         RK_Newstate => Newstate_Conservative_Pyrolysis

@@ -12,7 +12,7 @@ module FUSS_Backend_INI
   !> eight are fetched from obj_sim_param / obj_io every step or every write, so
   !> assigning them mid-run actually changes behaviour.
   !>
-  !> iter-threshold joined the list with plan 14 S6: FUSS_postprocess re-derives
+  !> iter-threshold joined the list: FUSS_postprocess re-derives
   !> domain%itermax from it after every reading (upstream f3401c5). With more than
   !> one multigrid level it has no effect (each level stops at its level<m>-iter,
   !> which stays immutable).
@@ -59,7 +59,7 @@ contains
   !> re-run. Do not "simplify" this into a plain re-read later without also
   !> re-running Check_Mesh_Motion_Compatibility.
   !>
-  !> Plan 14 S6 (D8-A2): called only for a reading that passed the whole
+  !> Called only for a reading that passed the whole
   !> validation (Read_Inifile_Runtime); the reading itself comes from rank 0 on
   !> every rank (Load_Input_File).
   subroutine Reload_Runtime_Ini ( fini, iter, report )
@@ -220,7 +220,7 @@ contains
   !> [GRIB-*], [GPB-*], [ICB-*], [BCB-*] and arbitrarily named per-BC blocks such as
   !> [Twall-hot], which belong to ATLAS and which FUSS never reads. Checking those
   !> would reject every existing case. The other [HYDRA-*] sections ([HYDRA-Parameters],
-  !> [HYDRA-IO]) are hydra's: until 2026-10-14 every HYDRA- section counted as FUSS's,
+  !> [HYDRA-IO]) are hydra's: an earlier version counted every HYDRA- section as FUSS's,
   !> so FUSS refused each key of a hydra case's input.ini (hydra-MF stopped at setup).
   subroutine Check_Unknown_Options ( fini, out )
     use Finer,               only: file_ini
@@ -273,7 +273,7 @@ contains
       do while ( fini%loop( section_name=trim(sec), option_pairs=pairs ) )
         opt = adjustl(pairs(1))
         ! "key =" without a value: FiNeR lists it but gives no value; Warn_Unread_Keys
-        ! reports it with its line (upstream 189ba21): a warning, not a stop (plan 14 D-S6-3)
+        ! reports it with its line (upstream 189ba21): a warning, not a stop
         if ( len_trim(pairs(2)) == 0 ) cycle
 
         known = .false.
@@ -470,12 +470,12 @@ contains
       endif
     endif
 
-    ! Pyrolysis (plan 06 section 3.5): the feature switch is the PRESENCE of
+    ! Pyrolysis: the feature switch is the PRESENCE of
     ! its section. Decided here, before the registry exists, so that
     ! Register_Pyrolysis and every later setup step see it; the mid-run re-read
     ! never calls Scan_Ini, so adding or removing the section mid-run does nothing.
     obj_pyrolysis%enabled = fini%has_section( section_name=trim(codename)//'-Pyrolysis' )
-    ! Plan 07: the Darcy section is only READ under gas-closure = type2; its
+    ! The Darcy section is only READ under gas-closure = type2; its
     ! presence is recorded so that Check_Pyrolysis_Compatibility can refuse a
     ! section nothing would apply.
     obj_darcy%section_present = fini%has_section( section_name=trim(codename)//'-Darcy' )

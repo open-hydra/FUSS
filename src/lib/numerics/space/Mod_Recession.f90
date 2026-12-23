@@ -1,5 +1,4 @@
-!> The ablating wall's per-step and per-output bookkeeping (plan 08 sections
-!> 2.1, 2.3 R3, 3.2): the env values of every 306 face at the step's time, the
+!> The ablating wall's per-step and per-output bookkeeping: the env values of every 306 face at the step's time, the
 !> restart state of the faces, and the two files the faces write.
 !>
 !> ENV VALUES. The env table of a 306 face (t p_w rhoeUeCH0 h_r q_rad chem
@@ -22,9 +21,9 @@
 !> seb-tol level) and read back when newrun = false.
 !>
 !> SEB FILE. OUTPUT/<prefix>seb.txt: one row per 306 face per solution output
-!> with every term of the last converged balance (plan 08 section 3.2).
+!> with every term of the last converged balance.
 !>
-!> RECESSION (law = nodeshift, plan 08 section 2.3). A block that owns 306
+!> RECESSION (law = nodeshift). A block that owns 306
 !> faces recedes from that block face: recede_dir(b) is the grid direction of
 !> its lines (1..3) and recede_side(b) the face (1 = low index, 2 = high),
 !> derived from the 306 face id; 0 = the block does not move. Every step,
@@ -37,10 +36,10 @@
 !> move that the four nodes of every 101 face agree bitwise on both sides.
 !> A periodic pair (201) joins a node of one face and its image on the other
 !> into one surface node whose images move by the image of its displacement
-!> (Setup_Recession_Seams, Move_Seam_Node; plan 14 S9d): its faces are checked
+!> (Setup_Recession_Seams, Move_Seam_Node): its faces are checked
 !> by images (Mod_Periodic_Checks), not here.
 !>
-!> SMOOTHING (plan 08 section 2.6, thesis Eq. 5.1). Before the displacement,
+!> SMOOTHING (thesis Eq. 5.1). Before the displacement,
 !> the nodal rate is averaged along each surface grid line over
 !> smoothing-width nodes (5: nu_k = (nu_k-2 + .. + nu_k+2)/5), in two passes,
 !> one per surface direction; at a line end the window keeps the nodes that
@@ -75,7 +74,7 @@ module FUSS_Mod_Recession
     integer  :: ninc = 0, nface = 0
     integer, allocatable :: inc(:,:)      ! (4, ninc): b, i, j, k
     integer, allocatable :: face(:)       ! bc indices
-    ! periodic images (201, plan 14 S9d; Setup_Recession_Seams): ngrp groups of equal coordinates, group gr at
+    ! periodic images (201, Setup_Recession_Seams): ngrp groups of equal coordinates, group gr at
     ! x = Q(:,:,gr) x_1 + c (Q(:,:,1) = I); grp, fgrp the group of each incarnation and face; rep the incarnation whose
     ! line gives the direction (group 1); pslot its slot in seam_e (0: no images)
     integer  :: ngrp = 1, rep = 1, pslot = 0
@@ -95,7 +94,7 @@ module FUSS_Mod_Recession
   !> the corner map of the 306 faces (the surface node of corner q of the o-th 306 face), from Setup_Recession to
   !> Setup_Recession_Seams, which joins the periodic images and builds the windows on it
   integer, allocatable, save :: fc_set(:,:)
-  !> surface nodes with periodic images (plan 14 S9d): their number, the segments of their slots by the block of the
+  !> surface nodes with periodic images: their number, the segments of their slots by the block of the
   !> representative (3 reals each, nb + 1 offsets) and the line direction of each this step (Allgather_Seam_Lines)
   integer, save :: npcls = 0
   integer,  allocatable, save :: pc_off(:)
@@ -103,7 +102,7 @@ module FUSS_Mod_Recession
   !> TEST ONLY [FUSS-Ablation] coupled-env-file: the exchange values of the
   !> 307 faces of a standalone run (t p_w rhoeUeCH h_r q_rad), one table for
   !> every face (coupled_env), or one per face when the file holds `// face b i
-  !> j k f` blocks (env_face, by bc index: hydra's env-dump replayed, plan 12);
+  !> j k f` blocks (env_face, by bc index: hydra's env-dump replayed);
   !> neither = hydra
   type(time_table_t), save :: coupled_env
   type(time_table_t), allocatable, save :: env_face(:)
@@ -117,7 +116,7 @@ contains
   !> a face without them keeps p-wall; at a step it stops the run. A face
   !> block that opens with p_w = 0 (hydra's values at setup) has none before
   !> its second row. With more than one rank, the faces of this rank's blocks
-  !> only (plan 11 stage 4): hydra writes a 307 face's env_now on the rank of
+  !> only: hydra writes a 307 face's env_now on the rank of
   !> its block, no other rank reads a face's wall values, and root's outputs
   !> gather them (Gather_Face_Outputs).
   subroutine Ablation_Update_Env ( domain, t, setup )
@@ -345,7 +344,7 @@ contains
   end subroutine Setup_Ablation
 
 
-  !> The `// face b i j k f` blocks of a coupled-env-file (plan 12: hydra's
+  !> The `// face b i j k f` blocks of a coupled-env-file (hydra's
   !> env-dump replayed in a standalone run). Such a line opens the block of
   !> one 307 face (its bc indices, as in bc306-state.dat and hydra's
   !> wall-file); the rows below it, `t p_w rhoeUeCH h_r q_rad`, are that
@@ -486,7 +485,7 @@ contains
 
 
   !> At every solution output, on every rank (the faces' state of the other ranks'
-  !> blocks travels to root first, plan 11 stage 4; root writes): the seb.txt rows and
+  !> blocks travels to root first; root writes): the seb.txt rows and
   !> the restart state.
   subroutine Write_Ablation_Outputs ( domain )
     use FUSS_Advanced_Types_m
@@ -568,7 +567,7 @@ contains
 
   !> Once at setup, after Setup_BC and the bc-level checks, law = nodeshift
   !> only, on every rank and on the full mesh (before the remote blocks are freed). The receding face of every block,
-  !> the surface-node map, its rules (plan 08 section 2.3) -- (a) the 306 patch
+  !> the surface-node map, its rules -- (a) the 306 patch
   !> is closed across 101 interfaces, (b) blocks sharing a receding line give
   !> it the same length -- and the resolved min-thickness.
   subroutine Setup_Recession ( domain )
@@ -673,7 +672,7 @@ contains
         if ( .not. found ) then
           write(*,'(A,I0,A,3ES14.6,A)') ' [ERROR] law = nodeshift: block ', smap(n)%inc(1,r), &
             ' shares the node (', smap(n)%x, ') of a 306 face but has no 306 face containing it:'
-          write(*,'(A)') '         the 306 patch must be closed across 101 interfaces (plan 08 section 2.3 (a)).'
+          write(*,'(A)') '         the 306 patch must be closed across 101 interfaces.'
           bad = .true.
         endif
       enddo
@@ -689,8 +688,7 @@ contains
           if ( L2 /= L1 ) then
             write(*,'(A,I0,A,I0,A,3ES14.6,A)') ' [ERROR] law = nodeshift: blocks ', smap(n)%inc(1,1), ' and ', &
               smap(n)%inc(1,r), ' share the receding node (', smap(n)%x, ') on lines of different length'
-            write(*,'(A,2ES24.16,A)') '         (', L1, L2, ' m): the interface nodes would move apart '// &
-              '(plan 08 section 2.3 (b)).'
+            write(*,'(A,2ES24.16,A)') '         (', L1, L2, ' m): the interface nodes would move apart.'
             bad = .true.
             exit
           endif
@@ -751,11 +749,11 @@ contains
 #ifdef USE_MPI
     integer  :: rloc
 
-    ! every 306 face's rate, area and normal, from the rank of its block (plan 11 stage
-    ! 4): the recession and the nodal rates below run over every face on every rank
+    ! every 306 face's rate, area and normal, from the rank of its block: the
+    ! recession and the nodal rates below run over every face on every rank
     if ( mpi_size_ > 1 ) call Allgather_306_State ( domain )
     ! the line direction of every surface node with periodic images, from the rank of its representative's block
-    ! (plan 14 S9d): every rank moves a node and its images by the same displacement
+    ! every rank moves a node and its images by the same displacement
     if ( mpi_size_ > 1 .and. npcls > 0 ) call Allgather_Seam_Lines ( domain )
 #endif
 
@@ -796,7 +794,7 @@ contains
     do n = 1, size(smap)
       sdn = sdn_n(n)
       if ( sdn == 0.0d0 ) cycle               ! no motion: the nodes stay bitwise
-      if ( smap(n)%ngrp > 1 ) then             ! a node with periodic images (201, plan 14 S9d)
+      if ( smap(n)%ngrp > 1 ) then             ! a node with periodic images (201)
         call Move_Seam_Node ( domain, n, sdn, dt )
         cycle
       endif
@@ -861,7 +859,7 @@ contains
 
 #ifdef USE_MPI
   !> Every 306 face's recession rate, area and outward normal from the rank that owns
-  !> its block, on every rank (plan 11 stage 4): the rates for the recession so far,
+  !> its block, on every rank: the rates for the recession so far,
   !> the area and normal into this rank's copy of the block's face metrics (kept for
   !> a block that owns 306 faces, deallocate_remote_computation_data), where the nodal
   !> averages read them. Exact copies; collective; once a step, before the averages.
@@ -910,7 +908,7 @@ contains
 
   !> The state of every 306 / 307 face (nv = 25 values) and the TEST ONLY 101 interface
   !> fluxes (3 values) from the rank that owns the face's block to root, for root's
-  !> seb.txt, bc306-state.dat and interface-flux.txt (plan 11 stage 4). Exact copies,
+  !> seb.txt, bc306-state.dat and interface-flux.txt. Exact copies,
   !> unpacked into root's bc entries of the other ranks' blocks. Collective.
   subroutine Gather_Face_Outputs ( domain, which )
     use FUSS_Advanced_Types_m
@@ -1099,7 +1097,7 @@ contains
   !> After the move and the exchange of the node planes between the ranks, before
   !> the ghost metrics are rebuilt: the four nodes of every 101 face of this rank's
   !> blocks agree bitwise with its partner's (as sorted coordinate triples), else
-  !> the run stops (exit code 1) -- across ranks too (plan 11 stage 4): the partner block's planes
+  !> the run stops (exit code 1) -- across ranks too: the partner block's planes
   !> 0..gc of the face, its own face nodes among them, came in exchange_node_planes.
   !> TEST ONLY: perturb-interface-node moves one shared node of the lowest
   !> receding block by 1e-12 m in x at step 2 (on that block's rank).
@@ -1175,7 +1173,7 @@ contains
   !> 101 face with the flux BC_Connection put into the residual (and, type 2,
   !> the Darcy mass and enthalpy fluxes), for the pairing check of the
   !> receding conjugate case. On every rank: the other ranks' faces travel to
-  !> root first (plan 11 stage 4); root writes.
+  !> root first; root writes.
   subroutine Write_Interface_Flux ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_ablation, obj_sim_param
@@ -1221,7 +1219,7 @@ contains
 
   !> Once at setup, law = nodeshift, after Setup_Metrics of the finest level (its pairs of periodic faces, domain%per),
   !> on every rank and on the full mesh (deallocate_remote_computation_data keeps the nodes of every block): the
-  !> periodic seams of the receding surface (201, plan 14 S9d Part B), then the smoothing windows.
+  !> periodic seams of the receding surface (201), then the smoothing windows.
   !>
   !> A receding surface that a periodic pair cuts is one surface in the ring of copies that the pair stands for: a node
   !> of face f and its image on face fs (x_f = R x_fs + t) are one surface node. Every 306 corner on face f of a periodic
@@ -1241,7 +1239,7 @@ contains
   !>    Mod_Periodic_Checks, stops once it grows past the set-up bound);
   !>  - a node that is its own periodic image (equal coordinates by two paths that turn vectors differently: a receding
   !>    node on the axis of a rotational pair). Not built: an axisymmetric wedge takes symmetry faces (300). A defensive
-  !>    stop without a test (plan 14 S9d Part B, O-AXIS): a sector meshed to the axis (R0 = 0) stops earlier today, at
+  !>    stop without a test: a sector meshed to the axis (R0 = 0) stops earlier today, at
   !>    Check_Folded_Cells (Setup_Metrics) when the axis nodes of a cell differ, and at MORPH's corner-Jacobian check of
   !>    the first step when they coincide; only a non-degenerate block with the axis on an edge could reach it.
   !> Without a periodic record this only builds the smoothing windows, from the corner map of Setup_Recession.
@@ -1312,7 +1310,7 @@ contains
             xa(:,q), ') lies on a periodic face (201)'
           write(*,'(A,ES10.3,A,ES10.3,A)') '         and its image on the other face of the pair (', dmin, &
             ' m away, tolerance ', tolg, ' m) is no node of a 306 face: the 306 patch '// &
-            'must be closed across periodic faces, as across 101 interfaces (plan 08 section 2.3 (a)).'
+            'must be closed across periodic faces, as across 101 interfaces.'
           call mpi_stop_all ( 'ablating wall set-up error (see above)' )
         endif
         ne = ne + 1 ; ea(ne) = a ; ec(ne) = c ; eg(ne) = g
@@ -1418,8 +1416,7 @@ contains
           write(*,'(A,I0,A,I0,A,3ES14.6,A)') ' [ERROR] law = nodeshift: blocks ', jm(s)%inc(1,1), ' and ', &
             jm(s)%inc(1,r), ' hold the receding node (', jm(s)%x, ') and its periodic image (201) on lines of '// &
             'different length'
-          write(*,'(A,2ES24.16,A)') '         (', L1, L2, ' m): the two faces of the pair would stop being images '// &
-            '(plan 08 section 2.3 (b)).'
+          write(*,'(A,2ES24.16,A)') '         (', L1, L2, ' m): the two faces of the pair would stop being images.'
           call mpi_stop_all ( 'ablating wall set-up error (see above)' )
         endif
       enddo
@@ -1483,7 +1480,7 @@ contains
   end subroutine Setup_Recession_Seams
 
 
-  !> One step of a surface node with periodic images (Setup_Recession_Seams, plan 14 S9d), from Compute_Node_Recession:
+  !> One step of a surface node with periodic images (Setup_Recession_Seams), from Compute_Node_Recession:
   !> the normal from the faces of every group turned into the frame of the first group (Q^T N), the line direction of the
   !> representative incarnation (with more than one rank the copy of Allgather_Seam_Lines, from the rank of its block:
   !> every rank moves the node and its images by the same displacement, as one rank does), and the displacement Q d of
@@ -1577,7 +1574,7 @@ contains
 
 
 #ifdef USE_MPI
-  !> The line direction of every surface node with periodic images (plan 14 S9d) from the rank of its representative's
+  !> The line direction of every surface node with periodic images from the rank of its representative's
   !> block, on every rank (seam_e): Move_Seam_Node moves the node and its images by the same displacement on every rank.
   !> Exact copies; collective; once a step, after Allgather_306_State.
   subroutine Allgather_Seam_Lines ( domain )

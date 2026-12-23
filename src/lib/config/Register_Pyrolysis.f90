@@ -1,4 +1,4 @@
-!> Registry entries of the [FUSS-Pyrolysis] section (plan 06 §3.5).
+!> Registry entries of the [FUSS-Pyrolysis] section.
 !>
 !> The section carries only run-level scalars. Every per-phase and per-reaction
 !> constant lives in INPUT/<prefix>pyrolysis.dat (loaded by FUSS_Load_Pyrolysis),
@@ -26,7 +26,7 @@ contains
     section = trim(codename)//'-Pyrolysis'
 
     call reg%add( trim(section), 'gas-closure', obj_pyrolysis%gas_closure, 'type1', &
-                  'Pyrolysis-gas closure: type1 = quasi-steady 1-D outflow (type2 = Darcy, plan 07)', &
+                  'Pyrolysis-gas closure: type1 = quasi-steady 1-D outflow (type2 = Darcy)', &
                   'type1 ,  type2', .false. )
 
     call reg%add( trim(section), 'outflow-direction', obj_pyrolysis%outflow_direction, 'none', &

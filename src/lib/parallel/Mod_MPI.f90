@@ -39,7 +39,7 @@ module FUSS_Mod_MPI
   public :: mpi_allreduce_max_r8_array, mpi_bcast_real_array
   public :: mpi_gather_block_segments, mpi_allgather_block_segments
 
-  !> Tags of the block gathers below (plan 14 S5, D4; the table is in Mod_GhostExchange): one
+  !> Tags of the block gathers below (the table is in Mod_GhostExchange): one
   !> message per block, posted in increasing block order on both sides, so one tag per gather
   !> matches the k-th receive from a rank with the k-th block that rank sends.
   integer, parameter :: TAG_BLOCK_GATHER = 15, TAG_SEGMENT_GATHER = 16
@@ -48,7 +48,7 @@ module FUSS_Mod_MPI
   public :: fuss_abort, fuss_abort_in_thread, fuss_abort_check
   public :: mpi_barrier_all
 
-  ! --- Fatal stops (plan 11 section 2.6) ---
+  ! --- Fatal stops ---
   !> The code a worker thread recorded in an OpenMP region (fuss_abort_in_thread);
   !> the master stops the run after the region (fuss_abort_check). 0 = none.
   integer :: fuss_abort_code = 0
@@ -623,7 +623,7 @@ contains
   end subroutine mpi_barrier_all
 
 
-  !> Per-block values to root (plan 11 stage 3): vals(:, b) holds block b's values on
+  !> Per-block values to root: vals(:, b) holds block b's values on
   !> the rank that owns b; root receives every block it does not own from its owner.
   !> Exact copies, so a total root forms from the columns in block order is the same at
   !> any rank count. Collective, outside any parallel region; off root vals is unchanged.
@@ -658,7 +658,7 @@ contains
   end subroutine mpi_gather_block_columns
 
 
-  !> Per-block segments to root (plan 11 stage 4): vals(off(b)+1 : off(b+1)) holds block b's
+  !> Per-block segments to root: vals(off(b)+1 : off(b+1)) holds block b's
   !> values on the rank that owns b; root receives every segment of a block it does not own
   !> from that block's rank. Exact copies (the faces of a block are contiguous in bc order).
   !> Collective, outside any parallel region; off root vals is unchanged. Tag TAG_SEGMENT_GATHER.
@@ -712,9 +712,9 @@ contains
   end subroutine mpi_allgather_block_segments
 
 
-  !> MPI_ALLREDUCE with MPI_MAX for an array of real(R8) (plan 11: the Darcy sweep control,
+  !> MPI_ALLREDUCE with MPI_MAX for an array of real(R8) (the Darcy sweep control,
   !> one decision on every rank): arr is overwritten with the result. The send buffer is a
-  !> copy of arr, not MPI_IN_PLACE (plan 14 D22, as mpi_allreduce_sum_r8_array): with
+  !> copy of arr, not MPI_IN_PLACE (as mpi_allreduce_sum_r8_array): with
   !> gfortran the MPI sentinels in COMMON blocks are not recognised while -fno-underscoring
   !> is set (cmake/SetFortranFlags.cmake).
   subroutine mpi_allreduce_max_r8_array(arr, n)
@@ -812,7 +812,7 @@ contains
   end subroutine mpi_abort_all
 
 
-  !> Stop the run with exit code 1 (plan 14 S6, D3: every stop of FUSS ends with 1; the 1/2/3 contract of plan 10 D2 is
+  !> Stop the run with exit code 1 (every stop of FUSS ends with 1; an earlier 1/2/3 contract is
   !> retired). `code` is kept so that the callers, hydra's among them (MF_Lib_Ablation.f90 Stop_Ablation), compile
   !> unchanged; it is NOT the exit code. The caller prints its own message first; `message` adds one line.
   !> This is the stop of an error that one rank, or some ranks, find on their own (a check of the rank's own blocks, a
@@ -834,13 +834,13 @@ contains
     end if
 #endif
     if (present(message)) write(*,'(A,A)') ' ABORT: ', trim(message)
-    if (code /= 1) write(*,'(A,I0,A)') ' (stop requested with code ', code, ': every stop exits 1 since plan 14 S6, D3)'
+    if (code /= 1) write(*,'(A,I0,A)') ' (stop requested with code ', code, ': every stop exits 1)'
     call flush_output_units()
     error stop 1
   end subroutine fuss_abort
 
 
-  !> A fatal error found where the caller may be a worker thread of an OpenMP region; exit code 1 (D3). The caller
+  !> A fatal error found where the caller may be a worker thread of an OpenMP region; exit code 1. The caller
   !> prints its message first.
   !> - serial build, one rank, or the master thread: stop now (fuss_abort);
   !> - a worker thread with more than one rank may not call MPI (FUNNELED). A site that can finish the region safely

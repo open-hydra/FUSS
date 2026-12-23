@@ -150,7 +150,7 @@ contains
       ! Timing summary (collective — every rank contributes its accumulators)
       call timer_summary()
 
-      ! 304/305 wall-temperature solves that reached the 50-step Newton cap (Lib_BC_Fluxes_Wall, plan 14 D17),
+      ! 304/305 wall-temperature solves that reached the 50-step Newton cap (Lib_BC_Fluxes_Wall),
       ! summed over the ranks (collective, as the timing summary); one line, only if there was any
       nfall = wall_newton_capped
       call mpi_reduce_sum_r8( nfall )
@@ -327,7 +327,7 @@ contains
     ! Update input data
     if ( mod (simulation%domain(level) % iter, obj_io%ini_diter) == 0d0 ) then
       call Read_Inifile_Runtime( simulation%domain(level)%iter )
-      ! level<n>-iter / iter-threshold take effect at runtime. Under plan 14 D8-A2 iter-threshold is runtime-mutable
+      ! level<n>-iter / iter-threshold take effect at runtime. iter-threshold is runtime-mutable
       ! (Backend_INI RUNTIME_MUTABLE): its new value reaches itermax here; level<n>-iter, irs-beta and the FAS keys are
       ! not, so the IRS and FAS blocks below see the set-up values and do nothing.
       if ( obj_multigrid%MGL > 1 ) then

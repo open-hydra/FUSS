@@ -1,4 +1,4 @@
-!> Registry entries of the [FUSS-Ablation] section (plan 08 section 2.10).
+!> Registry entries of the [FUSS-Ablation] section.
 !>
 !> The section tunes the ablating wall BC 306: the surface energy balance is
 !> solved per face by a safeguarded Newton on the wall temperature with a

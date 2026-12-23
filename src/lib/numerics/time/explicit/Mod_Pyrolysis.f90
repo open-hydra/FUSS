@@ -1,5 +1,4 @@
-!> Pyrolysis stage work, energy budget and field-list glue (plan 06 §3.1,
-!> §3.3, §3.4, §3.6, §4.3).
+!> Pyrolysis stage work, energy budget and field-list glue.
 !>
 !> Pyrolysis_Stage runs once per Runge-Kutta stage between BC_Fluxes and the
 !> user hook, inside the parallel region Explicit_Step opens (so every loop is
@@ -12,15 +11,15 @@
 !>   (c) the gas-advection flux added to blk%R, which telescopes over the
 !>       interior faces of a line: the gas crosses an interior face at the
 !>       mean temperature of its two cells and leaves through the outflow face
-!>       at that face's wall temperature (bc%Tw_face). Until 2026-10-15 it took
+!>       at that face's wall temperature (bc%Tw_face). An earlier version took
 !>       the upstream cell's temperature at every face (donor cell): first order,
-!>       ATC1's 100-cell mesh 7 K too hot at (1 mm, 1 s); now 1.9 K (plan 10 D21;
-!>       type 2's interior faces were central already). Central differencing of the
+!>       ATC1's 100-cell mesh 7 K too hot at (1 mm, 1 s); now 1.9 K (type 2's
+!>       interior faces were central already). Central differencing of the
 !>       advection holds while the cell Peclet number mdot c_pg dx / k stays below
 !>       2 (TACOT on mm cells: ~0.1),
 !>   (d) the energy-budget sums, single-threaded in a fixed order, folded into
 !>       the (a, a_n) accumulators with the scheme's own RK_stage weights, so
-!>       the discrete balances of gate 4.3 are identities of the update.
+!>       the discrete balances of the energy-audit gate are identities of the update.
 !> (d) must read blk%R AFTER (c) and BEFORE RK_Newstate (Compute_Cons_NoIRS
 !> overwrites R in place with the scaled residual).
 module FUSS_Mod_Pyrolysis
@@ -31,15 +30,15 @@ module FUSS_Mod_Pyrolysis
   private
   public :: Pyrolysis_Assign_Setup, Pyrolysis_Init_Cells, Pyrolysis_Stage, Write_Energy_Budget, Pyrolysis_Residual
   public :: Pyrolysis_Budget_Rewind
-  public :: Convert_T_To, Convert_T_From, Convert_Chi_To, Convert_Chi_From   ! plan 08: the pyrolysis remap
+  public :: Convert_T_To, Convert_T_From, Convert_Chi_To, Convert_Chi_From   ! the pyrolysis remap
 
-  ! Energy-budget accumulators (plan 06 §4.3): Q_out = int sum_cells R dt (net
+  ! Energy-budget accumulators: Q_out = int sum_cells R dt (net
   ! outgoing flux, conduction + BC + gas advection), Q_gas_out = int sum_lines
   ! Mdot_n h_pg(T_n) dt, M_gas_out = int sum_lines Mdot_n dt, Q_src = int sum
   ! qvol V dt. Each is a pair (a, a_n): a_n = a saved at stage 1, then
   ! a = RK_stage(irk, n_RK, a, a_n, stage increment). They start at 0 on a
   ! restart as well (the budget file is appended; its Q columns count from
-  ! the restart time). Kept per block (plan 11 stage 3): bud(:, b) holds block
+  ! the restart time). Kept per block: bud(:, b) holds block
   ! b's Q_out, Q_gas_out, M_gas_out, Q_src and bud_n(:, b) their stage-1
   ! values; the file's totals add the blocks in block order, which no rank
   ! count changes (Write_Energy_Budget).
@@ -79,7 +78,7 @@ contains
 
 
   !> Caches of every cell from (T, chi), the initial-condition bracket check,
-  !> and the field-list round-trip self-check (plan 06 §3.1, O7). Called from
+  !> and the field-list round-trip self-check. Called from
   !> Setup_Data_Structure once T, matID and chi are in place.
   subroutine Pyrolysis_Init_Cells ( domain )
     use FUSS_Advanced_Types_m
@@ -142,9 +141,9 @@ contains
   end subroutine Pyrolysis_Init_Cells
 
 
-  ! --- field-list converters (plan 06 §3.1): conserved quantity per unit volume --
+  ! --- field-list converters: conserved quantity per unit volume --
 
-  !> T -> E(T, chi) (reads the cell's chi: remap chi before T). Type 2 (plan 07):
+  !> T -> E(T, chi) (reads the cell's chi: remap chi before T). Type 2:
   !> the cell's pressure and stored gas mass G = eta_st p_pg enter E.
   subroutine Convert_T_To ( blk, i, j, k, q )
     use FUSS_Advanced_Types_m, only: FUSS_block_type
@@ -241,7 +240,7 @@ contains
     real(R8) :: dt, kap, T, pi_tot, Mdot, Mdot_new, h_prev, W, h_pg, mu, A, p_gas
     real(R8) :: sumR, sumS, sumQg, sumMg, Tf
 
-    ! Type 2 (plan 07): its own routine, so that this one stays plan 06's text
+    ! Type 2: its own routine, so that this one stays the type-1 text
     if ( obj_darcy%enabled ) then
       call Pyrolysis_Stage2( domain, i_rk )
       return
@@ -281,7 +280,7 @@ contains
       ! (b)+(c) running integral along every line of the outflow direction, cells numbered from the sealed end;
       !     mdot_pg = Mdot / A(downstream face); advection flux into R, central: an interior face at the mean
       !     temperature of its two cells, the outflow face at its wall temperature. pi_tot is the realised stage
-      !     production (increment over dt), so gate 4.3 closes to round-off.
+      !     production (increment over dt), so the energy-audit gate closes to round-off.
       nd = domain%blk(b)%dim(d)
       n1 = domain%blk(b)%dim(t1)
       n2 = domain%blk(b)%dim(t2)
@@ -445,7 +444,7 @@ contains
   end function Exit_Temperature
 
 
-  !> Type-2 stage work (plan 07 section 3.5): (a) the kinetics increments as
+  !> Type-2 stage work: (a) the kinetics increments as
   !> Pyrolysis_Stage, then the gas-enthalpy flux div(h_g Gamma grad p) of the
   !> solved pressure into R (FUSS_Mod_Darcy) in place of the type-1 line
   !> integral, then (d) the budget sums with the gas leaving through the open
@@ -527,7 +526,7 @@ contains
 
 
   !> Budget accumulators back to their start-of-step values (saved at stage
-  !> 1), for the second pass of a redone step (plan 07: a new run's first
+  !> 1), for the second pass of a redone step (a new run's first
   !> step). Inside the parallel region.
   subroutine Pyrolysis_Budget_Rewind ()
     implicit none
@@ -542,7 +541,7 @@ contains
   !> which already holds Compute_Residual's sum of (T - TO)^2 over the block. Without
   !> it a run whose temperature is exactly constant -- the isothermal gate -- reports
   !> a zero residual at the first step and stops as converged while the reactions
-  !> still advance. Per block (plan 14 S5): an entry of res_block comes from the one
+  !> still advance. Per block: an entry of res_block comes from the one
   !> rank that holds the block, so Explicit_Step's reduce of res_block stays exact and
   !> the residual is the same at any rank count. Called outside the parallel region,
   !> like Compute_Residual.
@@ -575,8 +574,8 @@ contains
   !> One line of OUTPUT/<prefix>energy-budget.txt: t E_tot M_s Q_out Q_gas_out
   !> M_gas_out Q_src (ES24.16). State sums in a fixed order on one thread, so
   !> the file is reproducible across thread counts like the solution; summed per
-  !> block by the block's rank and added in block order on root (plan 11 stage
-  !> 3), so it is the same at any rank count. Called on EVERY rank (the block
+  !> block by the block's rank and added in block order on root, so it is
+  !> the same at any rank count. Called on EVERY rank (the block
   !> sums travel to root, which writes), outside any parallel region: once at
   !> the end of setup and at every solution write.
   subroutine Write_Energy_Budget ( domain )
@@ -594,7 +593,7 @@ contains
     character(len=256) :: file
     logical  :: abl
 
-    ! A receding ablating wall (plan 08 section 2.9) adds what its faces swept
+    ! A receding ablating wall adds what its faces swept
     ! out, so the balances still close on a moving surface; every other run
     ! keeps its columns byte for byte.
     abl = obj_ablation%enabled .and. trim(obj_mesh_motion%law) == 'nodeshift'
@@ -616,7 +615,7 @@ contains
         m = nint( domain%blk(b)%matID(i,j,k) )
         V = domain%blk(b)%vol(i,j,k)
         if ( obj_darcy%enabled ) then
-          ! Type 2 (plan 07): E with the stored gas, and an eighth column M_g = sum
+          ! Type 2: E with the stored gas, and an eighth column M_g = sum
           ! V G (the stored gas mass), so that the type-2 mass balance
           ! M_s + M_g + M_gas_out = const can be checked.
           G = domain%blk(b)%eta_st(i,j,k) * domain%blk(b)%p_pg(i,j,k)

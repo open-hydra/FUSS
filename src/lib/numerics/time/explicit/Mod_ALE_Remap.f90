@@ -45,7 +45,7 @@ module FUSS_Mod_ALE_Remap
   private
   public :: Remap_State_ALE, Remap_Pyrolysis_ALE
 
-  ! ---- the pyrolysis remap (plan 08 section 2.9): fixed slots of the
+  ! ---- the pyrolysis remap: fixed slots of the
   ! per-cell remapped vector -- energy E, stored gas G (quasi-steady: the
   ! carry C), the intensive p_pg, eta_prev, T_prev, then the nsub sub-phase
   ! masses. Type 1 uses QE and the masses only. With time-scheme = tr-bdf2: p_prev and eta_st_prev in the two
@@ -73,7 +73,7 @@ contains
   !> interface is read from the ghost cell.
   !>
   !> A receding ablating face (306, dV < 0) sweeps out the wall state, as the
-  !> pyrolysis remap does (P-D3; plan 12 U19): the solid at the face's T_w of
+  !> pyrolysis remap does: the solid at the face's T_w of
   !> its last balance (Tw_prev), the cell's own before any balance.
   subroutine Remap_State_ALE ( domain )
     use FUSS_Advanced_Types_m
@@ -93,8 +93,8 @@ contains
     call Map306_Setup ( domain )
     !$omp end single
 
-    ! The inflow state at a wall face (301-307) is the adjacent cell's, the mirror ghost (plan 14
-    ! D-S2-4): Fill_Ghost_Cell leaves 2 Tw - T there since 0f3a19f, a convention of the diffusion
+    ! The inflow state at a wall face (301-307) is the adjacent cell's, the mirror ghost:
+    ! Fill_Ghost_Cell leaves 2 Tw - T there since 0f3a19f, a convention of the diffusion
     ! stencil that co_H would read unchecked. The stages' Fill_Ghost_Cell rewrites these ghosts
     ! before anything else reads them.
     !$omp do schedule(static) private(ib)
@@ -194,7 +194,7 @@ contains
   end subroutine Remap_State_ALE
 
 
-  !> The pyrolysis state onto the moved mesh (plan 08 section 2.9, phases 1-2;
+  !> The pyrolysis state onto the moved mesh (phases 1-2;
   !> phase 0, the T^(n-1) shift, is Darcy_Shift_History before the call).
   !> Inside the parallel region, once per step, before Copy_State; law =
   !> nodeshift only (Check_Pyrolysis_Compatibility guard 6).
@@ -202,9 +202,9 @@ contains
   !> Phase 1 evaluates the remapped vector of every MOVED cell from the
   !> pre-remap state only: q_new = [q_old V_old + sum_f q_up dV_f] / V_new,
   !> q_up = the neighbour's q_old for dV_f > 0 across an interior face, the
-  !> cell's own q_old at every block-boundary face (no ghost value enters,
-  !> decision E-D11), and on the receding 306 face (dV_f < 0) the WALL state
-  !> (decision P-D3, as built): the cell's masses and histories with E taken
+  !> cell's own q_old at every block-boundary face (no ghost value enters),
+  !> and on the receding 306 face (dV_f < 0) the WALL state (as built): the
+  !> cell's masses and histories with E taken
   !> at the wall temperature T_w and the env's p_w, and the stored gas
   !> eta_st p_w (quasi-steady: (eta_st - eta_prev) p_w). A cell whose six
   !> dV_swept are exactly 0 and whose volume did not change is skipped and
@@ -213,7 +213,7 @@ contains
   !> eta_prev + C/p_pg), T last (one bracketed Newton), then the solid caches.
   !>
   !> Between the phases, single-threaded and in the fixed order (k, j, i,
-  !> face), the conservation audit (decision E-D9): for E, the total sub-phase
+  !> face), the conservation audit: for E, the total sub-phase
   !> mass and (type 2) G, sum q_new V_new - sum q_old V_old must equal the sum
   !> of q_up dV_f over the block-boundary faces, the values the remap used, to
   !> 1e-14 of sum |q_old| V_old -- else the run stops (exit code 1).
@@ -256,7 +256,7 @@ contains
       enddo ; enddo ; enddo
       !$omp end do
 
-      ! the wall state of every 306 face of this block (P-D3)
+      ! the wall state of every 306 face of this block
       !$omp single
       do ib = 1, domain%nbound
         if ( domain%bc(ib)%type /= 306 .or. domain%bc(ib)%b /= b ) cycle
@@ -356,7 +356,7 @@ contains
       endif
     end subroutine State_To_Q
 
-    !> The state a receding 306 face sweeps out of its cell (P-D3): the cell's
+    !> The state a receding 306 face sweeps out of its cell: the cell's
     !> vector with E at (T_w, p_w) and the stored gas at p_w.
     subroutine Wall_Q ( bk, bcf, ibf, q )
       type(FUSS_block_type), intent(inout) :: bk
@@ -419,7 +419,7 @@ contains
     if ( nqm > QM - 1 + MAXSUB ) then
       write(*,'(A,I0,A,I0)') ' [ERROR] pyrolysis remap: more than ', MAXSUB, ' sub-phases (reactions): ', nqm - QM + 1
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -466,7 +466,7 @@ contains
   end subroutine Map306_Setup
 
 
-  !> The conservation audit of one block's remap (E-D9) and the swept-out
+  !> The conservation audit of one block's remap and the swept-out
   !> totals of its 306 faces. Single thread, fixed order. The audit checks
   !> what the remap carries -- E, the reactive masses F (1 - chi) and G --
   !> exactly; the swept-out solid M_abl adds the non-reacting part rho_c of
@@ -524,7 +524,7 @@ contains
         write(*,'(A,ES12.4,A,ES12.4,A,ES12.4)') '         sum q_new V_new - sum q_old V_old = ', lhs(a), &
           ', sum of boundary sweeps = ', rhs(a), ', tolerance ', tol
 #ifdef USE_MPI
-        call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+        call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
         error stop 1
       endif

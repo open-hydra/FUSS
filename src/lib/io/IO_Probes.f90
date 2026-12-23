@@ -82,7 +82,7 @@ contains
         select case ( trim(probe(i)%names(ii)) )
         case ('T')
         case ('p_pg')
-          ! the gas pressure of the type-2 closure (plan 07)
+          ! the gas pressure of the type-2 closure
           if ( .not. obj_darcy%enabled ) then
             write(*,'(A)') ' [ERROR] probe variable p_pg needs [FUSS-Pyrolysis] gas-closure = type2'
             call mpi_stop_all('probe variable p_pg without the type-2 gas closure (see above)')
@@ -219,7 +219,7 @@ contains
         case ('T')
           probe%variables(v)%p => probe%P
         case ('p_pg')
-          ! the gas pressure of the type-2 closure (plan 07)
+          ! the gas pressure of the type-2 closure
           if ( .not. allocated(domain%blk(b)%p_pg) ) then
             write(*,'(A)') ' [ERROR] probe variable p_pg needs [FUSS-Pyrolysis] gas-closure = type2'
             error stop 1   ! unreachable: Setup_Probes checked the names on every rank

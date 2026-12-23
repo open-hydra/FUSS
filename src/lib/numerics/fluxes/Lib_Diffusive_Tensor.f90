@@ -1,5 +1,5 @@
-!> Face kernel of the Darcy pressure equation and of its gas-enthalpy flux
-!> (plan 07 sections 3.1, 3.3, 3.5): the tensor analogue of Diffusive_Flux.
+!> Face kernel of the Darcy pressure equation and of its gas-enthalpy flux:
+!> the tensor analogue of Diffusive_Flux.
 !>
 !> With the index-space differences G (G(aa) = p2 - p1 across the face, the
 !> tangential G(bb), G(cc) from the 4+4 stencil as Tangential_Gradient), the
@@ -49,7 +49,7 @@ contains
   end subroutine Darcy_Face
 
 
-  !> Boundary face of cell c (half-cell closure, plan 07 section 3.4): with
+  !> Boundary face of cell c (half-cell closure): with
   !> the face tensor Gf, the cell metric M, the normal n of the face (pointing
   !> in the +index direction as every FUSS face normal does) and the cell-row
   !> central differences Gt (index space, the two tangential components of the

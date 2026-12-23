@@ -56,8 +56,8 @@ module FUSS_Advanced_Types_m
     ! not whatever the heap held (BC 303's never-assigned qw was such a read).
     real(R8)                   :: volg(2) = 0d0                             ! Ghost cell volume
     real(R8)                   :: Tg(6) = 0d0, matIDg = 0d0                 ! Ghost cell primitive stencil
-    real(R8), allocatable      :: chig(:)                                   ! Ghost chi stencil (nsub): allocated and zeroed with pyrolysis on, filled in plan 08
-    real(R8)                   :: pg(6) = 0d0                               ! Ghost gas-pressure stencil (plan 07): filled by Fill_Ghost_p as Tg is
+    real(R8), allocatable      :: chig(:)                                   ! Ghost chi stencil (nsub): allocated and zeroed with pyrolysis on
+    real(R8)                   :: pg(6) = 0d0                               ! Ghost gas-pressure stencil: filled by Fill_Ghost_p as Tg is
     integer                    :: ni(2)                                     ! BC chimera
     integer, allocatable       :: donorID(:,:)                              ! BC chimera
     real(R8), allocatable      :: volume_fraction(:)                        ! BC chimera
@@ -76,7 +76,7 @@ module FUSS_Advanced_Types_m
     real(R8), dimension(:,:,:), allocatable :: dtlocal         ! Local time step
     real(R8), dimension(:,:,:), allocatable :: qvol            ! Volumetric source term
     real(R8), dimension(:,:,:), allocatable :: matID           ! ID of material for each cell
-    ! Pyrolysis state and caches (plan 06 section 3.1), allocated through the
+    ! Pyrolysis state and caches, allocated through the
     ! field list only when [FUSS-Pyrolysis] is present: chi(1:nsub, cells) is
     ! the component-first reaction advancement (ghost layers allocated and
     ! mirrored at wall faces, unread in phase 2), chiO its start-of-step copy,
@@ -85,7 +85,7 @@ module FUSS_Advanced_Types_m
     ! cell's downstream face along the outflow direction.
     real(R8), dimension(:,:,:,:), allocatable :: chi, chiO, dchi
     real(R8), dimension(:,:,:),   allocatable :: rho_s, k_s, cp_s, mdot_pg
-    ! Darcy closure (plan 07 section 3.1), field-list rows allocated only
+    ! Darcy closure, field-list rows allocated only
     ! under gas-closure = type2: p_pg the gas pressure (ghost layers, the
     ! restart/output field), p_pgO its start-of-step copy, p_new the sweep
     ! scratch, eta_pg / eta_prev the lagged equation-of-state storage
@@ -112,7 +112,7 @@ module FUSS_Advanced_Types_m
     ! component a type does not set read as 0, not as whatever the allocation left there
     ! (-finit-derived does not reach allocatable arrays of this type).
     real(R8) :: qw = 0d0, Tw = 0d0, hconv = 0d0, qrad = 0d0, Tref = 0d0, eps = 0d0
-    ! Darcy closure (plan 07 sections 3.1, 3.4): pw the Dirichlet gas pressure
+    ! Darcy closure: pw the Dirichlet gas pressure
     ! of an open face (the optional 4th real of a 303/305 line, else p-wall),
     ! mdot_pg / edot_pg the gas mass [kg/m2/s] and enthalpy [W/m2] fluxes
     ! leaving through the face (outward positive), set by the solver.
@@ -133,7 +133,7 @@ module FUSS_Advanced_Types_m
     ! other face are moved by the motion of the pair (the ghost nodes, the ghost centre and its neighbours)
     integer  :: per = 0
     type(time_series_type) :: BCtime
-    ! Ablating wall 306 (plan 08 section 2.1). Line 2 of bc.txt: lambda, T_inf
+    ! Ablating wall 306. Line 2 of bc.txt: lambda, T_inf
     ! and the two INPUT/ files (the B' table, registry index ibprime, 0 for
     ! none; the env table). The current env values are set once per step by
     ! Ablation_Update_Env (the env p_w goes into pw above); then the state of
@@ -150,13 +150,13 @@ module FUSS_Advanced_Types_m
     real(R8) :: seb(8) = 0d0, beta = 1d0, hw = 0d0, Bpg = 0d0, Bch = 0d0, Bpg_lag = 0d0
     integer  :: seb_iter = 0, ibprime = 0, nclamp(4) = 0
     type(time_table_t) :: env
-    ! Coupled ablating wall 307 (plan 08 section 2.5 ii): line 2 is the 103
+    ! Coupled ablating wall 307: line 2 is the 103
     ! connectivity record, T_inf and the B' table (lambda = 0: the CFD's
     ! coefficient is already blown); env_now = p_w, rhoeUeCH, h_r, q_rad of
     ! the exchange, written by hydra before every FUSS step (standalone: by
     ! the TEST ONLY [FUSS-Ablation] coupled-env-file); p_w = 0 = never written
     real(R8) :: env_now(4) = 0d0
-    ! TEST ONLY dump of a 101 face (plan 08 section 2.3 R5): the conduction
+    ! TEST ONLY dump of a 101 face: the conduction
     ! flux BC_Connection put into the residual, and (type 2) the Darcy mass
     ! and enthalpy fluxes of the face, written to interface-flux.txt
     real(R8) :: q_if = 0d0, qm_if = 0d0, qh_if = 0d0

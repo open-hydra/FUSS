@@ -183,8 +183,8 @@ module FUSS_Config_Types_m
   !> volumes to zero bitwise for cells that do not move, so a run with
   !> mesh-motion compiled in reproduces a non-moving run bit-for-bit.
   !>
-  !> `prescribed` is the analytic test law used to verify the ALE/GCL machinery
-  !> (plan 05 section 5.1). It is a function of the REFERENCE node position and
+  !> `prescribed` is the analytic test law used to verify the ALE/GCL machinery.
+  !> It is a function of the REFERENCE node position and
   !> time, so every MPI rank computes identical node positions without
   !> communication, and a restart lands on exactly the same geometry.
   type :: mesh_motion_t
@@ -251,7 +251,7 @@ module FUSS_Config_Types_m
   !! ------------------------------------------------------
 
   !! ------------------------------------------------------
-  !! Pyrolysis (plan 06) ----------------------------------
+  !! Pyrolysis ----------------------------------------------
   !! ------------------------------------------------------
   !> One reaction of the flattened reaction list (material-major, phase-major,
   !> reaction-minor): d chi/dt = A T^b exp(-E/(R T)) (1 - chi)^m above T_thr.
@@ -286,7 +286,7 @@ module FUSS_Config_Types_m
     real(R8), allocatable :: p_lev(:)                ! ascending
     real(R8), allocatable :: W_g(:,:), h_g(:,:), mu_g(:,:)   ! (T, p-level)
     integer  :: T_brk_lo = 0, T_brk_hi = 0           ! Newton bracket [K]
-    ! Darcy closure (plan 07 section 3.1): permeability tensors in the mesh
+    ! Darcy closure: permeability tensors in the mesh
     ! frame [m2], virgin and char, blended per cell by tau; optional keys of
     ! pyrolysis.dat (K_v, K_c: 9 components each), required under type 2.
     ! B_v, B_c: Klinkenberg tensors [m2/s] of thesis eq. 3.15, optional, 0.
@@ -299,7 +299,7 @@ module FUSS_Config_Types_m
     character(len=llen) :: warning_message = 'none'
     character(len=llen) :: error_message = 'none'
     character(len=llen) :: description = 'none'
-    ! USER-DEFINED INPUTS ([FUSS-Pyrolysis], plan 06 section 3.5)
+    ! USER-DEFINED INPUTS ([FUSS-Pyrolysis])
     character(len=llen) :: gas_closure = 'type1'
     character(len=llen) :: outflow_direction = 'none'
     real(R8)            :: p_gas = 101325.0d0
@@ -317,10 +317,10 @@ module FUSS_Config_Types_m
   !! ------------------------------------------------------
 
   !! ------------------------------------------------------
-  !! Darcy pressure equation (plan 07) -------------------
+  !! Darcy pressure equation -------------------------------
   !! ------------------------------------------------------
-  !> [FUSS-Darcy]: the gas momentum closure of gas-closure = type2 (plan 07
-  !> section 3.8). Every key is immutable mid-run. The section is read only
+  !> [FUSS-Darcy]: the gas momentum closure of gas-closure = type2.
+  !> Every key is immutable mid-run. The section is read only
   !> under type 2; its presence with another closure is refused at setup.
   type, public :: darcy_t
     character(len=llen) :: warning_message = 'none'
@@ -350,7 +350,7 @@ module FUSS_Config_Types_m
   end type darcy_t
   !! ------------------------------------------------------
   !! ------------------------------------------------------
-  !> [FUSS-Ablation]: the ablating wall BC 306 (plan 08 sections 2.1, 2.10).
+  !> [FUSS-Ablation]: the ablating wall BC 306.
   !> Every key is immutable mid-run. The per-face parameters (lambda, T_inf,
   !> the B' table and the env table) come from bc.txt, not from here.
   type, public :: ablation_t

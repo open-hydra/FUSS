@@ -1,8 +1,8 @@
-!> Pyrolysis property model and kinetics closures (plan 06 §2, §3.2, §3.3), and
-!> the type-2 (Darcy) closures of plan 07 in their own section at the end.
+!> Pyrolysis property model and kinetics closures, and
+!> the type-2 (Darcy) closures in their own section at the end.
 !>
-!> BIT-IDENTITY NOTE (plan 07): every routine above the type-2 section is plan
-!> 06's text verbatim. The build contracts floating-point expressions into
+!> BIT-IDENTITY NOTE: every routine above the type-2 section is the original
+!> type-1 text verbatim, untouched by the Darcy closure. The build contracts floating-point expressions into
 !> fused multiply-adds across inlined calls, so restructuring a shared routine
 !> (an added branch between a product and the subtraction that followed it)
 !> moved type-1 results by 1 ulp (seen 2026-10-08); the type-2 closures are
@@ -76,7 +76,7 @@ contains
 
   !> Derived solid state of a cell: rho_s = sum_i eps_i0 rho_i(chi) and PATO's
   !> blends of the virgin and char tables with the weight tau rho_v/max(rho_s, rho_c)
-  !> (PorousMaterialPropertiesModel.C:188-191; plan 03 §12.4), plus the gas
+  !> (PorousMaterialPropertiesModel.C:188-191), plus the gas
   !> porosity eps_pg(tau).
   subroutine Solid_State ( m, T, chi, rho_s, cp_s, k_s, tau, eps_pg )
     implicit none
@@ -122,7 +122,7 @@ contains
           mt%p_lev(1), ', ', mt%p_lev(mt%Np)
         if ( present(cell) ) write(*,'(A,4I6)') '         at b, i, j, k =', cell
 #ifdef USE_MPI
-        call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+        call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
         error stop 1
       endif
@@ -144,9 +144,9 @@ contains
   end subroutine Gas_State
 
 
-  !> Stored energy per unit volume at a given virgin fraction (type 1, plan 06 §2
-  !> with decision D1): E = H_s = tau rho_v h_v(T) + (1 - tau) rho_c h_c(T).
-  !> No gas storage; p is accepted for interface stability (plan 07 adds the
+  !> Stored energy per unit volume at a given virgin fraction (type 1):
+  !> E = H_s = tau rho_v h_v(T) + (1 - tau) rho_c h_c(T).
+  !> No gas storage; p is accepted for interface stability (the type-2 closure adds the
   !> type-2 term eps_pg (rho_pg h_pg - p)).
   pure function Energy_Tau ( m, T, tau ) result ( E )
     implicit none
@@ -192,8 +192,8 @@ contains
   end function Energy_Slope
 
 
-  !> Invert E -> T by a bracketed Newton iteration on f(T) = E(T; chi) - E
-  !> (plan 06 §3.2). Bracket = the material's [T_brk_lo, T_brk_hi]; outside it
+  !> Invert E -> T by a bracketed Newton iteration on f(T) = E(T; chi) - E.
+  !> Bracket = the material's [T_brk_lo, T_brk_hi]; outside it
   !> the run stops (exit code 1) with the cell, its energy and its chi. A
   !> Newton candidate outside the current bracket is replaced by a bisection
   !> step, which does not count as converged; convergence is a Newton step of
@@ -216,7 +216,7 @@ contains
     if ( E < Ea .or. E > Eb ) then
       call Report( 'energy outside table range' )
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -263,7 +263,7 @@ contains
     if ( .not. converged ) then
       call Report( 'Newton did not converge' )
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -303,8 +303,8 @@ contains
   end function Reaction_Rate
 
 
-  !> Exact propagator of d chi/dt = kappa (1 - chi)^m over dt at frozen kappa
-  !> (plan 06 §3.3): (1 - chi)^(1-m) = (1 - chi0)^(1-m) - (1 - m) kappa dt for
+  !> Exact propagator of d chi/dt = kappa (1 - chi)^m over dt at frozen kappa:
+  !> (1 - chi)^(1-m) = (1 - chi0)^(1-m) - (1 - m) kappa dt for
   !> m /= 1, (1 - chi) = (1 - chi0) exp(-kappa dt) for m = 1; chi <= 1 and
   !> chi >= chi0 always. Returns chi0 unchanged for kappa = 0 or chi0 >= 1
   !> (for m > 1 the bracket (1 - chi0)^(1-m) is 0^negative at chi0 = 1).
@@ -335,9 +335,9 @@ contains
 
 
   ! ===========================================================================
-  !  TYPE-2 (DARCY) CLOSURES, plan 07
+  !  TYPE-2 (DARCY) CLOSURES
   !
-  !  The stored energy under gas-closure = type2 (plan 07 section 3.5; PATO
+  !  The stored energy under gas-closure = type2 (PATO
   !  PyrolysisEnergyModel.C:56) is
   !      E = H_s(T, tau) + G h_g(p, T) - eps_pg(tau) p,
   !  with G [kg/m3] the stored gas mass per unit volume. G is a STATE of the
@@ -461,7 +461,7 @@ contains
     if ( E < Ea .or. E > Eb ) then
       call Report( 'energy outside table range' )
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -501,7 +501,7 @@ contains
     if ( .not. converged ) then
       call Report( 'Newton did not converge' )
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -522,7 +522,7 @@ contains
 
 
   !> Permeability tensor of material m at virgin fraction tau (thesis eqs
-  !> 3.33/3.34; plan 07 section 3.1): K = K_c + (K_v - K_c) tau, plus the
+  !> 3.33/3.34): K = K_c + (K_v - K_c) tau, plus the
   !> Klinkenberg term (mu/p) B when [FUSS-Darcy] klinkenberg = true.
   pure function Perm_Tensor ( m, tau, p, mu ) result ( K )
     implicit none
@@ -538,8 +538,8 @@ contains
   end function Perm_Tensor
 
 
-  !> Lagged coefficients of the pressure equation for one cell (plan 07
-  !> section 3.3; PATO DarcyLawMassModel.C:113-119): eta = eps_pg W/(R T)
+  !> Lagged coefficients of the pressure equation for one cell
+  !> (PATO DarcyLawMassModel.C:113-119): eta = eps_pg W/(R T)
   !> (eta p = eps_pg rho_g, the stored gas mass of the equation of state) and
   !> Gamma = rho_g K/mu, with the gas state range-checked (the stop, exit code 1, names
   !> the cell). Also returns eps_pg, rho_g and the gas enthalpy.
@@ -561,7 +561,7 @@ contains
 
 
   ! ---------------------------------------------------------------------------
-  ! Ablating wall (plan 08 section 2.1), new routines only; nothing above is
+  ! Ablating wall, new routines only; nothing above is
   ! touched (see the bit-identity note in the header).
   ! ---------------------------------------------------------------------------
 

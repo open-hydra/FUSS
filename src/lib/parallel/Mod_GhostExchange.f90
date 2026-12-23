@@ -46,7 +46,7 @@ module FUSS_Mod_GhostExchange
     integer :: di, dj, dk       !< Precomputed guide(face,:)
   end type face_group_type
 
-  !> The halo of one field-list row (plan 11 section 2.2): gc layers of ncomp values per
+  !> The halo of one field-list row: gc layers of ncomp values per
   !> entry of the schedule's lists, one persistent send and receive per rank group, tagged
   !> with the row's own constant (TAG_T, TAG_CHI, TAG_P_PG; set by init_halo_field). Every
   !> exchanged field travels this one path; the row's code names its array to
@@ -130,8 +130,8 @@ module FUSS_Mod_GhostExchange
   ! connection fluxes to the partner's rank (exchange_Fc_field, one flux per face).
   integer, parameter :: TAG_T = 0, TAG_TG = 1, TAG_CHIMERA = 2, TAG_R = 3, TAG_FC = 4, TAG_MATID = 6
   integer, parameter, public :: TAG_IO = 5
-  ! The exchanges of the pyrolysis, the Darcy pressure and the moving mesh (plan 11), one
-  ! constant each, on the same rules (plan 14 S5, D4): the halos of chi and p_pg (TAG_T is
+  ! The exchanges of the pyrolysis, the Darcy pressure and the moving mesh, one
+  ! constant each, on the same rules: the halos of chi and p_pg (TAG_T is
   ! the halo of T), the gas-pressure stencil pg(3:6) (TAG_TG is Tg(3:6)), the Darcy
   ! entry values Gamma and h_g Gamma (Mod_Darcy), the gathers of the nodes and of the
   ! field-list rows to root and the node planes between ranks. A gather posts one message
@@ -147,7 +147,7 @@ module FUSS_Mod_GhostExchange
 
   public :: allocate_exchange_schedules, set_active_mg_level
 
-  ! Node planes of the block connections between two ranks (plan 11 stage 2), built at the first
+  ! Node planes of the block connections between two ranks, built at the first
   ! exchange: transfer t sends the planes 0..gc of face np_face(t) of block np_block(t) from that
   ! block's rank to rank np_to(t)
   logical :: np_built = .false.
@@ -438,7 +438,7 @@ contains
 
 
 #ifdef USE_MPI
-  !> The halos of the active schedule (plan 11 section 2.2): one per field-list row with
+  !> The halos of the active schedule: one per field-list row with
   !> exchange and has_ghost (T always; chi with pyrolysis, p_pg under type 2), each with
   !> its buffers and persistent requests. Called once per level from build_ghost_schedule.
   !> A row without an accessor code stops the setup: it would be exchanged by no one.
@@ -976,7 +976,7 @@ contains
 
 
   !> The halo of field-list row fl, split so that packing and unpacking can run over the
-  !> whole thread team (plan 11 section 2.2; the T path is the template):
+  !> whole thread team (the T path is the template):
   !>   post_recv (master) -> pack (omp do over face groups) -> post_send (master)
   !>   wait_unpack (master) -> wait_send (master)
   !> A row without a halo on this rank (no block connection to another rank) is a no-op.
@@ -1116,7 +1116,7 @@ contains
   end subroutine exchange_ghost_R
 
 
-  !> Gather every remote block's nodes to root (plan 11 stage 2). A moving mesh moves each
+  !> Gather every remote block's nodes to root. A moving mesh moves each
   !> block on its own rank only, and root writes every block's geometry: in the solution
   !> file, which is also the restart, and in the wall output. Root's copies of the remote
   !> nodes (kept since setup) are overwritten. Collective: every rank calls it.
@@ -1184,7 +1184,7 @@ contains
   end subroutine gather_node_to_root
 
 
-  !> The node planes of every block connection between two ranks (plan 11 stage 2).
+  !> The node planes of every block connection between two ranks.
   !> BC_Connect_Metrics builds a 101 face's ghost metric from the neighbour block's node
   !> planes beyond the shared one (gc of them, Lib_Metrics). With the neighbour on another
   !> rank this rank's copy of those nodes would be the setup geometry, so after every mesh
@@ -1320,7 +1320,7 @@ contains
 
 
   !> Gather the interior cells of one field (the array with code `code`, ncomp values per
-  !> cell) of every block to root, for the solution file (plan 11 stage 3: the field-list
+  !> cell) of every block to root, for the solution file (the field-list
   !> output rows and the state the auxiliary columns are computed from). Root's copy of a
   !> remote block's array, freed at setup, is allocated first. Exact copies, one message
   !> per block. Collective: every rank calls it, outside any parallel region.
@@ -1856,7 +1856,7 @@ contains
   end subroutine exchange_ghost_Tg
 
 
-  !> The gas-pressure stencil pg(3:6) of the inter-rank connections (plan 11 stage 3), as
+  !> The gas-pressure stencil pg(3:6) of the inter-rank connections, as
   !> Tg(3:6): the source block's tangential pressures, computed on its rank (Fill_Ghost_p).
   subroutine exchange_ghost_pg(domain)
     use FUSS_Advanced_Types_m
@@ -1871,7 +1871,7 @@ contains
   end subroutine exchange_ghost_pg
 
 
-  !> The entries of the active schedule (plan 11 stage 3): a send entry is a block
+  !> The entries of the active schedule: a send entry is a block
   !> connection whose source block lives here and whose receiving block on another rank, a
   !> recv entry the converse. Both sides list them in bc order, so send entry e to a rank
   !> pairs with that rank's recv entry e from here. 0 on one rank.
@@ -1909,7 +1909,7 @@ contains
     ii = ghost_sched%recv_list(e)%bc_idx
   end subroutine entry_recv_cell
 
-  !> nv values per entry (plan 11 stage 3): sbuf(:, e) of every send entry e travels to the
+  !> nv values per entry: sbuf(:, e) of every send entry e travels to the
   !> rank of its receiving block, into rbuf(:, e) of the paired recv entry there. One
   !> message per rank pair, tagged tag (TAG_DARCY_GAM, TAG_DARCY_G). The caller packs and
   !> unpacks (entry_send_cell / entry_recv_cell). Master thread only (FUNNELED); every rank
@@ -2137,7 +2137,7 @@ contains
 
   
   !> Internal: exchange a tangential stencil using aggregated messaging: which = 1 the
-  !> temperature's Tg(3:6), 2 the gas pressure's pg(3:6) (plan 11 stage 3).
+  !> temperature's Tg(3:6), 2 the gas pressure's pg(3:6).
   subroutine exchange_Tg_field(domain, which)
     use FUSS_Advanced_Types_m
     use mpi

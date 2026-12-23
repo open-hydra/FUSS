@@ -16,11 +16,11 @@ contains
   !> is set up on root only (Initialize_Wall_File). Set on root alone, it left the
   !> other ranks reducing zero values against root's Onwall per face cell -- a
   !> collective with mismatched counts, which deadlocked the first wall output of
-  !> a multi-rank run (found 2026-10-16 by plan 11, multimat_Plate on 4 ranks).
+  !> a multi-rank run (multimat_Plate on 4 ranks).
   subroutine Set_Wall_Variables ()
     implicit none
-    ! Two columns, unless the run has an ablating wall (306, plan 08 section
-    ! 2.4): then seven, the extra five from the face's stored balance. A run
+    ! Two columns, unless the run has an ablating wall (306): then seven, the
+    ! extra five from the face's stored balance. A run
     ! without one keeps its wall.tec byte for byte.
     if ( obj_ablation%enabled ) then
       obj_io%Onwall = 7
@@ -182,7 +182,7 @@ contains
 
     ! A moving mesh: the wall patches take the current nodes. The patch mesh was
     ! built once at setup, so every wall.tec of a moving run carried the initial
-    ! surface, on one rank too (plan 11 stage 2); the nodes of other ranks' blocks
+    ! surface, on one rank too; the nodes of other ranks' blocks
     ! are gathered first (collective).
     if ( obj_mesh_motion%enabled ) then
       call gather_node_to_root ( domain )

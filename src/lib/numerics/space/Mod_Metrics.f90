@@ -6,10 +6,10 @@ module FUSS_Mod_Metrics
 
 contains
 
-  !> Geometry of every block and every ghost-cell interface, on every multigrid level (plan 14 D9).
+  !> Geometry of every block and every ghost-cell interface, on every multigrid level.
   !>
   !> The interior cells (volume, metric tensor, cell lengths, face normals and areas) come from MORPH through Adapter_Morph
-  !> (plan 09): a moving mesh refreshes them, vol_old and the swept volumes from the same kernel every step (Update_Mesh),
+  !> a moving mesh refreshes them, vol_old and the swept volumes from the same kernel every step (Update_Mesh),
   !> so the discrete GCL holds by construction. Lib_Metrics gives the mesh type, the ghost-cell metrics and the set-up
   !> checks of the cells; Lib_Stencil_Metrics the face metrics of the diffusive fluxes, refreshed by Update_Mesh too.
   subroutine Setup_Metrics ( domain )
@@ -32,14 +32,14 @@ contains
     type(FUSS_vector_3D_type) :: N1, N2, N3, N4, N5, N6, N7, N8, dlx
     type(FUSS_tensor_3D_type) :: Mx
 
-    ! Mesh type (ndir, delthe) from the nodes of every block (upstream a207291; plan 14 D-S7-2)
+    ! Mesh type (ndir, delthe) from the nodes of every block (upstream a207291)
     call Check_Mesh_Type ( domain )
 
     ! A cell folded at one of its corners, or turned against its block, stops the run here
     call Check_Folded_Cells ( domain, bad )
     call mpi_stop_if_any ( bad, 'degenerate or folded cell in the mesh (see above)', '' )
 
-    ! Interior cells: MORPH (plan 09). A block it rejects stops every rank together (plan 14 D22)
+    ! Interior cells: MORPH. A block it rejects stops every rank together
     bad = .false.
     do b = 1, domain % nb
       if (.not. is_local_block(b)) cycle
@@ -117,7 +117,7 @@ contains
   !> bc%Mg IS LOAD-BEARING. At a block connection (101) it is the neighbour's cell metric: the two-sided interface balance
   !> of diffusive-metric = mean (Connection_Face_Flux_Tint), the normal column of the stencil face metric and the width
   !> of the neighbour in the series conductivity (Lib_Stencil_Metrics, Connection_Face_Flux) all read it. Measured on
-  !> test/numerics-features/conjugate_two_layer (dx2/dx1 = 4, exact solution piecewise linear) before plan 14: correct
+  !> test/numerics-features/conjugate_two_layer (dx2/dx1 = 4, exact solution piecewise linear) in an earlier version: correct
   !> max |T - T_exact| = 4.5e-09 K, every bc%Mg halved 2.9e+01 K; on multimat_Plate (equal spacing at every interface)
   !> the same sabotage changes nothing. The Darcy flux of type 2 reads it per side (Mod_Darcy, Connection_Terms).
   !> bc%dlg and bc%volg are written here and read nowhere; they stay as intent(out) dummies so that nothing is left
@@ -178,7 +178,7 @@ contains
         case(300) ! symmetry
           call BC_Symmetry_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), &
                                      domain % bc(i) % Mg, domain % bc(i) % dlg, domain % bc(i) % volg, 1 )
-        case(103, 307) ! coupled faces (plan 08 decision 3): hydra overwrites
+        case(103, 307) ! coupled faces: hydra overwrites
           ! this metric once, after FUSS's setup, with the MOSE neighbour's, and
           ! its interface temperature reads it; a refresh must keep hydra's (no
           ! receding block owns a coupled face, guard abl_receding_coupled)
@@ -247,7 +247,7 @@ contains
 
     if ( .not. obj_mesh_motion%enabled ) return
 
-    ! Surface recession (plan 08 section 2.3): one displacement per surface
+    ! Surface recession: one displacement per surface
     ! node, over every block that shares it, BEFORE any per-block law.
     nodeshift = ( trim(obj_mesh_motion%law) == 'nodeshift' )
     if ( nodeshift ) call Compute_Node_Recession ( domain, dt )
@@ -294,17 +294,17 @@ contains
     enddo
 
     ! A block connection between two ranks builds its ghost metric from the
-    ! neighbour's node planes: bring them to this rank first (plan 11 stage 2).
+    ! neighbour's node planes: bring them to this rank first.
     call exchange_node_planes ( domain )
 
     ! Periodic faces (201): the two faces of every pair must still be images by the pair's motion of the set-up, the
-    ! motion the ghost metrics below are rebuilt with (plan 14 S9d, Mod_Periodic_Checks); after the exchange, which
+    ! motion the ghost metrics below are rebuilt with (Mod_Periodic_Checks); after the exchange, which
     ! brings the other face of a pair across ranks
     call Check_Periodic_Faces ( domain )
 
     ! The shared nodes of every block interface must still coincide bitwise; after
     ! the exchange, so that a face shared with another rank's block is checked
-    ! against that block's moved nodes (plan 11 stage 4). A periodic face (201)
+    ! against that block's moved nodes. A periodic face (201)
     ! shares no node: Check_Periodic_Faces above checks it by images.
     if ( nodeshift ) call Assert_Interface_Nodes ( domain )
 

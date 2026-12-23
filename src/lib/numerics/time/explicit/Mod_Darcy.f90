@@ -1,4 +1,4 @@
-!> The Darcy pressure equation of the type-2 gas closure (plan 07 §3.3-3.7):
+!> The Darcy pressure equation of the type-2 gas closure:
 !> the first equation in FUSS that is not advanced by the explicit RK loop.
 !>
 !> Once per material step, after Copy_State and before the RK stages,
@@ -21,7 +21,7 @@
 !> entries, which run serially (an orphaned `!$omp do` outside a parallel
 !> region executes on the one thread).
 !>
-!> MPI (plan 11 stage 3): a block connection between two ranks carries the
+!> MPI: a block connection between two ranks carries the
 !> pressure halo every sweep (Fill_Ghost_p) with the tangential stencil
 !> pg(3:6); the neighbour's lagged Gamma at the source cell once a step and
 !> its h_g Gamma every stage (kept in this rank's copy of the remote block,
@@ -79,7 +79,7 @@ module FUSS_Mod_Darcy
   integer,  save :: nsweep = 0
   logical,  save :: done = .false., diag_started = .false.
 
-  ! Correction groups (plan 10 D22): line-implicit blocks joined through 101
+  ! Correction groups: line-implicit blocks joined through 101
   ! faces and laid out along one line coordinate, whose line-uniform correction
   ! is solved together. grp(b): the block's group (0: the block's own
   ! correction); its cells at line position s sit at the group position
@@ -152,7 +152,7 @@ contains
     integer, intent(in) :: bctype
     integer :: k
     ! An ablating wall (306, 307) is open to its own pyrolysis gas whatever
-    ! open-bc-types says (plan 08, decision P-D6): a face that blows the gas
+    ! open-bc-types says: a face that blows the gas
     ! in its surface balance cannot be sealed in the pressure equation.
     open = ( bctype == 306 .or. bctype == 307 )
     if ( open ) return
@@ -163,11 +163,11 @@ contains
 
 
   !> End-of-step coefficient of the stored gas, eta* = 2 eta^n - eta^(n-1)
-  !> (plan 07, the scheme of 2026-10-09), limited: eta ~ 1/T, so a cell whose
+  !> limited: eta ~ 1/T, so a cell whose
   !> temperature more than doubles in one step (a step-change wall on a coarse
   !> cell: 298 -> 663 K) makes the linear extrapolation negative, the storage
-  !> diagonal negative and the line solve return a negative pressure (Baum &
-  !> Atreya case, 2026-10-13). Below eta^n/2 the extrapolation falls back to
+  !> diagonal negative and the line solve return a negative pressure (the Baum &
+  !> Atreya case). Below eta^n/2 the extrapolation falls back to
   !> eta^n (first order for that step). Assemble and the post-solve update use
   !> this one function, so G^(n+1) = eta* p^(n+1) is the same expression.
   pure real(R8) function Eta_Star ( eta, eta_prev ) result ( es )
@@ -178,7 +178,7 @@ contains
   end function Eta_Star
 
 
-  !> Per-block solver choice (plan 07 §3.3 direction rule) and the work
+  !> Per-block solver choice and the work
   !> arrays. Called after Setup_BC on every rank. A block whose open faces lie
   !> in exactly one index direction is swept line-implicitly along it when
   !> solver = tridiag; two or three directions, or none, use the Jacobi sweep.
@@ -218,9 +218,9 @@ contains
     enddo
 
     ! A block with no open face whose 101 face ends the lines of a line-implicit
-    ! block continues them: its lines start at the connection. Until 2026-10-15
-    ! it fell to the damped Jacobi sweep, and R5's type-2 variant (two blocks in
-    ! a row, the second sealed) took 12k-28k sweeps a step (plan 10 D22).
+    ! block continues them: its lines start at the connection. An earlier version
+    ! fell to the damped Jacobi sweep, and R5's type-2 variant (two blocks in
+    ! a row, the second sealed) took 12k-28k sweeps a step.
     if ( trim(obj_darcy%solver) == 'tridiag' ) then
       do it = 1, domain%nb
         changed = .false.
@@ -269,7 +269,7 @@ contains
     endif
 
     ! a block on another rank that is the source of a connection into a block of
-    ! this one (plan 11 stage 3): the energy pass reads its h_g Gamma at the
+    ! this one: the energy pass reads its h_g Gamma at the
     ! source cells, which Exchange_G_Halo brings every stage
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 101 ) cycle
@@ -414,7 +414,7 @@ contains
   end subroutine Darcy_Restore_State
 
 
-  !> End-of-step closure of the gas mass (plan 07, the scheme of 2026-10-09).
+  !> End-of-step closure of the gas mass.
   !> The solve produced pi* dt of gas per unit volume, from the kinetics at the
   !> extrapolated mid-step temperature; the RK stages decomposed the solid by
   !> the realised dm_s = sum_r eps_rho_F_r (chi_r^(n+1) - chi_r^n). The
@@ -462,8 +462,8 @@ contains
         ! The predicted production can exceed the realised one by a whole step
         ! (threshold kinetics: a cell that drops back below T_thr during the
         ! stages). When the correction would empty the stored gas (a negative
-        ! pressure for the next solve otherwise; Baum & Atreya case with a step
-        ! wall, 2026-10-13), the solid supplies the deficit, up to a tenth of
+        ! pressure for the next solve otherwise; the Baum & Atreya case with a step
+        ! wall), the solid supplies the deficit, up to a tenth of
         ! the start-of-step gas: the reactions that ran this step (or can run at
         ! T) advance further, in proportion to what each has left. E is held, so
         ! T comes out of the re-inversion below with the extra endotherm, and
@@ -500,7 +500,7 @@ contains
               ' kg/m3, decomposable solid left = ', avail
             write(*,'(A)') '         (reduce the time step, or smooth the kinetics near its threshold temperature)'
 #ifdef USE_MPI
-            call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+            call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
             error stop 1
           endif
@@ -563,7 +563,7 @@ contains
   !  ghost layer
   ! ---------------------------------------------------------------------------
 
-  !> The p instance of Fill_Ghost_Cell (plan 07 §3.4): connections copy the
+  !> The p instance of Fill_Ghost_Cell: connections copy the
   !> neighbour's cells into the ghost layer and bc%pg(1:2) (block-Jacobi
   !> across blocks, the value of the previous sweep); every other face mirrors
   !> (zero normal gradient, the impermeable default; open faces take p_w in
@@ -589,8 +589,8 @@ contains
 #ifdef USE_MPI
     integer :: fl, fg
 
-    ! a neighbour block on another rank: its pressure in the p_pg halo (plan 11
-    ! stage 3), posted before the local work and unpacked after it, as T moves in
+    ! a neighbour block on another rank: its pressure in the p_pg halo,
+    ! posted before the local work and unpacked after it, as T moves in
     ! Fill_Ghost_Cell; MPI calls on the master thread only (FUNNELED)
     fl = Field_List_Lookup('p_pg')
     if ( mpi_size_ > 1 ) then
@@ -627,7 +627,7 @@ contains
         case (102)
           write(*,'(A)') ' [ERROR] Darcy: chimera (102) faces are refused under gas-closure = type2'
 #ifdef USE_MPI
-          call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+          call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
           error stop 1
         case default
@@ -708,7 +708,7 @@ contains
 
 #ifdef USE_MPI
   !> The neighbour's lagged Gamma at the source cell of every connection from a block
-  !> of another rank (plan 11 stage 3), into this rank's copy of that block
+  !> of another rank, into this rank's copy of that block
   !> (deallocate_remote_computation_data keeps its gam_pg): the connection rows of
   !> Assemble and Connection_Mass_Fluxes read it there. Once a step, after the
   !> coefficients. Master thread.
@@ -738,7 +738,7 @@ contains
 
 
   !> The neighbour's h_g Gamma of this stage at the source cell of every connection from
-  !> a block of another rank (plan 11 stage 3), into wk of that block (allocated for it
+  !> a block of another rank, into wk of that block (allocated for it
   !> in Darcy_Setup_Blocks), where Darcy_Energy_Flux's connection rows read it. Every
   !> stage. Master thread.
   subroutine Exchange_G_Halo ( domain )
@@ -800,8 +800,8 @@ contains
       return
     endif
 
-    ! 1. lagged coefficients and the gas production of this step (plan 07
-    !    §3.3): pi = sum_r eps_rho_F_r [Advance_Reaction(chi^n, kappa(T*), dt) - chi^n]/dt
+    ! 1. lagged coefficients and the gas production of this step:
+    !    pi = sum_r eps_rho_F_r [Advance_Reaction(chi^n, kappa(T*), dt) - chi^n]/dt
     !    + pi-source, eta and Gamma from (p^n, T^n, chi^n). T* is the
     !    mid-step temperature extrapolated from the previous step,
     !    T^n + (T^n - T^(n-1))/2 (T^n itself on the first step of a new run):
@@ -847,7 +847,7 @@ contains
     enddo
 
 #ifdef USE_MPI
-    ! the neighbours' Gamma across the ranks (plan 11 stage 3), before the first sweep
+    ! the neighbours' Gamma across the ranks, before the first sweep
     if ( mpi_size_ > 1 ) then
       !$omp barrier
       !$omp master
@@ -872,7 +872,7 @@ contains
       !$omp end single
       call Assemble( domain )
 #ifdef USE_MPI
-      ! the sweep control over every rank (plan 11 stage 3): one decision, so every
+      ! the sweep control over every rank: one decision, so every
       ! rank sweeps the same count -- one that stopped early would leave the
       ! others waiting in the next halo
       if ( mpi_size_ > 1 ) then
@@ -890,7 +890,7 @@ contains
       ! The residual cannot be evaluated below the round-off of its largest
       ! terms: each face flux C (p_R - p_L) carries an error of order
       ! epsilon C p, so a converged line solve on a nearly uniform field at
-      ! a large permeability (gate 4.1(d): K = 1e-7 m2, fluxes vanishing as
+      ! a large permeability (adiabatic0d_type2/heated0d_type2: K = 1e-7 m2, fluxes vanishing as
       ! the source dies) shows |r| ~ epsilon sum_f C_f |p| whatever the sweep
       ! count. floor_max is that bound (64 epsilon times the largest
       ! diagonal-times-pressure term: 16 left the 0-D case at the cap).
@@ -941,7 +941,7 @@ contains
         ' kg/s, round-off floor = ', floor_max, ' kg/s'
       write(*,'(A,4I6)') '         worst cell b, i, j, k =', bw, iw, jw, kw
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     endif
@@ -1096,7 +1096,7 @@ contains
             call Wall_Terms( domain%blk(b), 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw ), &
                              Im, Jm, Km, Fm, .true., Cw, Ew, A )
           elseif ( domain%bc(ii)%type == 101 ) then
-            ! block-Jacobi connection (plan 08 section 2.9 (3)): the ghost
+            ! block-Jacobi connection: the ghost
             ! value of the previous sweep and the interior face kernel on both
             ! blocks' data -- face metric (M + Mg)/2, face tensor from the two
             ! cells' own lagged coefficients, both tangential stencils -- so
@@ -1138,7 +1138,7 @@ contains
         if ( obj_darcy%quasi_steady ) then
           ast = 0.0d0 ; st = 0.0d0
         else
-          ! Storage of the stored gas mass G (plan 07, the scheme of 2026-10-09):
+          ! Storage of the stored gas mass G:
           ! G^(n+1) - G^n with G^n = eta_stO p^n the mass the previous solve left
           ! stored and G^(n+1) = eta* p the mass this one stores, eta* = 2 eta^n -
           ! eta^(n-1) the end-of-step coefficient extrapolated from the two
@@ -1152,7 +1152,7 @@ contains
           ! is exactly zero as the stop test demands when no flux and no source
           ! exist; the literal eta* p - G^n is not (the compiler contracts it into
           ! a fused multiply-add and the rounding error of one product survives,
-          ! seen: 1.4e-21 kg/s on gate 4.1(a)). The reference magnitude counts
+          ! seen: 1.4e-21 kg/s on sealed_nosource). The reference magnitude counts
           ! both terms whole.
           etas = Eta_Star( domain%blk(b)%eta_pg(i,j,k), domain%blk(b)%eta_prev(i,j,k) )
           ast  = etas * ( V / dt )
@@ -1325,7 +1325,7 @@ contains
       write(*,'(A)') ' [ERROR] Darcy: singular line system (a sealed, quasi-steady line has no unique pressure)'
       write(*,'(A,3I6)') '         at i, j, k =', ic
 #ifdef USE_MPI
-      call fuss_abort_in_thread ( 1 )   ! with MPI (plan 11); the line below is then not reached
+      call fuss_abort_in_thread ( 1 )   ! with MPI; the line below is then not reached
 #endif
       error stop 1
     end subroutine Singular
@@ -1408,7 +1408,7 @@ contains
   end subroutine Line_Uniform_Correction
 
 
-  !> The correction groups (plan 10 D22). Line-implicit blocks joined through 101
+  !> The correction groups. Line-implicit blocks joined through 101
   !> faces share one line-uniform correction when every such face either ends both
   !> blocks' lines (the lines continue: positions follow on) or runs along both
   !> (the blocks lie side by side: the same positions), consistently over all its
@@ -1420,7 +1420,7 @@ contains
   !> single-block run is unchanged. Before, every block corrected alone and blocks
   !> coupled by block Jacobi through the ghost layer: a domain cut into blocks
   !> converged to the tolerance, not to round-off, and slowly. Every rank builds
-  !> the same groups from the full bc list (plan 11 stage 3), and the flat layout
+  !> the same groups from the full bc list, and the flat layout
   !> Group_Corrections sums them in.
   subroutine Setup_Groups ( domain )
     use FUSS_Advanced_Types_m
@@ -1578,8 +1578,8 @@ contains
   !> line position -- and the connections' (conductance, pressure change), in one
   !> flat array laid out by Setup_Groups; with more than one rank each rank fills its
   !> own blocks and connections, root receives the sum (every slot has one writer, so
-  !> the sum is exact), solves every group and sends the corrections back (plan 11
-  !> stage 3). One rank runs the same arithmetic in the same order, so the result is
+  !> the sum is exact), solves every group and sends the corrections back. One
+  !> rank runs the same arithmetic in the same order, so the result is
   !> the same at any rank count; where no two blocks of a group share a line position
   !> (blocks in a row) it is also the old running sum's, bit for bit.
   subroutine Group_Corrections ( domain )
@@ -1829,8 +1829,8 @@ contains
 
 
   !> Cw, E and the area of the boundary face Fm of cell (Im,Jm,Km) with the
-  !> face tensor Gf: half-cell distance for a wall (the Dirichlet closure of
-  !> plan 07 §3.4), full-cell distance for a connection ghost. The tangential
+  !> face tensor Gf: half-cell distance for a wall (the Dirichlet closure),
+  !> full-cell distance for a connection ghost. The tangential
   !> differences are the cell row's central differences (positive sense).
   subroutine Wall_Terms ( blk, Gf, Im, Jm, Km, Fm, half, Cw, E, A )
     use FUSS_Advanced_Types_m, only: FUSS_block_type
@@ -1858,14 +1858,14 @@ contains
   end subroutine Wall_Terms
 
 
-  !> C and E of the block-connection (101) face of bc entry bcf (plan 08
-  !> section 2.9 (3)): the interior kernel Darcy_Face with the face metric
+  !> C and E of the block-connection (101) face of bc entry bcf: the interior
+  !> kernel Darcy_Face with the face metric
   !> (M + Mg)/2 -- Mg the neighbour cell's, bcf%Mg(1) --, the face tensor
   !> (gloc + gnb)/2 of the two cells' own coefficients and the tangential pairs
   !> of both sides (this cell's row and the source block's, bcf%pg(3:6), as
   !> BC_Connection reads Tg(3:6)); the inflow into the cell is C (pg(1) - p) +
   !> s E, s = +1 on a high face. Both blocks evaluate the same expression, so
-  !> the face conserves what it carries. Before plan 08 the row used this
+  !> the face conserves what it carries. An earlier version of the row used this
   !> cell's metric alone at a full-cell distance and the neighbour's tensor
   !> re-evaluated at its ghost state: on unequal spacing the two sides'
   !> conductances differed (by the spacing ratio at R5's dx2/dx1 = 4).
@@ -1907,7 +1907,7 @@ contains
   end subroutine Connection_Terms
 
 
-  !> TEST ONLY (dump-interface-flux, plan 08 R5): the gas mass flow [kg/s]
+  !> TEST ONLY (dump-interface-flux): the gas mass flow [kg/s]
   !> into the cell through every 101 face from the converged p^(n+1) and its
   !> ghosts, the expression of Assemble's connection row.
   subroutine Connection_Mass_Fluxes ( domain )
@@ -1945,7 +1945,7 @@ contains
   !> diagonal, whose fixed point is the same system. The whole flux on the
   !> right-hand side (as first built) left the diagonal without the cross
   !> conductance, and the sweeps diverged once the storage V/dt fell below it
-  !> -- a 2-D slab with its open face on top, at any time step (2026-10-13).
+  !> -- a 2-D slab with its open face on top, at any time step.
   subroutine Scatter ( w, bd, dd, iL, jL, kL, iR, jR, kR, C, E, F, pL, pR )
     implicit none
     type(darcy_work_t), intent(inout) :: w
@@ -2034,7 +2034,7 @@ contains
 
 
   !> Mass flux leaving through every open face (bc%mdot_pg, kg/m2/s, outward
-  !> positive) from the converged p: the quantity plan 08 §2.1 consumes.
+  !> positive) from the converged p: the quantity the surface balance consumes.
   subroutine Open_Face_Fluxes ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Lib_Pyrolysis, only: Darcy_Cell_Coeffs
@@ -2066,7 +2066,7 @@ contains
   end subroutine Open_Face_Fluxes
 
 
-  !> The gas-enthalpy flux of the energy equation under type 2 (plan 07 §3.5;
+  !> The gas-enthalpy flux of the energy equation under type 2 (
   !> PATO's fvc::laplacian(GammaHg, p)): + div(h_g Gamma grad p) added to
   !> blk%R with the convention of Diffusive_Flux (Res1 -= Flux, Res2 += Flux),
   !> the face tensor (g_L + g_R)/2 with g = h_g(p^(n+1), T_stage) Gamma^n; on
@@ -2134,7 +2134,7 @@ contains
     enddo
 
 #ifdef USE_MPI
-    ! the neighbours' h_g Gamma of this stage across the ranks (plan 11 stage 3),
+    ! the neighbours' h_g Gamma of this stage across the ranks,
     ! for the connection rows below
     if ( mpi_size_ > 1 ) then
       !$omp barrier
@@ -2164,7 +2164,7 @@ contains
             ! computed this stage (bc%Tw_face; the cell's where no wall BC set
             ! one: a coupled face, 103), carried by the face mass flux of the pressure solve itself
             ! (Open_Face_Fluxes' expression): edot_pg = h_g(p_w, T_w) mdot_pg.
-            ! Before 2026-10-13 the face value averaged h Gamma of the cell with
+            ! An earlier version averaged h Gamma of the cell with
             ! h_g(p_w, T_cell) Gamma_w: the enthalpy at the cell temperature, an
             ! O(dx) flux error that made open faces first order (exact steady
             ! transpiration, test/pyrolysis/exact/transpiration).
@@ -2178,7 +2178,7 @@ contains
             domain%bc(ii)%edot_pg = - inflow / A
           elseif ( domain%bc(ii)%type == 101 ) then
             ! the gas enthalpy flux of the connection: Connection_Terms on the
-            ! two cells' h Gamma of this stage (plan 08 section 2.9 (3))
+            ! two cells' h Gamma of this stage
             q = domain%bc(ii)%pg(1)
             call Connection_Terms( domain%blk(b), domain%bc(ii), wk(b)%g(:,Im,Jm,Km), &
                                    wk(domain%bc(ii)%bs)%g(:,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks), &
@@ -2199,8 +2199,8 @@ contains
   !> cells of ((p - p^n)/p-ref)^2, added to that block's entry of res_block, so
   !> that a run whose temperature is stationary while p still moves (the
   !> quasi-steady Picard iterations of gates 4.2/4.3, a solid with cp -> infinity)
-  !> does not stop as converged. Per block, like Pyrolysis_Residual (plan 14 S5:
-  !> the same residual at any rank count). Outside the parallel region, like
+  !> does not stop as converged. Per block, like Pyrolysis_Residual (the
+  !> same residual at any rank count). Outside the parallel region, like
   !> Compute_Residual.
   subroutine Darcy_Residual ( domain, res_block )
     use FUSS_Advanced_Types_m
@@ -3075,7 +3075,7 @@ contains
           ! is exactly zero as the stop test demands when no flux and no source
           ! exist; the literal eta* p - G^n is not (the compiler contracts it into
           ! a fused multiply-add and the rounding error of one product survives,
-          ! seen: 1.4e-21 kg/s on gate 4.1(a)). The reference magnitude counts
+          ! seen: 1.4e-21 kg/s on sealed_nosource). The reference magnitude counts
           ! both terms whole.
           etas = wk(b)%etac(i,j,k)
           ast  = etas * ( V / dt )
@@ -3159,7 +3159,7 @@ contains
       ! The residual cannot be evaluated below the round-off of its largest
       ! terms: each face flux C (p_R - p_L) carries an error of order
       ! epsilon C p, so a converged line solve on a nearly uniform field at
-      ! a large permeability (gate 4.1(d): K = 1e-7 m2, fluxes vanishing as
+      ! a large permeability (adiabatic0d_type2/heated0d_type2: K = 1e-7 m2, fluxes vanishing as
       ! the source dies) shows |r| ~ epsilon sum_f C_f |p| whatever the sweep
       ! count. floor_max is that bound (64 epsilon times the largest
       ! diagonal-times-pressure term: 16 left the 0-D case at the cap).
