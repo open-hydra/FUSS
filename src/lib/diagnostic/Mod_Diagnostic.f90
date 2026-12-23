@@ -64,7 +64,7 @@ contains
     use Lib_ORION_data
     use Lib_VTK
     use Lib_Tecplot
-    use FUSS_Mod_MPI, only: mpi_is_root
+    use FUSS_Mod_MPI, only: mpi_is_root, is_local_block
     use FUSS_Mod_GhostExchange, only: gather_diagnostic_to_root, mpi_io_barrier
     use strings, only: parse
     implicit none
@@ -78,23 +78,34 @@ contains
     character(len=llen) :: name
     integer             :: E_IO, b, i, j, k
     character(len=clen) :: format(2), extension
+    logical             :: remote, had_R, had_dt
 
-    ! Gather R, dtlocal, beta from all ranks to root (collective)
-    call gather_diagnostic_to_root(domain)
+    ! Update IOfield variables with domain residuals, block by block: R and dtlocal of a block of another rank come to
+    ! root for its turn only, and root frees what it allocated for them once the block's variables are filled.
+    ! Collective: every rank walks the blocks in this order
+    do b = 1, domain%nb
+      remote = mpi_is_root .and. .not. is_local_block(b)
+      if ( remote ) then
+        had_R  = allocated(domain%blk(b)%R)
+        had_dt = allocated(domain%blk(b)%dtlocal)
+      endif
+      call gather_diagnostic_to_root(domain, b)
+      if ( .not. mpi_is_root ) cycle
+      IOfield%block(b)%vars(1,:,:,:) = domain%blk(b)%r(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+      ! Auxiliary variables: dt
+      do k = 1, IOfield%block(b)%Nk ; do j = 1, IOfield%block(b)%Nj ; do i = 1, IOfield%block(b)%Ni
+        IOfield%block(b)%vars(1+1,i,j,k) = domain%blk(b)%dtlocal(i,j,k)
+      enddo; enddo; enddo
+      if ( remote ) then
+        if ( .not. had_R )  deallocate ( domain%blk(b)%R )
+        if ( .not. had_dt ) deallocate ( domain%blk(b)%dtlocal )
+      endif
+    enddo
 
     if (mpi_is_root) then
       path = 'OUTPUT/'
 
       call parse(obj_io%sol_format,' ', format)
-      
-      ! Update IOfield variables with domain residuals
-      do b = 1, size(IOfield%block)
-        IOfield%block(b)%vars(1,:,:,:) = domain%blk(b)%r(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-        ! Auxiliary variables: dt
-        do k = 1, IOfield%block(b)%Nk ; do j = 1, IOfield%block(b)%Nj ; do i = 1, IOfield%block(b)%Ni
-          IOfield%block(b)%vars(1+1,i,j,k) = domain%blk(b)%dtlocal(i,j,k)
-        enddo; enddo; enddo
-      enddo
 
       ! Write the IOfield accordingly to the solution format
       select case(trim(format(1)))

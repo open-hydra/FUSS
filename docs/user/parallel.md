@@ -44,7 +44,8 @@ A block is never split. With more ranks than blocks the extra ranks have no work
 
 - At every stage each rank exchanges the ghost cells of the block connections (101) that cross ranks and the chimera donors (102) of its receivers.
 - With multigrid the partition is made once, on the finest level; every level has its own exchange schedule.
-- Output goes through rank 0, which gathers the fields and the wall values and writes the files.
+- Output goes through rank 0, which gathers the fields block by block (it holds the fields of one block of another
+  rank at a time) and the wall values, and writes the files.
 - With one grid level the initial field also goes through rank 0: it alone reads `INPUT/ic.*` (or, on a restart, the
   solution in `OUTPUT/`) and sends each rank the blocks it holds; with multigrid every rank reads the file itself. A run
   launched with one working folder per rank (an MPMD launch with `-wdir`) therefore takes every block's initial field

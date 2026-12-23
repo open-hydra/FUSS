@@ -459,6 +459,21 @@ def replay(case, N, rank, state, detail=False):
     # 9. first solution write (root fills IOfield vars; the gathers to root of Mod_GhostExchange.f90 keep remote T,
     #    matID, qvol with ghosts) and the wall write (IO_Wall.f90 Extract_Properties_From_BC, kept copies)
     H.phase = "output"
+    # blockwise-writes (IO_Solution.f90 Write_vtk_tec, block by block): the arrays of one block travel in turn, in this
+    # order -- T, matID, qvol, then the rows by code (Field_List_m output rows with managed and output, in list order;
+    # TO under type 2; p_pgO, eta_stO under tr-bdf2): (name, values per cell, ghosts) -- each through a buffer of the
+    # block's cells x values (Mod_GhostExchange gathers; one element when empty)
+    seq = [("T", 1, "G"), ("matID", 1, "G"), ("qvol", 1, "G")]
+    if pyro: seq += [("chi", nchi, "G"), ("rho_s", 1, "C"), ("mdot_pg", 1, "C")]
+    if darcy:
+        seq += [("p_pg", 1, "G"), ("u_pg", 3, "C"), ("eta_prev", 1, "C"), ("eta_st", 1, "C"), ("T_prev", 1, "C")]
+        if tr: seq += [("p_prev", 1, "C"), ("eta_st_prev", 1, "C"), ("dt_prev", 1, "C")]
+        seq += [("TO", 1, "G")]
+        if tr: seq += [("p_pgO", 1, "C"), ("eta_stO", 1, "C")]
+    if has(state, "blockwise-output") and not is_root:  # the owner's send buffers, block by block
+        for b in sorted(local):
+            c = counts([x for x in blocks if x["b"] == b][0]["dim"])
+            for (v, nc, gh) in seq: A(("sbuf", b, v), 8 * max(nc * c["C"], 1)); H.free(("sbuf", b, v))
     if is_root:
         for B in blocks:
             b = B["b"]; c = counts(B["dim"])
@@ -467,7 +482,15 @@ def replay(case, N, rank, state, detail=False):
             rows_C = 0 if not darcy else (2 + 3 + 3) + (5 if tr else 0)  # rho_s mdot_pg; u_pg(3); eta_prev eta_st T_prev
             rows_G = 0 if not darcy else 2                                  # p_pg, TO with ghosts
             if has(state, "blockwise-output") and b not in local:
-                A(("gbuf", b), 8 * ((3 + rows_G) * c["G"] + rows_C * c["C"])); H.touch(("IOfield.vars2", b)); H.free(("gbuf", b))
+                # root: per array the receive buffer, then root's copy of the array (T, matID, qvol not zeroed and
+                # written on their cells only, the rows zeroed by Field_Allocate), the buffer freed; once the
+                # block's variables are filled its arrays are freed
+                for (v, nc, gh) in seq:   # T, matID, qvol written on their cells only
+                    A(("rbuf", b, v), 8 * max(nc * c["C"], 1))
+                    A((v + ".o", b), 8 * nc * c[gh], part=cells_pages(B["dim"]) if v in ("T", "matID", "qvol") else None)
+                    H.free(("rbuf", b, v))
+                H.touch(("IOfield.vars2", b))
+                for (v, nc, gh) in seq: H.free((v + ".o", b))
                 continue
             if b not in local:
                 for v in ("T", "matID", "qvol"): A((v + ".g", b), 8 * c["G"], part=cells_pages(B["dim"]))

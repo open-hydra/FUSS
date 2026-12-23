@@ -25,7 +25,7 @@ module FUSS_Field_List_m
   public :: field_entry_t, field_convert_if
   public :: Field_List_Init, Field_List_Count, Field_List_Get, Field_List_Lookup
   public :: Field_List_Set_Converters
-  public :: Field_Cell_Get, Field_Cell_Set, Field_Allocate
+  public :: Field_Cell_Get, Field_Cell_Set, Field_Allocate, Field_Allocated, Field_Free
   public :: FLD_T, FLD_CHI, FLD_P_PG, FLD_TO, FLD_RHO_S, FLD_MDOT_PG, FLD_U_PG, FLD_ETA_PREV, FLD_ETA_ST, FLD_T_PREV
   public :: FLD_P_PGO, FLD_ETA_STO, FLD_P_PREV, FLD_ETA_ST_PREV, FLD_DT_PREV
 
@@ -302,5 +302,55 @@ contains
         if ( .not. allocated(blk%dt_prev) )  allocate( blk%dt_prev(ni, nj, nk), source = 0.0d0 )
     end select
   end subroutine Field_Allocate
+
+  !> Whether the array with code `code` of blk is allocated (false for code 0).
+  logical function Field_Allocated ( blk, code ) result ( res )
+    implicit none
+    type(FUSS_block_type), intent(in) :: blk
+    integer, intent(in) :: code
+    res = .false.
+    select case ( code )
+      case ( FLD_T )           ; res = allocated(blk%T)
+      case ( FLD_CHI )         ; res = allocated(blk%chi)
+      case ( FLD_P_PG )        ; res = allocated(blk%p_pg)
+      case ( FLD_TO )          ; res = allocated(blk%TO)
+      case ( FLD_RHO_S )       ; res = allocated(blk%rho_s)
+      case ( FLD_MDOT_PG )     ; res = allocated(blk%mdot_pg)
+      case ( FLD_U_PG )        ; res = allocated(blk%u_pg)
+      case ( FLD_ETA_PREV )    ; res = allocated(blk%eta_prev)
+      case ( FLD_ETA_ST )      ; res = allocated(blk%eta_st)
+      case ( FLD_T_PREV )      ; res = allocated(blk%T_prev)
+      case ( FLD_P_PGO )       ; res = allocated(blk%p_pgO)
+      case ( FLD_ETA_STO )     ; res = allocated(blk%eta_stO)
+      case ( FLD_P_PREV )      ; res = allocated(blk%p_prev)
+      case ( FLD_ETA_ST_PREV ) ; res = allocated(blk%eta_st_prev)
+      case ( FLD_DT_PREV )     ; res = allocated(blk%dt_prev)
+    end select
+  end function Field_Allocated
+
+  !> Frees the array with code `code` of blk when it is allocated (root's copy of a remote block, once the solution
+  !> file holds that block).
+  subroutine Field_Free ( blk, code )
+    implicit none
+    type(FUSS_block_type), intent(inout) :: blk
+    integer, intent(in) :: code
+    select case ( code )
+      case ( FLD_T )           ; if ( allocated(blk%T) ) deallocate( blk%T )
+      case ( FLD_CHI )         ; if ( allocated(blk%chi) ) deallocate( blk%chi )
+      case ( FLD_P_PG )        ; if ( allocated(blk%p_pg) ) deallocate( blk%p_pg )
+      case ( FLD_TO )          ; if ( allocated(blk%TO) ) deallocate( blk%TO )
+      case ( FLD_RHO_S )       ; if ( allocated(blk%rho_s) ) deallocate( blk%rho_s )
+      case ( FLD_MDOT_PG )     ; if ( allocated(blk%mdot_pg) ) deallocate( blk%mdot_pg )
+      case ( FLD_U_PG )        ; if ( allocated(blk%u_pg) ) deallocate( blk%u_pg )
+      case ( FLD_ETA_PREV )    ; if ( allocated(blk%eta_prev) ) deallocate( blk%eta_prev )
+      case ( FLD_ETA_ST )      ; if ( allocated(blk%eta_st) ) deallocate( blk%eta_st )
+      case ( FLD_T_PREV )      ; if ( allocated(blk%T_prev) ) deallocate( blk%T_prev )
+      case ( FLD_P_PGO )       ; if ( allocated(blk%p_pgO) ) deallocate( blk%p_pgO )
+      case ( FLD_ETA_STO )     ; if ( allocated(blk%eta_stO) ) deallocate( blk%eta_stO )
+      case ( FLD_P_PREV )      ; if ( allocated(blk%p_prev) ) deallocate( blk%p_prev )
+      case ( FLD_ETA_ST_PREV ) ; if ( allocated(blk%eta_st_prev) ) deallocate( blk%eta_st_prev )
+      case ( FLD_DT_PREV )     ; if ( allocated(blk%dt_prev) ) deallocate( blk%dt_prev )
+    end select
+  end subroutine Field_Free
 
 end module FUSS_Field_List_m

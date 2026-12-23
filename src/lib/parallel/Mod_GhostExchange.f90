@@ -1163,10 +1163,12 @@ contains
   !> block on its own rank only, and root writes every block's geometry: in the solution
   !> file, which is also the restart, and in the wall output. Root's copies of the remote
   !> nodes (kept since setup) are overwritten. Collective: every rank calls it.
-  subroutine gather_node_to_root(domain)
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_node_to_root(domain, only)
     use FUSS_Advanced_Types_m
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     integer :: b
 
     if (mpi_size_ <= 1) return
@@ -1176,11 +1178,19 @@ contains
       integer :: ierr, nreq, off, n, i, j, k
       integer, allocatable :: reqs(:), stats(:,:), boff(:), bn(:)
       real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       ! root holds the remote blocks, every other rank sends its own
       allocate(boff(domain%nb), bn(domain%nb))
       off = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         bn(b) = 3 * (domain%blk(b)%dim(1)+1) * (domain%blk(b)%dim(2)+1) * (domain%blk(b)%dim(3)+1)
         boff(b) = off
         if (mpi_is_root .neqv. is_local_block(b)) off = off + bn(b)
@@ -1188,7 +1198,7 @@ contains
       allocate(buf(max(off, 1)), reqs(domain%nb), stats(MPI_STATUS_SIZE, domain%nb))
 
       nreq = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         if (mpi_is_root .and. .not. is_local_block(b)) then
           nreq = nreq + 1
           call MPI_IRECV(buf(boff(b)+1), bn(b), MPI_DOUBLE_PRECISION, block_owner(b), &
@@ -1212,7 +1222,7 @@ contains
       end if
 
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) cycle
           n = boff(b)
           do k = 0, domain%blk(b)%dim(3); do j = 0, domain%blk(b)%dim(2); do i = 0, domain%blk(b)%dim(1)
@@ -1367,12 +1377,14 @@ contains
   !> output rows and the state the auxiliary columns are computed from). Root's copy of a
   !> remote block's array, freed at setup, is allocated first. Exact copies, one message
   !> per block. Collective: every rank calls it, outside any parallel region.
-  subroutine gather_field_to_root(domain, code, ncomp)
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_field_to_root(domain, code, ncomp, only)
     use FUSS_Advanced_Types_m
     use FUSS_Field_List_m, only: Field_Cell_Get, Field_Cell_Set, Field_Allocate
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     integer, intent(in) :: code, ncomp
+    integer, intent(in), optional :: only
     integer :: b
 
     if (mpi_size_ <= 1) return
@@ -1386,11 +1398,19 @@ contains
       integer :: ierr, nreq, off, n, i, j, k
       integer, allocatable :: reqs(:), stats(:,:), boff(:), bn(:)
       real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       ! root holds the remote blocks, every other rank sends its own
       allocate(boff(domain%nb), bn(domain%nb))
       off = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         bn(b) = ncomp * domain%blk(b)%dim(1) * domain%blk(b)%dim(2) * domain%blk(b)%dim(3)
         boff(b) = off
         if (mpi_is_root .neqv. is_local_block(b)) off = off + bn(b)
@@ -1398,7 +1418,7 @@ contains
       allocate(buf(max(off, 1)), reqs(domain%nb), stats(MPI_STATUS_SIZE, domain%nb))
 
       nreq = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         if (mpi_is_root .and. .not. is_local_block(b)) then
           nreq = nreq + 1
           call MPI_IRECV(buf(boff(b)+1), bn(b), MPI_DOUBLE_PRECISION, block_owner(b), &
@@ -1422,7 +1442,7 @@ contains
       end if
 
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) cycle
           call Field_Allocate(domain%blk(b), code, ncomp)
           n = boff(b)
@@ -1441,12 +1461,14 @@ contains
   !> Gather all blocks' T interior data to rank 0 for I/O.
   !> Uses non-blocking MPI_ISEND/IRECV + WAITALL for overlap.
   !> Temporarily allocates T on root for remote blocks if not already allocated.
-  subroutine gather_T_to_root(domain)
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_T_to_root(domain, only)
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     ! Local
     integer :: b, n1, n2, n3, ncells
 
@@ -1458,11 +1480,19 @@ contains
       integer, allocatable :: reqs(:), blk_offset(:), blk_ncells(:)
       integer, allocatable :: stats(:,:)
       real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       ! Compute per-block sizes and total buffer size
       allocate(blk_offset(domain%nb), blk_ncells(domain%nb))
       total_buf_size = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         n1 = domain%blk(b)%dim(1)
         n2 = domain%blk(b)%dim(2)
         n3 = domain%blk(b)%dim(3)
@@ -1480,7 +1510,7 @@ contains
 
       ! Recompute offsets contiguously
       offset = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         blk_offset(b) = offset
         if (mpi_is_root) then
           if (.not. is_local_block(b)) offset = offset + blk_ncells(b)
@@ -1492,7 +1522,7 @@ contains
       nreq = 0
       if (mpi_is_root) then
         ! Root: post all receives for remote blocks
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             nreq = nreq + 1
             call MPI_IRECV(buf(blk_offset(b)+1), blk_ncells(b), MPI_DOUBLE_PRECISION, &
@@ -1502,7 +1532,7 @@ contains
         end do
       else
         ! Non-root: pack local blocks and post all sends
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1525,7 +1555,7 @@ contains
 
       ! Root: unpack received data (allocate T if it was previously freed)
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1547,12 +1577,14 @@ contains
   !> Gather all blocks' T interior data to rank 0 for I/O.
   !> Uses non-blocking MPI_ISEND/IRECV + WAITALL for overlap.
   !> Temporarily allocates T on root for remote blocks if not already allocated.
-  subroutine gather_matID_to_root(domain)
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_matID_to_root(domain, only)
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     ! Local
     integer :: b, n1, n2, n3, ncells
 
@@ -1564,11 +1596,19 @@ contains
       integer, allocatable :: reqs(:), blk_offset(:), blk_ncells(:)
       integer, allocatable :: stats(:,:)
       real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       ! Compute per-block sizes and total buffer size
       allocate(blk_offset(domain%nb), blk_ncells(domain%nb))
       total_buf_size = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         n1 = domain%blk(b)%dim(1)
         n2 = domain%blk(b)%dim(2)
         n3 = domain%blk(b)%dim(3)
@@ -1586,7 +1626,7 @@ contains
 
       ! Recompute offsets contiguously
       offset = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         blk_offset(b) = offset
         if (mpi_is_root) then
           if (.not. is_local_block(b)) offset = offset + blk_ncells(b)
@@ -1598,7 +1638,7 @@ contains
       nreq = 0
       if (mpi_is_root) then
         ! Root: post all receives for remote blocks
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             nreq = nreq + 1
             call MPI_IRECV(buf(blk_offset(b)+1), blk_ncells(b), MPI_DOUBLE_PRECISION, &
@@ -1608,7 +1648,7 @@ contains
         end do
       else
         ! Non-root: pack local blocks and post all sends
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1631,7 +1671,7 @@ contains
 
       ! Root: unpack received data (allocate T if it was previously freed)
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1653,12 +1693,14 @@ contains
   !> Gather all blocks' T interior data to rank 0 for I/O.
   !> Uses non-blocking MPI_ISEND/IRECV + WAITALL for overlap.
   !> Temporarily allocates T on root for remote blocks if not already allocated.
-  subroutine gather_qvol_to_root(domain)
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_qvol_to_root(domain, only)
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     ! Local
     integer :: b, n1, n2, n3, ncells
 
@@ -1670,11 +1712,19 @@ contains
       integer, allocatable :: reqs(:), blk_offset(:), blk_ncells(:)
       integer, allocatable :: stats(:,:)
       real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       ! Compute per-block sizes and total buffer size
       allocate(blk_offset(domain%nb), blk_ncells(domain%nb))
       total_buf_size = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         n1 = domain%blk(b)%dim(1)
         n2 = domain%blk(b)%dim(2)
         n3 = domain%blk(b)%dim(3)
@@ -1692,7 +1742,7 @@ contains
 
       ! Recompute offsets contiguously
       offset = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         blk_offset(b) = offset
         if (mpi_is_root) then
           if (.not. is_local_block(b)) offset = offset + blk_ncells(b)
@@ -1704,7 +1754,7 @@ contains
       nreq = 0
       if (mpi_is_root) then
         ! Root: post all receives for remote blocks
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             nreq = nreq + 1
             call MPI_IRECV(buf(blk_offset(b)+1), blk_ncells(b), MPI_DOUBLE_PRECISION, &
@@ -1714,7 +1764,7 @@ contains
         end do
       else
         ! Non-root: pack local blocks and post all sends
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1737,7 +1787,7 @@ contains
 
       ! Root: unpack received data (allocate T if it was previously freed)
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1760,11 +1810,13 @@ contains
   !> On root, remote blocks may have had these arrays deallocated by
   !> deallocate_remote_computation_data, so they are re-allocated here
   !> to receive the data.  All ranks must call this (collective).
-  subroutine gather_diagnostic_to_root(domain)
+  !> With `only`, block `only` alone (root writes the diagnostic file block by block).
+  subroutine gather_diagnostic_to_root(domain, only)
     use FUSS_Advanced_Types_m
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     integer :: b, n1, n2, n3
 
     if (mpi_size_ <= 1) return
@@ -1778,12 +1830,20 @@ contains
       real(R8), allocatable :: buf(:)
       ! Per-block: n1*n2*n3 for R, n1*n2*n3 for dtlocal
       integer, allocatable :: blk_offset(:), blk_size(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       allocate(blk_offset(domain%nb), blk_size(domain%nb))
 
       ! Compute buffer sizes
       total_buf_size = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         n1 = domain%blk(b)%dim(1)
         n2 = domain%blk(b)%dim(2)
         n3 = domain%blk(b)%dim(3)
@@ -1791,7 +1851,7 @@ contains
       end do
 
       offset = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         blk_offset(b) = offset
         if (mpi_is_root) then
           if (.not. is_local_block(b)) offset = offset + blk_size(b)
@@ -1806,7 +1866,7 @@ contains
 
       ! On root: ensure R, dtlocal are allocated for remote blocks
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1822,7 +1882,7 @@ contains
       nreq = 0
       if (mpi_is_root) then
         ! Root: post receives for remote blocks
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             nreq = nreq + 1
             call MPI_IRECV(buf(blk_offset(b)+1), blk_size(b), MPI_DOUBLE_PRECISION, &
@@ -1832,7 +1892,7 @@ contains
         end do
       else
         ! Non-root: pack local blocks and send
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1861,7 +1921,7 @@ contains
 
       ! Root: unpack received data
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)

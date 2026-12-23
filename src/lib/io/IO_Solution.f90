@@ -656,14 +656,14 @@ contains
     use Lib_Tecplot
     use FUSS_Lib_Solid
     use FUSS_Lib_Pyrolysis,  only: Solid_State, Gas_State, Energy_Of, Energy_Of2
-    use FUSS_Field_List_m,   only: Field_List_Count, Field_List_Get, field_entry_t
+    use FUSS_Field_List_m,   only: Field_List_Count, Field_List_Get, field_entry_t, Field_Allocated, Field_Free
 #ifdef USE_MPI
     use FUSS_Field_List_m,   only: FLD_TO, FLD_P_PGO, FLD_ETA_STO
     use FUSS_Mod_GhostExchange, only: gather_field_to_root
 #endif
     use FUSS_Mod_Pyrolysis,  only: Write_Energy_Budget
     use FUSS_Mod_Recession,  only: Write_Ablation_Outputs, Write_Interface_Flux
-    use FUSS_Mod_MPI, only: mpi_is_root
+    use FUSS_Mod_MPI, only: mpi_is_root, is_local_block
     use FUSS_Mod_GhostExchange, only: gather_T_to_root, gather_qvol_to_root, gather_matID_to_root, mpi_io_barrier, &
                                       gather_node_to_root
     implicit none
@@ -680,33 +680,38 @@ contains
     real(8)             :: rho_s, cp_s, k_s, tau, eps_pg, W, h_pg, mu, G
     type(field_entry_t) :: e
     real(R8P)           :: counters(size(restart_counter_names))
+    integer, allocatable :: gcode(:), gncomp(:)  ! the arrays root gathers by their code, values per cell
+    logical, allocatable :: had(:)               ! root: which of them a remote block held before its turn
+    logical             :: remote, had_T, had_matID, had_qvol
+    integer             :: ig
 
-    ! Gather P from all ranks to root (collective — all ranks must call)
-    call gather_T_to_root(domain)
-    call gather_matID_to_root(domain)
-    call gather_qvol_to_root(domain)
-    ! a moving mesh: root writes every block's CURRENT nodes; this
-    ! file is also the restart, which would otherwise carry the setup geometry
-    if ( obj_mesh_motion%enabled ) call gather_node_to_root(domain)
+    ! The arrays root gathers by their code, beside T, matID and qvol (MPI, pyrolysis): the field-list output rows --
+    ! chi, rho_s, mdot_pg; type 2 p_pg, u_pg, eta_prev, eta_st, T_prev -- and, under type 2, TO (the T_prev column once
+    ! a step has run); under tr-bdf2 p_pgO, eta_stO, the p_prev / eta_st_prev columns once a step has run (the rows'
+    ! own gathers move the in-memory history, which the columns carry before the first step only; dt_prev is its
+    ! row's). Root evaluates the auxiliary columns k, rho, cs, h of every block from the gathered (T, chi, p_pg,
+    ! eta_st); the k_s / cp_s caches are not gathered.
+    allocate ( gcode(0), gncomp(0) )
 #ifdef USE_MPI
-    ! pyrolysis: the field-list output rows -- chi, rho_s, mdot_pg; type 2
-    ! p_pg, u_pg, eta_prev, eta_st, T_prev -- and, under type 2, TO (the T_prev column once a
-    ! step has run). Root then evaluates the auxiliary columns k, rho, cs, h of every block
-    ! from the gathered (T, chi, p_pg, eta_st); the k_s / cp_s caches are not gathered.
     if ( obj_pyrolysis%enabled ) then
       do fl = 1, Field_List_Count()
         e = Field_List_Get( fl )
-        if ( e%managed .and. e%output ) call gather_field_to_root( domain, e%code, e%ncomp )
+        if ( e%managed .and. e%output ) then
+          gcode = [ gcode, e%code ]
+          gncomp = [ gncomp, e%ncomp ]
+        endif
       enddo
-      if ( obj_darcy%enabled ) call gather_field_to_root( domain, FLD_TO, 1 )
-      ! tr-bdf2: p_pgO, eta_stO, the p_prev / eta_st_prev columns once a step has run (the rows' own gathers move
-      ! the in-memory history, which the columns carry before the first step only; dt_prev is its row's)
+      if ( obj_darcy%enabled ) then
+        gcode = [ gcode, FLD_TO ]
+        gncomp = [ gncomp, 1 ]
+      endif
       if ( obj_darcy%trbdf2 ) then
-        call gather_field_to_root( domain, FLD_P_PGO, 1 )
-        call gather_field_to_root( domain, FLD_ETA_STO, 1 )
+        gcode = [ gcode, FLD_P_PGO, FLD_ETA_STO ]
+        gncomp = [ gncomp, 1, 1 ]
       endif
     endif
 #endif
+    allocate ( had(size(gcode)) )
 
     if (mpi_is_root) then
       path = 'OUTPUT/'
@@ -714,145 +719,179 @@ contains
       ! them), next to CYCLE, the global iteration count
       counters = [real(domain%iter,R8P), real(obj_io%output_number,R8P), real(obj_multigrid%MG_level,R8P), &
                   obj_sim_param%time_from_call, obj_sim_param%res_reference]
+    endif
 
-      ! Update IOfield variables with domain primitives and other variables
-      do b = 1, size(IOfield%block)
+    ! Update IOfield variables with domain primitives and other variables, block by block: a block of another rank
+    ! comes to root for its turn only, and root frees the arrays it allocated for it once the block's variables are
+    ! filled. Collective: every rank walks the blocks in this order, so the messages of each sender pair in order.
+    do b = 1, domain%nb
+      remote = mpi_is_root .and. .not. is_local_block(b)
+      if ( remote ) then
+        had_T     = allocated(domain%blk(b)%T)
+        had_matID = allocated(domain%blk(b)%matID)
+        had_qvol  = allocated(domain%blk(b)%qvol)
+        do ig = 1, size(gcode)
+          had(ig) = Field_Allocated( domain%blk(b), gcode(ig) )
+        enddo
+      endif
+      call gather_T_to_root(domain, b)
+      call gather_matID_to_root(domain, b)
+      call gather_qvol_to_root(domain, b)
+      ! a moving mesh: root writes every block's CURRENT nodes; this file is also the restart, which would otherwise
+      ! carry the setup geometry
+      if ( obj_mesh_motion%enabled ) call gather_node_to_root(domain, b)
+#ifdef USE_MPI
+      do ig = 1, size(gcode)
+        call gather_field_to_root( domain, gcode(ig), gncomp(ig), b )
+      enddo
+#endif
+      if ( .not. mpi_is_root ) cycle
 
-        ! Write the CURRENT node positions, not the ones read at setup.
-        !
-        ! With a moving mesh the solution would otherwise be plotted, probed and
-        ! post-processed against the initial geometry. That is not merely a
-        ! cosmetic problem: any external check that pairs the written field with
-        ! written cell volumes -- an energy-conservation audit, for instance --
-        ! silently compares moved-mesh values against initial-mesh volumes and
-        ! reports an imbalance that is entirely an artefact of the output.
-        ! Restarts need this too.
-        if ( obj_mesh_motion%enabled ) then
-          do k = 0, IOfield%block(b)%Nk ; do j = 0, IOfield%block(b)%Nj ; do i = 0, IOfield%block(b)%Ni
-            IOfield%block(b)%mesh(1,i,j,k) = domain%blk(b)%node(i,j,k)%c(1)
-            IOfield%block(b)%mesh(2,i,j,k) = domain%blk(b)%node(i,j,k)%c(2)
-            IOfield%block(b)%mesh(3,i,j,k) = domain%blk(b)%node(i,j,k)%c(3)
-          enddo; enddo; enddo
-        endif
+      ! Write the CURRENT node positions, not the ones read at setup.
+      !
+      ! With a moving mesh the solution would otherwise be plotted, probed and
+      ! post-processed against the initial geometry. That is not merely a
+      ! cosmetic problem: any external check that pairs the written field with
+      ! written cell volumes -- an energy-conservation audit, for instance --
+      ! silently compares moved-mesh values against initial-mesh volumes and
+      ! reports an imbalance that is entirely an artefact of the output.
+      ! Restarts need this too.
+      if ( obj_mesh_motion%enabled ) then
+        do k = 0, IOfield%block(b)%Nk ; do j = 0, IOfield%block(b)%Nj ; do i = 0, IOfield%block(b)%Ni
+          IOfield%block(b)%mesh(1,i,j,k) = domain%blk(b)%node(i,j,k)%c(1)
+          IOfield%block(b)%mesh(2,i,j,k) = domain%blk(b)%node(i,j,k)%c(2)
+          IOfield%block(b)%mesh(3,i,j,k) = domain%blk(b)%node(i,j,k)%c(3)
+        enddo; enddo; enddo
+      endif
 
-        IOfield%block(b)%vars(1,:,:,:) = domain%blk(b)%T(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-        IOfield%block(b)%vars(2,:,:,:) = domain%blk(b)%matID(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-        IOfield%block(b)%vars(3,:,:,:) = domain%blk(b)%qvol(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-        ! Auxiliary variables
-        if ( obj_pyrolysis%enabled ) then
-          ! k_s, total density rho_s + eps_pg rho_pg, cp_s,
-          ! the integrated energy E in the "h" slot, then the list's output rows
-          ! under type 2: the "rho" slot carries rho_s + G (the stored gas)
-          ! and "h" the type-2 E with the cell's p_pg and G = eta_st p_pg
-          if ( obj_darcy%enabled ) then
-            do k = 1, IOfield%block(b)%Nk ; do j = 1, IOfield%block(b)%Nj ; do i = 1, IOfield%block(b)%Ni
-              m = nint( domain%blk(b)%matID(i,j,k) )
-              G = domain%blk(b)%eta_st(i,j,k) * domain%blk(b)%p_pg(i,j,k)
-              call Solid_State( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), rho_s, cp_s, k_s, tau, eps_pg )
-              IOfield%block(b)%vars(4,i,j,k) = k_s
-              IOfield%block(b)%vars(5,i,j,k) = rho_s + G
-              IOfield%block(b)%vars(6,i,j,k) = cp_s
-              IOfield%block(b)%vars(7,i,j,k) = Energy_Of2( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), &
-                                                           domain%blk(b)%p_pg(i,j,k), G )
-            enddo; enddo; enddo
-          else
+      IOfield%block(b)%vars(1,:,:,:) = domain%blk(b)%T(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+      IOfield%block(b)%vars(2,:,:,:) = domain%blk(b)%matID(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+      IOfield%block(b)%vars(3,:,:,:) = domain%blk(b)%qvol(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+      ! Auxiliary variables
+      if ( obj_pyrolysis%enabled ) then
+        ! k_s, total density rho_s + eps_pg rho_pg, cp_s,
+        ! the integrated energy E in the "h" slot, then the list's output rows
+        ! type 2: the "rho" slot carries rho_s + G (the stored gas)
+        ! and "h" the type-2 E with the cell's p_pg and G = eta_st p_pg
+        if ( obj_darcy%enabled ) then
           do k = 1, IOfield%block(b)%Nk ; do j = 1, IOfield%block(b)%Nj ; do i = 1, IOfield%block(b)%Ni
             m = nint( domain%blk(b)%matID(i,j,k) )
+            G = domain%blk(b)%eta_st(i,j,k) * domain%blk(b)%p_pg(i,j,k)
             call Solid_State( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), rho_s, cp_s, k_s, tau, eps_pg )
-            call Gas_State( m, obj_pyrolysis%p_gas, domain%blk(b)%T(i,j,k), W, h_pg, mu, [b, i, j, k] )
             IOfield%block(b)%vars(4,i,j,k) = k_s
-            IOfield%block(b)%vars(5,i,j,k) = rho_s + eps_pg * obj_pyrolysis%p_gas * W / ( R_univ * domain%blk(b)%T(i,j,k) )
+            IOfield%block(b)%vars(5,i,j,k) = rho_s + G
             IOfield%block(b)%vars(6,i,j,k) = cp_s
-            IOfield%block(b)%vars(7,i,j,k) = Energy_Of( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), obj_pyrolysis%p_gas )
+            IOfield%block(b)%vars(7,i,j,k) = Energy_Of2( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), &
+                                                         domain%blk(b)%p_pg(i,j,k), G )
           enddo; enddo; enddo
-          endif
-          col = 7
-          do fl = 1, Field_List_Count()
-            e = Field_List_Get( fl )
-            if ( .not. ( e%managed .and. e%output ) ) cycle
-            select case ( trim(e%name) )
-              case ('chi')
-                do c = 1, e%ncomp
-                  col = col + 1
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%chi(c,1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-                enddo
-              case ('rho_s')
-                col = col + 1
-                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%rho_s(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-              case ('mdot_pg')
-                col = col + 1
-                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%mdot_pg(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-              ! Darcy closure
-              case ('p_pg')
-                col = col + 1
-                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_pg(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-              case ('u_pg')
-                do c = 1, e%ncomp
-                  col = col + 1
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%u_pg(c,1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-                enddo
-              case ('eta_prev')
-                col = col + 1
-                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-              case ('eta_st')
-                col = col + 1
-                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_st(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-              case ('T_prev')
-                ! The temperature one step before this file's T: TO at the end of a
-                ! step. The in-memory T_prev is one level older there (the T^(n-1) of
-                ! the step just taken), and a restart's first step keeps the file's
-                ! value as its T^(n-1) (Copy_State skips iter 1), so the file carries
-                ! TO. Before the first step TO is unset: the setup value is written.
-                col = col + 1
-                if ( obj_sim_param%iter_from_call >= 1 ) then
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%TO(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-                else
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%T_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-                endif
-              ! time-scheme = tr-bdf2: the T_prev rule -- the file carries p_pgO and eta_stO once a step
-              ! has run (the in-memory history is one level older there, and a restart's first step keeps the file's
-              ! values: Darcy_Shift_History skips it); dt_prev as it is (this step's dt, set by Solve_Pressure_TR)
-              case ('p_prev')
-                col = col + 1
-                if ( obj_sim_param%iter_from_call >= 1 ) then
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_pgO(1:IOfield%block(b)%Ni, &
-                    1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-                else
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_prev(1:IOfield%block(b)%Ni, &
-                    1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-                endif
-              case ('eta_st_prev')
-                col = col + 1
-                if ( obj_sim_param%iter_from_call >= 1 ) then
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_stO(1:IOfield%block(b)%Ni, &
-                    1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-                else
-                  IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_st_prev(1:IOfield%block(b)%Ni, &
-                    1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-                endif
-              case ('dt_prev')
-                col = col + 1
-                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%dt_prev(1:IOfield%block(b)%Ni, &
-                  1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
-              case default
-                write(*,'(A)') ' [ERROR] Write_vtk_tec: no handler for the output field '//trim(e%name)
-                call fuss_abort ( 1 )
-            end select
-          enddo
         else
-          do k = 1, IOfield%block(b)%Nk ; do j = 1, IOfield%block(b)%Nj ; do i = 1, IOfield%block(b)%Ni
-            call co_Kappa( domain%blk(b)%matID(i,j,k), domain%blk(b)%T(i,j,k), kappa )
-            call co_Rho( domain%blk(b)%matID(i,j,k), domain%blk(b)%T(i,j,k), rho )
-            call co_Cp( domain%blk(b)%matID(i,j,k), domain%blk(b)%T(i,j,k), cp )
-            call co_H( domain%blk(b)%matID(i,j,k), domain%blk(b)%T(i,j,k), h )
-            IOfield%block(b)%vars(4,i,j,k) = kappa
-            IOfield%block(b)%vars(5,i,j,k) = rho
-            IOfield%block(b)%vars(6,i,j,k) = cp
-            IOfield%block(b)%vars(7,i,j,k) = h
-          enddo; enddo; enddo
+        do k = 1, IOfield%block(b)%Nk ; do j = 1, IOfield%block(b)%Nj ; do i = 1, IOfield%block(b)%Ni
+          m = nint( domain%blk(b)%matID(i,j,k) )
+          call Solid_State( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), rho_s, cp_s, k_s, tau, eps_pg )
+          call Gas_State( m, obj_pyrolysis%p_gas, domain%blk(b)%T(i,j,k), W, h_pg, mu, [b, i, j, k] )
+          IOfield%block(b)%vars(4,i,j,k) = k_s
+          IOfield%block(b)%vars(5,i,j,k) = rho_s + eps_pg * obj_pyrolysis%p_gas * W / ( R_univ * domain%blk(b)%T(i,j,k) )
+          IOfield%block(b)%vars(6,i,j,k) = cp_s
+          IOfield%block(b)%vars(7,i,j,k) = Energy_Of( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), obj_pyrolysis%p_gas )
+        enddo; enddo; enddo
         endif
-      enddo
-    
+        col = 7
+        do fl = 1, Field_List_Count()
+          e = Field_List_Get( fl )
+          if ( .not. ( e%managed .and. e%output ) ) cycle
+          select case ( trim(e%name) )
+            case ('chi')
+              do c = 1, e%ncomp
+                col = col + 1
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%chi(c,1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+              enddo
+            case ('rho_s')
+              col = col + 1
+              IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%rho_s(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+            case ('mdot_pg')
+              col = col + 1
+              IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%mdot_pg(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+            ! Darcy closure
+            case ('p_pg')
+              col = col + 1
+              IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_pg(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+            case ('u_pg')
+              do c = 1, e%ncomp
+                col = col + 1
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%u_pg(c,1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+              enddo
+            case ('eta_prev')
+              col = col + 1
+              IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+            case ('eta_st')
+              col = col + 1
+              IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_st(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+            case ('T_prev')
+              ! The temperature one step before this file's T: TO at the end of a
+              ! step. The in-memory T_prev is one level older there (the T^(n-1) of
+              ! the step just taken), and a restart's first step keeps the file's
+              ! value as its T^(n-1) (Copy_State skips iter 1), so the file carries
+              ! TO. Before the first step TO is unset: the setup value is written.
+              col = col + 1
+              if ( obj_sim_param%iter_from_call >= 1 ) then
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%TO(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+              else
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%T_prev(1:IOfield%block(b)%Ni,1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+              endif
+            ! time-scheme = tr-bdf2: the T_prev rule -- the file carries p_pgO and eta_stO once a step
+            ! has run (the in-memory history is one level older there, and a restart's first step keeps the file's
+            ! values: Darcy_Shift_History skips it); dt_prev as it is (this step's dt, set by Solve_Pressure_TR)
+            case ('p_prev')
+              col = col + 1
+              if ( obj_sim_param%iter_from_call >= 1 ) then
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_pgO(1:IOfield%block(b)%Ni, &
+                  1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+              else
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%p_prev(1:IOfield%block(b)%Ni, &
+                  1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+              endif
+            case ('eta_st_prev')
+              col = col + 1
+              if ( obj_sim_param%iter_from_call >= 1 ) then
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_stO(1:IOfield%block(b)%Ni, &
+                  1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+              else
+                IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%eta_st_prev(1:IOfield%block(b)%Ni, &
+                  1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+              endif
+            case ('dt_prev')
+              col = col + 1
+              IOfield%block(b)%vars(col,:,:,:) = domain%blk(b)%dt_prev(1:IOfield%block(b)%Ni, &
+                1:IOfield%block(b)%Nj,1:IOfield%block(b)%Nk)
+            case default
+              write(*,'(A)') ' [ERROR] Write_vtk_tec: no handler for the output field '//trim(e%name)
+              call fuss_abort ( 1 )
+          end select
+        enddo
+      else
+        do k = 1, IOfield%block(b)%Nk ; do j = 1, IOfield%block(b)%Nj ; do i = 1, IOfield%block(b)%Ni
+          call co_Kappa( domain%blk(b)%matID(i,j,k), domain%blk(b)%T(i,j,k), kappa )
+          call co_Rho( domain%blk(b)%matID(i,j,k), domain%blk(b)%T(i,j,k), rho )
+          call co_Cp( domain%blk(b)%matID(i,j,k), domain%blk(b)%T(i,j,k), cp )
+          call co_H( domain%blk(b)%matID(i,j,k), domain%blk(b)%T(i,j,k), h )
+          IOfield%block(b)%vars(4,i,j,k) = kappa
+          IOfield%block(b)%vars(5,i,j,k) = rho
+          IOfield%block(b)%vars(6,i,j,k) = cp
+          IOfield%block(b)%vars(7,i,j,k) = h
+        enddo; enddo; enddo
+      endif
+
+      if ( remote ) then
+        if ( .not. had_T )     deallocate ( domain%blk(b)%T )
+        if ( .not. had_matID ) deallocate ( domain%blk(b)%matID )
+        if ( .not. had_qvol )  deallocate ( domain%blk(b)%qvol )
+        do ig = 1, size(gcode)
+          if ( .not. had(ig) ) call Field_Free( domain%blk(b), gcode(ig) )
+        enddo
+      endif
+    enddo
+
+    if (mpi_is_root) then
       ! Write the IOfield accordingly to the solution format
       if (index(obj_io%sol_format,'vtk')>0) then
         ! The block files go to OUTPUT/vtk/ and the .vtm lists them relative to its own folder (vtk/fieldBlockN.vts), as

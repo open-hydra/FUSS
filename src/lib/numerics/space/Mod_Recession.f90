@@ -491,7 +491,7 @@ contains
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_ablation, obj_sim_param, obj_darcy
     use FUSS_Global_m,       only: FUSS_phase_prefix
-    use FUSS_Mod_MPI,        only: mpi_is_root
+    use FUSS_Mod_MPI,        only: mpi_is_root, is_local_block
 #ifdef USE_MPI
     use FUSS_Mod_MPI,        only: mpi_size_
 #endif
@@ -499,11 +499,17 @@ contains
     type(FUSS_domain_type), intent(inout) :: domain
     ! Local
     character(len=512) :: file
-    integer :: u, ios, i
+    integer :: u, ios, i, n
+    real(R8), allocatable :: tc(:)   ! T of each 306 / 307 face's cell, in bc order (seb.txt's T_c)
 
     if ( .not. obj_ablation%enabled ) return
+    n = 0
+    do i = 1, domain%nbound
+      if ( domain%bc(i)%type == 306 .or. domain%bc(i)%type == 307 ) n = n + 1
+    enddo
+    allocate ( tc(n) )
 #ifdef USE_MPI
-    if ( mpi_size_ > 1 ) call Gather_Face_Outputs ( domain, 1 )
+    if ( mpi_size_ > 1 ) call Gather_Face_Outputs ( domain, 1, tc )
 #endif
     if ( .not. mpi_is_root ) return
 
@@ -525,11 +531,14 @@ contains
       write(*,'(A)') ' [ERROR] ablating wall: cannot open '//trim(file)
       call fuss_abort ( 1 )
     endif
+    n = 0
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
+      n = n + 1
       associate ( bc => domain%bc(i) )
+        if ( is_local_block(bc%b) ) tc(n) = domain%blk(bc%b)%T(bc%i,bc%j,bc%k)
         write(u,'(ES24.16,5I8,10ES24.16,5I8,8ES24.16)') domain%time, bc%b, bc%i, bc%j, bc%k, bc%f, &
-          bc%Tw_prev, domain%blk(bc%b)%T(bc%i,bc%j,bc%k), bc%beta, bc%Bpg, bc%Bch, bc%hw, bc%rhoeUeCH0, bc%hr, &
+          bc%Tw_prev, tc(n), bc%beta, bc%Bpg, bc%Bch, bc%hw, bc%rhoeUeCH0, bc%hr, &
           bc%mdot_pg, bc%mdot_ch, bc%seb_iter, bc%nclamp, bc%seb
       end associate
     enddo
@@ -925,19 +934,23 @@ contains
   !> seb.txt, bc306-state.dat and interface-flux.txt. Exact copies,
   !> unpacked into root's bc entries of the other ranks' blocks. Collective. The buffer
   !> holds the records of the output only (306 and 307, or 101), in bc order.
-  subroutine Gather_Face_Outputs ( domain, which )
+  !> With the faces' state, the temperature of each face's cell too: into tc on root, one entry per 306 / 307
+  !> record in bc order (root holds no temperature of the other ranks' blocks).
+  subroutine Gather_Face_Outputs ( domain, which, tc )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_darcy
     use FUSS_Mod_MPI, only: is_local_block, mpi_is_root, mpi_gather_block_segments
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     integer, intent(in) :: which      ! 1: the ablating faces' state, 2: the interface fluxes
+    real(R8), intent(inout), optional :: tc(:)   ! which = 1, root: T of the face's cell, per 306 / 307 record
     integer  :: b, i, lower, upper, o, nv, n
     integer  :: off(domain%nb + 1)
     real(R8), allocatable :: v(:)
 
     nv = 25
     if ( which == 1 .and. obj_darcy%trbdf2 ) nv = 30   ! tr-bdf2: a 307 face's nwh, pwh, twh
+    if ( which == 1 ) nv = nv + 1                      ! last, T of the face's cell
     if ( which == 2 ) nv = 3
     n = 0
     upper = 0
@@ -966,7 +979,8 @@ contains
           if ( which == 1 ) then
             v(o+1:o+25) = [ bc%Tw_prev, bc%beta, bc%Bpg, bc%Bch, bc%hw, bc%mdot_pg, bc%mdot_ch, real(bc%seb_iter, R8), &
                             real(bc%nclamp, R8), bc%seb, bc%Bpg_lag, bc%sdot, bc%s_total, bc%rhoeUeCH0, bc%hr ]
-            if ( nv == 30 ) v(o+26:o+30) = [ real(domain%bctr(i)%nwh, R8), domain%bctr(i)%pwh, domain%bctr(i)%twh ]
+            if ( obj_darcy%trbdf2 ) v(o+26:o+30) = [ real(domain%bctr(i)%nwh, R8), domain%bctr(i)%pwh, domain%bctr(i)%twh ]
+            v(o+nv) = domain%blk(b)%T(bc%i,bc%j,bc%k)
           else
             v(o+1:o+3) = [ bc%q_if, bc%qm_if, bc%qh_if ]
           endif
@@ -980,6 +994,7 @@ contains
         if ( .not. Listed( domain%bc(i)%type ) ) cycle
         o = nv * n
         n = n + 1
+        if ( which == 1 .and. present(tc) ) tc(n) = v(o+nv)
         if ( is_local_block( domain%bc(i)%b ) ) cycle
         associate ( bc => domain%bc(i) )
           if ( which == 1 ) then
@@ -987,7 +1002,7 @@ contains
             bc%mdot_pg = v(o+6) ; bc%mdot_ch = v(o+7) ; bc%seb_iter = nint(v(o+8)) ; bc%nclamp = nint(v(o+9:o+12))
             bc%seb = v(o+13:o+20) ; bc%Bpg_lag = v(o+21) ; bc%sdot = v(o+22) ; bc%s_total = v(o+23)
             bc%rhoeUeCH0 = v(o+24) ; bc%hr = v(o+25)          ! the env values seb.txt prints (Ablation_Update_Env)
-            if ( nv == 30 ) then
+            if ( obj_darcy%trbdf2 ) then
               domain%bctr(i)%nwh = nint(v(o+26)) ; domain%bctr(i)%pwh = v(o+27:o+28) ; domain%bctr(i)%twh = v(o+29:o+30)
             endif
           else

@@ -1,4 +1,4 @@
-# code-state = compact-null-faces
+# code-state = compact-null-faces+blockwise-output
 # the bounds of test/run_memory_gate.sh: the bytes each rank has written and holds at its peak (a block of 192 KiB or
 # more in the pages its writes touch), MiB above the floor of binary + MPI, with the allocator the gate sets; the lines
 # python3 -I test/tools/memmodel.py --bounds prints, unedited (regenerate them after any change of the model or code)
@@ -43,8 +43,17 @@ gate2d  1 root    214.8 blockwise-writes
 gate2d  8 root     64.7 blockwise-writes
 gate2d  8 other    53.5 blockwise-writes
 gatet2  1 root    287.7 blockwise-writes
-gatet2  8 root     81.3 blockwise-writes
+gatet2  8 root     80.4 blockwise-writes
 gatet2  8 other    62.9 blockwise-writes
 gate3d  1 root    277.5 blockwise-writes
 gate3d  8 root    142.0 blockwise-writes
 gate3d  8 other   125.9 blockwise-writes
+gate2d  1 root    295.3 compact-null-faces+blockwise-output
+gate2d  8 root     74.8 compact-null-faces+blockwise-output
+gate2d  8 other    63.6 compact-null-faces+blockwise-output
+gatet2  1 root    368.2 compact-null-faces+blockwise-output
+gatet2  8 root     90.4 compact-null-faces+blockwise-output
+gatet2  8 other    73.0 compact-null-faces+blockwise-output
+gate3d  1 root    351.5 compact-null-faces+blockwise-output
+gate3d  8 root    151.3 compact-null-faces+blockwise-output
+gate3d  8 other   135.1 compact-null-faces+blockwise-output
