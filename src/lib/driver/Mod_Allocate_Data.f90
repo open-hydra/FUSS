@@ -270,7 +270,7 @@ contains
   subroutine deallocate_remote_computation_data(domain)
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_mesh_motion
-    use FUSS_Mod_MPI, only: is_local_block, mpi_is_root
+    use FUSS_Mod_MPI, only: is_local_block
     use FUSS_Field_List_m, only: Field_List_Count, Field_List_Get, field_entry_t
 
     implicit none
@@ -378,20 +378,19 @@ contains
       if (allocated(domain%blk(b)%vol_old))  deallocate(domain%blk(b)%vol_old)
       if (allocated(domain%blk(b)%dV_swept)) deallocate(domain%blk(b)%dV_swept)
 
-      ! Metrics — free on non-root ranks only (root needs them for wall I/O)
-      ! Keep dir on blocks needed for manifold (BC_Manifold reads blk(Bs)%dir%f%A)
+      ! Metrics of a block of another rank: freed on every rank, root included (root's wall output reads only the
+      ! nodes, and every reader of M, dl, vol walks the rank's own blocks). Keep dir on blocks needed for
+      ! manifold (BC_Manifold reads blk(Bs)%dir%f%A)
       ! The nodes stay on every rank: a block connection between
       ! two ranks builds its ghost metric from the neighbour's node planes, which
       ! exchange_node_planes refreshes each step, and root gathers them for output.
-      if (.not. mpi_is_root) then
-        if (allocated(domain%blk(b)%M))    deallocate(domain%blk(b)%M)
-        if (allocated(domain%blk(b)%dl))   deallocate(domain%blk(b)%dl)
-        if (allocated(domain%blk(b)%vol))  deallocate(domain%blk(b)%vol)
-        if (.not. needs_remote_T(b) .and. .not. needs_remote_dir(b)) then
-          do d = 1, 3
-            if (allocated(domain%blk(b)%dir(d)%f)) deallocate(domain%blk(b)%dir(d)%f)
-          end do
-        end if
+      if (allocated(domain%blk(b)%M))    deallocate(domain%blk(b)%M)
+      if (allocated(domain%blk(b)%dl))   deallocate(domain%blk(b)%dl)
+      if (allocated(domain%blk(b)%vol))  deallocate(domain%blk(b)%vol)
+      if (.not. needs_remote_T(b) .and. .not. needs_remote_dir(b)) then
+        do d = 1, 3
+          if (allocated(domain%blk(b)%dir(d)%f)) deallocate(domain%blk(b)%dir(d)%f)
+        end do
       end if
     end do
 
