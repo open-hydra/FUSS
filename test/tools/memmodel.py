@@ -260,6 +260,8 @@ def replay(case, N, rank, state, detail=False):
     n101 = sum(n for (_, _, n, t) in allrec if t == 101)
     nwall = sum(n for (_, _, n, t) in allrec if 301 <= t <= 307)
     n_local = sum(n for (b, _, n, t) in allrec if b in local and (not has(state, "null-faces-apart") or t != 0))
+    # the connections into a block of another rank whose source block is local (Fill_Ghost_Cell's local_bs_idx)
+    nbsx = sum(n for B in blocks for (f, n, t) in B["faces"] if t == 101 and B["b"] not in local and B["nbrs"][f] in local)
     # the 101 records in record order (bc: block by block, face by face, as Assemble's loop over n_bf reads it),
     # as runs (first, count): their indices among the stored records, and their ordinals among the 101 records
     run101, run101_local, ord101_local, i, o = [], [], [], 1, 1
@@ -347,15 +349,16 @@ def replay(case, N, rank, state, detail=False):
     # 4. partition, schedules (small), build_local_bc_index (Mod_GhostExchange.f90)
     H.phase = "partition"
     A(("local_bc_idx",), 4 * n_local); A(("local_bf_idx",), 4 * n_local)
-    # 5. Darcy_Setup_Blocks (Mod_Darcy.f90: ccon(nbound), gconn(nbound) of Setup_Groups, wk of local blocks, wk(bs)%g
-    # remote)
+    # 5. Darcy_Setup_Blocks (Mod_Darcy.f90: gconn(nbound) and, from local-frees on, the 101 ordinal c101(nbound) of
+    #    Setup_Groups; ccon(nbound), from local-frees on ccon(n101); wk of local blocks, wk(bs)%g remote)
     H.phase = "darcy"
     if darcy:
         # ccon and c101 come from calloc in the gate's build (the header): the pages of the entries the code writes,
         # the local 101 records for ccon (the first step's assembly), every 101 record for c101 (Setup_Groups)
         A(("ccon",), 8 * (n101 if has(state, "buffers-by-records") else nstored),
           part=entry_pages(ord101_local if has(state, "buffers-by-records") else run101_local, 8))
-        A(("gconn",), 4 * (n101 if has(state, "buffers-by-records") else nstored))
+        A(("gconn",), 4 * nstored)
+        if has(state, "buffers-by-records"): A(("c101",), 4 * nstored, part=entry_pages(run101, 4))
         for b in sorted(local):
             c = counts([x for x in blocks if x["b"] == b][0]["dim"])
             for v, nc in WK:                                          # ten arrays, zeroed
@@ -443,7 +446,7 @@ def replay(case, N, rank, state, detail=False):
         b = B["b"]; c = counts(B["dim"])
         held = (b in local) or (is_root and not has(state, "blockwise-output"))
         if held: A(("kept.T", b), 8 * c["G"]); A(("kept.matID", b), 8 * c["G"])
-    nkept = n_local if has(state, "buffers-by-records") else nstored
+    nkept = n_local + nbsx if has(state, "buffers-by-records") else nstored
     A(("kept_Tg",), 8 * 6 * nkept); A(("kept_matIDg",), 8 * nkept)        # Tg(6) and matIDg of each
     for B in blocks:                                                 # IO_Wall restores T and matID from its copies
         H.touch(("T.g", B["b"])); H.touch(("matID.g", B["b"]))

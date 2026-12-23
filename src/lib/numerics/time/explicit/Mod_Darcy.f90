@@ -84,10 +84,11 @@ module FUSS_Mod_Darcy
   ! is solved together. grp(b): the block's group (0: the block's own
   ! correction); its cells at line position s sit at the group position
   ! goff(b) + s (gsgn = +1) or goff(b) + n_b - s + 1 (gsgn = -1); gnpos(g):
-  ! positions of group g. ccon(ii): the conductance of 101 entry ii's
-  ! connection row (Assemble).
-  integer,  allocatable, save :: grp(:), goff(:), gsgn(:), gnpos(:)
-  integer,  save :: ngrp = 0
+  ! positions of group g. ccon(c101(ii)): the conductance of 101 entry ii's
+  ! connection row (Assemble); c101(ii) = the ordinal of entry ii among the 101
+  ! entries (0: not a 101 entry), n101 of them (Setup_Groups).
+  integer,  allocatable, save :: grp(:), goff(:), gsgn(:), gnpos(:), c101(:)
+  integer,  save :: ngrp = 0, n101 = 0
   real(R8), allocatable, save :: ccon(:)
   ! The flat layout of the groups' summed systems (Group_Corrections), the same on
   ! every rank: block b's partial sums at line position s (residual, diagonal,
@@ -238,7 +239,7 @@ contains
 
     call Setup_Groups ( domain )
     if ( allocated(ccon) ) deallocate( ccon )
-    allocate( ccon( max(domain%nbound, 1) ) )
+    allocate( ccon( max(n101, 1) ) )
     ccon = 0.0d0
 
     do b = 1, domain%nb
@@ -1105,7 +1106,7 @@ contains
             call Connection_Terms( domain%blk(b), domain%bc(ii), domain%blk(b)%gam_pg(:,Im,Jm,Km), &
                                    domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
                                    domain%bc(ii)%ks), Cw, Ew, A )
-            ccon(ii) = Cw
+            ccon(c101(ii)) = Cw
           else
             cycle
           endif
@@ -1497,6 +1498,15 @@ contains
     if ( allocated(gpart) ) deallocate( gpart, gconn, gdoff )
     allocate( gpart(nb), gconn(max(domain%nbound, 1)), gdoff(max(ngrp, 1)) )
     gpart = -1 ; gconn = -1 ; gdoff = 0
+    ! the ordinal of every 101 entry among them, ccon's index
+    if ( allocated(c101) ) deallocate( c101 )
+    allocate( c101(max(domain%nbound, 1)) )
+    c101 = 0 ; n101 = 0
+    do ii = 1, domain%nbound
+      if ( domain%bc(ii)%type /= 101 ) cycle
+      n101 = n101 + 1
+      c101(ii) = n101
+    enddo
     glen = 0
     do b = 1, nb
       if ( grp(b) == 0 ) cycle
@@ -1634,7 +1644,7 @@ contains
     ! row), the change of the source cell's pressure on the source block's
     do ii = 1, domain%nbound
       if ( gconn(ii) < 0 ) cycle
-      if ( is_local_block( domain%bc(ii)%b ) ) flat(gconn(ii)+1) = ccon(ii)
+      if ( is_local_block( domain%bc(ii)%b ) ) flat(gconn(ii)+1) = ccon(c101(ii))
       bb = domain%bc(ii)%bs
       if ( is_local_block(bb) ) &
         flat(gconn(ii)+2) = domain%blk(bb)%p_new(domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks) &
@@ -2999,7 +3009,7 @@ contains
         !$omp do schedule(dynamic) private(ii,Im,Jm,Km,Fm,Dir,Cw,Ew,s,A,q,inflow,Gw) reduction(max: fmax)
         do ii = lower, upper
           if ( skip ) then
-            if ( domain%bc(ii)%type == 101 ) ccon(ii) = 0.0d0   ! no group-correction coupling from an identity row
+            if ( domain%bc(ii)%type == 101 ) ccon(c101(ii)) = 0.0d0   ! no group-correction coupling from an identity row
             cycle
           endif
           Im = domain%bc(ii)%i ; Jm = domain%bc(ii)%j ; Km = domain%bc(ii)%k ; Fm = domain%bc(ii)%f
@@ -3020,7 +3030,7 @@ contains
             call Connection_Terms( domain%blk(b), domain%bc(ii), domain%blk(b)%gam_pg(:,Im,Jm,Km), &
                                    domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
                                    domain%bc(ii)%ks), Cw, Ew, A )
-            ccon(ii) = Cw
+            ccon(c101(ii)) = Cw
           else
             cycle
           endif

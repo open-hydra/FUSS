@@ -224,7 +224,8 @@ contains
   !> The wall temperature and heat flux are those of the residual (BC_Wall: Wall_Temperature with ghosts = .true.) at
   !> the field written. The ghost cells hold the input of the last stage of the step (Fill_Ghost_Cell runs before the
   !> fluxes of every stage), not that field: they are filled from it here, and what the fill overwrote (the ghost cells
-  !> of every block this rank holds, chimera donor copies included, and the Tg, matIDg of the records) is put back
+  !> of every block this rank holds, chimera donor copies included, and the Tg, matIDg of the records the fill can
+  !> write: the rank's own and the connections whose source block is the rank's) is put back
   !> after, so that the run does not depend on the output: Compute_dt of the next step reads the ghost cells of the
   !> connections before its first fill (boundary_k in Mod_dt).
   subroutine Extract_Properties_From_BC ( domain )
@@ -239,7 +240,8 @@ contains
     real(R8), dimension(2) :: Ovar
     real(R8), dimension(7) :: Ow
     integer :: f, lower, upper, i, b, bb, Bm, Im, Jm, Km, Fm, Is, Js, Ks
-    integer :: n_wall_total, wall_i, nv, lv
+    integer :: n_wall_total, wall_i, nv, lv, nkept
+    logical :: w
     real(R8), allocatable :: wall_buf(:)
     type :: kept_block_t
       real(R8), allocatable :: T(:,:,:), matID(:,:,:)
@@ -256,10 +258,23 @@ contains
       if (allocated(domain%blk(b)%T))     kept(b)%T     = domain%blk(b)%T
       if (allocated(domain%blk(b)%matID)) kept(b)%matID = domain%blk(b)%matID
     end do
-    allocate ( kept_Tg(6, domain%nbound), kept_matIDg(domain%nbound) )
+    ! Only the records the fill below can write, the rank's own and those whose source block is the rank's
+    ! (Fill_Ghost_Cell walks local_bc_idx and local_bs_idx); every other record keeps its values through it
+    nkept = 0
     do i = 1, domain%nbound
-      kept_Tg(:,i)   = domain%bc(i)%Tg
-      kept_matIDg(i) = domain%bc(i)%matIDg
+      w = is_local_block(domain%bc(i)%b)
+      if ( .not. w .and. domain%bc(i)%type == 101 ) w = is_local_block(domain%bc(i)%bs)
+      if ( w ) nkept = nkept + 1
+    end do
+    allocate ( kept_Tg(6, nkept), kept_matIDg(nkept) )
+    nkept = 0
+    do i = 1, domain%nbound
+      w = is_local_block(domain%bc(i)%b)
+      if ( .not. w .and. domain%bc(i)%type == 101 ) w = is_local_block(domain%bc(i)%bs)
+      if ( .not. w ) cycle
+      nkept = nkept + 1
+      kept_Tg(:,nkept)   = domain%bc(i)%Tg
+      kept_matIDg(nkept) = domain%bc(i)%matIDg
     end do
     ! The wall solves of the output (the fill's Ghost_Wall and the face loop below) are not counted (Lib_BC_Fluxes_Wall)
     wall_newton_quiet = .true.
@@ -322,9 +337,14 @@ contains
       if (allocated(kept(b)%T))     domain%blk(b)%T     = kept(b)%T
       if (allocated(kept(b)%matID)) domain%blk(b)%matID = kept(b)%matID
     end do
+    nkept = 0
     do i = 1, domain%nbound
-      domain%bc(i)%Tg     = kept_Tg(:,i)
-      domain%bc(i)%matIDg = kept_matIDg(i)
+      w = is_local_block(domain%bc(i)%b)
+      if ( .not. w .and. domain%bc(i)%type == 101 ) w = is_local_block(domain%bc(i)%bs)
+      if ( .not. w ) cycle
+      nkept = nkept + 1
+      domain%bc(i)%Tg     = kept_Tg(:,nkept)
+      domain%bc(i)%matIDg = kept_matIDg(nkept)
     end do
     deallocate ( kept, kept_Tg, kept_matIDg )
 

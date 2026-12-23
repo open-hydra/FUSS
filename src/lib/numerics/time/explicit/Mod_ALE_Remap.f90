@@ -61,6 +61,8 @@ module FUSS_Mod_ALE_Remap
   end type map306_t
   type(map306_t), allocatable, save :: map306(:)
   integer, allocatable, save :: f306(:)              ! the receding face id of a block, 0 = none
+  integer, allocatable, save :: ord306(:)            ! a 306 record's ordinal among the 306 records (qwall's column)
+  integer, save :: n306 = 0                          ! the number of 306 records
 
 contains
 
@@ -260,7 +262,7 @@ contains
       !$omp single
       do ib = 1, domain%nbound
         if ( domain%bc(ib)%type /= 306 .or. domain%bc(ib)%b /= b ) cycle
-        call Wall_Q ( blk, domain%bc(ib), ib, qwall(1:nq,ib) )
+        call Wall_Q ( blk, domain%bc(ib), ib, qwall(1:nq,ord306(ib)) )
       enddo
       !$omp end single
 
@@ -285,7 +287,7 @@ contains
             qup(1:nq) = qo(1:nq,i,j,k)
             if ( dV < 0.0d0 .and. .not. interior ) then
               if ( f == f306(b) ) ib = map306(b)%idx(i,j,k)
-              if ( ib > 0 ) qup(1:nq) = qwall(1:nq,ib)
+              if ( ib > 0 ) qup(1:nq) = qwall(1:nq,ord306(ib))
             endif
           endif
           acc(1:nq) = acc(1:nq) + qup(1:nq) * dV
@@ -428,9 +430,9 @@ contains
       n = max( n, domain%blk(b)%dim )
     enddo
     allocate( qo(nq, n(1), n(2), n(3)), qn(nq, n(1), n(2), n(3)), moved(n(1), n(2), n(3)) )
-    allocate( qwall(nq, domain%nbound) )
-    qwall = 0.0d0
     call Map306_Setup ( domain )
+    allocate( qwall(nq, max(n306, 1)) )         ! one column per 306 record (ord306)
+    qwall = 0.0d0
     if ( .not. allocated(obj_ablation%abl) ) then
       allocate( obj_ablation%abl(3, domain%nb) )
       obj_ablation%abl = 0.0d0
@@ -440,7 +442,8 @@ contains
 
   !> Once (single thread): per block, the receding 306 face id (0 = none)
   !> and, for a block that has one, the bc index of the 306 face of each cell
-  !> on it (both remaps; idx is read only where f == f306(b) > 0).
+  !> on it (both remaps; idx is read only where f == f306(b) > 0); the ordinal
+  !> of each 306 record among them (ord306, n306).
   subroutine Map306_Setup ( domain )
     use FUSS_Advanced_Types_m
     implicit none
@@ -448,10 +451,13 @@ contains
     integer :: b, ib
 
     if ( allocated(f306) ) return
-    allocate( map306(domain%nb), f306(domain%nb) )
-    f306 = 0
+    allocate( map306(domain%nb), f306(domain%nb), ord306(max(domain%nbound, 1)) )
+    f306 = 0 ; ord306 = 0 ; n306 = 0
     do ib = 1, domain%nbound
-      if ( domain%bc(ib)%type == 306 ) f306(domain%bc(ib)%b) = domain%bc(ib)%f
+      if ( domain%bc(ib)%type /= 306 ) cycle
+      f306(domain%bc(ib)%b) = domain%bc(ib)%f
+      n306 = n306 + 1
+      ord306(ib) = n306
     enddo
     do b = 1, domain%nb
       if ( f306(b) == 0 ) cycle
@@ -504,7 +510,7 @@ contains
         ib = 0
         if ( dV < 0.0d0 .and. f == f306(b) ) ib = map306(b)%idx(i,j,k)
         if ( ib > 0 ) then
-          qu = [ qwall(QE,ib), sum( qwall(QM:nq,ib) ), qwall(QG,ib) ]
+          qu = [ qwall(QE,ord306(ib)), sum( qwall(QM:nq,ord306(ib)) ), qwall(QG,ord306(ib)) ]
           obj_ablation%abl(1,b) = obj_ablation%abl(1,b) - qu(1) * dV
           obj_ablation%abl(2,b) = obj_ablation%abl(2,b) - &
             ( obj_pyrolysis%mat(nint(blk%matID(i,j,k)))%rho_c + qu(2) ) * dV

@@ -863,41 +863,55 @@ contains
   !> the area and normal into this rank's copy of the block's face metrics (kept for
   !> a block that owns 306 faces, deallocate_remote_computation_data), where the nodal
   !> averages read them. Exact copies; collective; once a step, before the averages.
+  !> The buffer holds the 306 records only, in bc order, five values each.
   subroutine Allgather_306_State ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Lib_BC_Fluxes, only: Face_Index
     use FUSS_Mod_MPI,       only: is_local_block, mpi_allgather_block_segments
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
-    integer  :: b, i, lower, upper, dr, fi, fj, fk, o
+    integer  :: b, i, lower, upper, dr, fi, fj, fk, o, n
     integer  :: off(domain%nb + 1)
     real(R8), allocatable :: v(:)
 
-    allocate( v(5 * max(domain%nbound, 1)) )
-    v = 0.0d0
+    n = 0
     upper = 0
     do b = 1, domain%nb
-      off(b) = 5 * upper
+      off(b) = 5 * n
       lower = upper + 1
       upper = upper + sum( domain%n_bf(b,:) )
-      if ( .not. is_local_block(b) ) cycle
+      do i = lower, upper
+        if ( domain%bc(i)%type == 306 ) n = n + 1
+      enddo
+    enddo
+    off(domain%nb + 1) = 5 * n
+    allocate( v(5 * max(n, 1)) )
+    v = 0.0d0
+    n = 0
+    upper = 0
+    do b = 1, domain%nb
+      lower = upper + 1
+      upper = upper + sum( domain%n_bf(b,:) )
       do i = lower, upper
         if ( domain%bc(i)%type /= 306 ) cycle
+        o = 5 * n
+        n = n + 1
+        if ( .not. is_local_block(b) ) cycle
         call Face_Index ( domain%bc(i)%f, dr, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, fi, fj, fk )
-        o = 5 * (i - 1)
         v(o+1)   = domain%bc(i)%sdot
         v(o+2)   = domain%blk(b)%dir(dr)%f(fi,fj,fk)%A
         v(o+3:o+5) = domain%blk(b)%dir(dr)%f(fi,fj,fk)%N
       enddo
     enddo
-    off(domain%nb + 1) = 5 * upper
     call mpi_allgather_block_segments ( v, off )
+    n = 0
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 306 ) cycle
+      o = 5 * n
+      n = n + 1
       b = domain%bc(i)%b
       if ( is_local_block(b) ) cycle
       call Face_Index ( domain%bc(i)%f, dr, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, fi, fj, fk )
-      o = 5 * (i - 1)
       domain%bc(i)%sdot = v(o+1)
       domain%blk(b)%dir(dr)%f(fi,fj,fk)%A = v(o+2)
       domain%blk(b)%dir(dr)%f(fi,fj,fk)%N = v(o+3:o+5)
@@ -909,7 +923,8 @@ contains
   !> The state of every 306 / 307 face (nv = 25 values) and the TEST ONLY 101 interface
   !> fluxes (3 values) from the rank that owns the face's block to root, for root's
   !> seb.txt, bc306-state.dat and interface-flux.txt. Exact copies,
-  !> unpacked into root's bc entries of the other ranks' blocks. Collective.
+  !> unpacked into root's bc entries of the other ranks' blocks. Collective. The buffer
+  !> holds the records of the output only (306 and 307, or 101), in bc order.
   subroutine Gather_Face_Outputs ( domain, which )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_darcy
@@ -917,45 +932,57 @@ contains
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     integer, intent(in) :: which      ! 1: the ablating faces' state, 2: the interface fluxes
-    integer  :: b, i, lower, upper, o, nv
+    integer  :: b, i, lower, upper, o, nv, n
     integer  :: off(domain%nb + 1)
     real(R8), allocatable :: v(:)
 
     nv = 25
     if ( which == 1 .and. obj_darcy%trbdf2 ) nv = 30   ! tr-bdf2: a 307 face's nwh, pwh, twh
     if ( which == 2 ) nv = 3
-    allocate( v(nv * max(domain%nbound, 1)) )
-    v = 0.0d0
+    n = 0
     upper = 0
     do b = 1, domain%nb
-      off(b) = nv * upper
+      off(b) = nv * n
       lower = upper + 1
       upper = upper + sum( domain%n_bf(b,:) )
-      if ( .not. is_local_block(b) ) cycle
       do i = lower, upper
-        o = nv * (i - 1)
+        if ( Listed( domain%bc(i)%type ) ) n = n + 1
+      enddo
+    enddo
+    off(domain%nb + 1) = nv * n
+    allocate( v(nv * max(n, 1)) )
+    v = 0.0d0
+    n = 0
+    upper = 0
+    do b = 1, domain%nb
+      lower = upper + 1
+      upper = upper + sum( domain%n_bf(b,:) )
+      do i = lower, upper
+        if ( .not. Listed( domain%bc(i)%type ) ) cycle
+        o = nv * n
+        n = n + 1
+        if ( .not. is_local_block(b) ) cycle
         associate ( bc => domain%bc(i) )
           if ( which == 1 ) then
-            if ( bc%type /= 306 .and. bc%type /= 307 ) cycle
             v(o+1:o+25) = [ bc%Tw_prev, bc%beta, bc%Bpg, bc%Bch, bc%hw, bc%mdot_pg, bc%mdot_ch, real(bc%seb_iter, R8), &
                             real(bc%nclamp, R8), bc%seb, bc%Bpg_lag, bc%sdot, bc%s_total, bc%rhoeUeCH0, bc%hr ]
             if ( nv == 30 ) v(o+26:o+30) = [ real(domain%bctr(i)%nwh, R8), domain%bctr(i)%pwh, domain%bctr(i)%twh ]
           else
-            if ( bc%type /= 101 ) cycle
             v(o+1:o+3) = [ bc%q_if, bc%qm_if, bc%qh_if ]
           endif
         end associate
       enddo
     enddo
-    off(domain%nb + 1) = nv * upper
     call mpi_gather_block_segments ( v, off )
     if ( mpi_is_root ) then
+      n = 0
       do i = 1, domain%nbound
+        if ( .not. Listed( domain%bc(i)%type ) ) cycle
+        o = nv * n
+        n = n + 1
         if ( is_local_block( domain%bc(i)%b ) ) cycle
-        o = nv * (i - 1)
         associate ( bc => domain%bc(i) )
           if ( which == 1 ) then
-            if ( bc%type /= 306 .and. bc%type /= 307 ) cycle
             bc%Tw_prev = v(o+1) ; bc%beta = v(o+2) ; bc%Bpg = v(o+3) ; bc%Bch = v(o+4) ; bc%hw = v(o+5)
             bc%mdot_pg = v(o+6) ; bc%mdot_ch = v(o+7) ; bc%seb_iter = nint(v(o+8)) ; bc%nclamp = nint(v(o+9:o+12))
             bc%seb = v(o+13:o+20) ; bc%Bpg_lag = v(o+21) ; bc%sdot = v(o+22) ; bc%s_total = v(o+23)
@@ -964,13 +991,24 @@ contains
               domain%bctr(i)%nwh = nint(v(o+26)) ; domain%bctr(i)%pwh = v(o+27:o+28) ; domain%bctr(i)%twh = v(o+29:o+30)
             endif
           else
-            if ( bc%type /= 101 ) cycle
             bc%q_if = v(o+1) ; bc%qm_if = v(o+2) ; bc%qh_if = v(o+3)
           endif
         end associate
       enddo
     endif
     deallocate( v )
+
+  contains
+
+    !> A record of the output: 306 and 307 for the ablating faces' state, 101 for the interface fluxes
+    logical function Listed ( t )
+      integer, intent(in) :: t
+      if ( which == 1 ) then
+        Listed = t == 306 .or. t == 307
+      else
+        Listed = t == 101
+      endif
+    end function Listed
   end subroutine Gather_Face_Outputs
 #endif
 
