@@ -73,7 +73,7 @@ function write_presets() {
     sources+="        \"FETCHCONTENT_SOURCE_DIR_FINER\": \"${FINER_PATH}\","$'\n'
   fi
 
-  # The mpi preset (plan 11 section 2.1): a second tree, build-mpi/, with its own executable
+  # The mpi preset: a second tree, build-mpi/, with its own executable
   # bin/FUSS-mpi. gfortran + Intel MPI with the compiler wrapper bypassed: Intel's mpif90
   # maps gfortran 12 to no module directory and `use mpi` reads the ifx mpi.mod; the gfortran
   # 11.1 modules load under gfortran 12 (measured 2026-10-06 and 2026-10-15 on sprop2; FUSS

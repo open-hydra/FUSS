@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate 4.3 of plan 06: energy and mass audit of the pyrolysis update.
+"""Energy and mass audit of the pyrolysis update.
 
 A 40-cell TACOT slab, face 2 ramped 300 -> 1644 K in 1 s (BC 302 time file),
 face 1 adiabatic, 10 s. The solver writes OUTPUT/energy-budget.txt with one
@@ -13,7 +13,7 @@ the energy and mass carried out through the outflow face, Q_src = int sum
 qvol V dt. The accumulators are advanced with the scheme's own RK weights, so
 the balances below are identities of the discrete update (round-off only).
 
-Checks (plan 06 section 4.3):
+Checks:
   (i)   energy:  |E_tot(t) - E_tot(0) + Q_out - Q_src| <= 1e-10 max(|E_tot(0)|, |Q_out|)
   (ii)  solid mass: |M_s(t) - M_s(0) + M_gas_out| <= 1e-10 M_s(0)
   (iii) independent state sum: E_tot(t) and M_s(t) recomputed here from
@@ -21,12 +21,11 @@ Checks (plan 06 section 4.3):
         node coordinates, agree with the solver's columns to 1e-10 relative
   (iv)  time-discretisation error bound, from the --vnn025 and --vnn0125 reruns:
         probe series interpolated onto t = 2.0, 2.1, ..., 10.0 s (the 1 s ramp
-        is resolved by the coarsest run, dt ~ 0.17 s; with the plan's 0.1 s ramp
+        is resolved by the coarsest run, dt ~ 0.17 s; with the original 0.1 s ramp
         the staircase sampling of the ramp aliased and the differences GREW under
         refinement -- 3.3, 4.9, 1.9 K measured 2026-10-07 -- so the ramp was lengthened);
         the order log2(max|T(0.5) - T(0.25)| / max|T(0.25) - T(0.125)|) in
-        [0.8, 1.2] (first order in dt, test/pyrolysis/README.md; the band of
-        plan 17 P17-D5); no stored FUSS number (plan 17 removed the budget_iv of
+        [0.8, 1.2] (first order in dt, test/pyrolysis/README.md); no stored FUSS number (the budget_iv was removed, of
         measured + 1 K)
   (v)   zero-kinetics self-consistency, from the --nokin rerun: every chi_*
         and mdot_pg exactly 0.0, rho_s = rho_v to 1e-14 relative, and
@@ -44,8 +43,8 @@ import hashlib, math, os, re, sys
 TOL_BAL = 1.0e-10
 TOL_STATE = 1.0e-10
 TOL_RHO_V = 1.0e-14
-ORDER_LO, ORDER_HI = 0.8, 1.2   # (iv): P17-D5 (U20) for p = 1
-if os.environ.get("FUSS_GATE_SELFTEST", "0") == "1":   # the proven-red hook (plan 17): (iv) can no longer pass
+ORDER_LO, ORDER_HI = 0.8, 1.2   # (iv) for p = 1
+if os.environ.get("FUSS_GATE_SELFTEST", "0") == "1":   # the proven-red hook: (iv) can no longer pass
     ORDER_LO, ORDER_HI = float("inf"), -float("inf")
 
 

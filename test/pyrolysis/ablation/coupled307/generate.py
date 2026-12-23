@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate the FUSS-standalone test of the coupled ablating wall BC 307 (plan 08 sections 2.5 ii and 3.5 ii, stage D).
+Generate the FUSS-standalone test of the coupled ablating wall BC 307.
 
 Two runs of ONE problem, the base ../../darcy/ATC2-chemistryOff-type2 (TACOT, type 2, 100 graded cells; its 60 s run is
 .slow, so these run 1 s): face 2 is the ablating wall under ATC 2.1's heating values, through two input paths.
@@ -16,7 +16,7 @@ and the coupled-env-file line, so nothing but the input path can move a byte. Bo
 recedes; a static 306 face consumes no char). verify.py compares every field file, seb.txt, wall.tec and
 bc306-state.dat.
 
-  faces/   per-face blocks of the coupled-env-file (plan 12, hydra's env-dump replayed): each file replaces run307's
+  faces/   per-face blocks of the coupled-env-file (hydra's env-dump replayed): each file replaces run307's
            env307.dat in a copy of run307 (the physics gate stages them; no case directory of its own). Face A = the
            values above, face B = 110000 Pa, 0.33, 1.6e6 J/kg, 1e5 W/m2 (every column differs).
            env307-same.dat    one block per face, both = ROWS: must reproduce run307 byte for byte;
@@ -33,7 +33,7 @@ import shutil
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.abspath(os.path.join(HERE, "..", "..", "darcy", "ATC2-chemistryOff-type2"))
 TABLE = os.path.abspath(os.path.join(HERE, "..", "tables", "bprime_tacot_earth.dat"))
-ENV_HEAD = "// t p_w rhoeUeCH0 h_r q_rad chem hconv T_edge   (SI; plan 08 section 2.1, linear in t, clamped)"
+ENV_HEAD = "// t p_w rhoeUeCH0 h_r q_rad chem hconv T_edge   (SI, linear in t, clamped)"
 COUPLED_HEAD = "// t p_w rhoeUeCH h_r q_rad   (SI; TEST ONLY exchange values of a 307 face, linear in t, clamped)"
 ROWS = [(0.0, 101325.0, 0.3, 1.5e6, 0.0), (60.0, 101325.0, 0.3, 1.5e6, 0.0)]   # ATC 2.1's heating values
 LINE307 = "     1 1 1 1 1 1 0 0 1  300.0, bprime_tacot_earth.dat"
@@ -44,7 +44,7 @@ FACES_HEAD = "// t p_w rhoeUeCH h_r q_rad   (SI; TEST ONLY exchange values, one 
 LINE306 = "     0.0, 300.0, bprime_tacot_earth.dat, env306.dat"
 
 HEADER = """; =============================================================================
-;  The coupled ablating wall BC 307 standalone (plan 08 sections 2.5 ii, 3.5 ii): run307/ and run306/ solve ONE
+;  The coupled ablating wall BC 307 standalone: run307/ and run306/ solve ONE
 ;  problem through two input paths -- the 307 exchange values from the TEST ONLY coupled-env-file, the same values
 ;  as a 306 env table with lambda 0 -- and must agree byte for byte.
 ;

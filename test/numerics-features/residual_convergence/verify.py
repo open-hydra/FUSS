@@ -2,7 +2,7 @@
 """
 Residual convergence: does multigrid / IRS actually accelerate anything?
 
-WHAT CHANGED AND WHY (plan 10, D7)
+WHAT CHANGED AND WHY
 ----------------------------------
 These six cases used to measure ITERATIONS TO REACH res-threshold = 1e-8. That
 is the natural statement, and it cost 1.21 million iterations across the family
@@ -111,7 +111,7 @@ def main():
                   % (c, iters[c], expect))
             print("       A case that stops early has either hit res-threshold")
             print("       (it should be unreachable) or ended on an uninitialised")
-            print("       flag -- see plan 10 D8.")
+            print("       flag.")
             ok = False
     if ok:
         print("  PASS every case ran its full budget")

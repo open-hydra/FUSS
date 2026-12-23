@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate the uniform-slab remap case (plan 08 section 2.9, gate V2; stage C).
+Generate the uniform-slab remap case.
 
 From ../../darcy/sealed_nosource (type 2, 100 x 2 cells over 0.05 m, both ends impermeable 301 faces) with the TACOT
 kinetics of ../../darcy/ATC2-chemistryOff-type2 (three reactions, thresholds 333.3 and 555.6 K): T(0) = 300 K
@@ -29,7 +29,7 @@ import make_case as mc  # noqa: E402
 T0 = 300.0
 LINE2 = "     0.0, 300.0, none, env_v2.dat"
 INI = """; =============================================================================
-;  Uniform slab receding at a forced rate: the pyrolysis remap is exact on it  (plan 08 section 2.9, gate V2)
+;  Uniform slab receding at a forced rate: the pyrolysis remap is exact on it
 ;
 ;  sealed_nosource (type 2) with the TACOT kinetics at a uniform 300 K, below every reaction threshold (the rates are
 ;  zero, the reactive masses are not), face 2 an ablating wall BC 306 with the chemistry off, hconv 0 and zero optics,

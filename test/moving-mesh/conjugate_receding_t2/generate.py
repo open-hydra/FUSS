@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate R5's type-2 variant (plan 08 section 2.9 (3), stage D): pyrolysis under the type-2 gas closure on the
+Generate R5's type-2 variant: pyrolysis under the type-2 gas closure on the
 two-block receding mesh of ../conjugate_receding, so that the conduction, the gas mass and the gas enthalpy all
 cross the unequal-spacing 101 interface (dx2/dx1 = 4).
 
@@ -23,7 +23,7 @@ R5 = os.path.abspath(os.path.join(HERE, "..", "conjugate_receding"))
 TABLES = os.path.abspath(os.path.join(HERE, "..", "..", "pyrolysis", "darcy", "ATC2-chemistryOff-type2", "INPUT"))
 
 INI = """; =============================================================================
-;  R5's type-2 variant (plan 08 section 2.9 (3), stage D): the receding two-block conjugate slab of
+;  R5's type-2 variant: the receding two-block conjugate slab of
 ;  ../conjugate_receding with TACOT under the type-2 gas closure. The 306 face is heated (chemistry off, hconv 1000
 ;  toward 1000 K) and recedes at the TEST ONLY sdot-override of 1e-5 m/s (law nodeshift). Oracle: the two sides of
 ;  every 101 face carry opposite conduction, gas mass and gas enthalpy flows (interface-flux.txt, verify.py).

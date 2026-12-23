@@ -1,4 +1,4 @@
-# Periodic faces (201) with the moving mesh and type-2 pyrolysis (plan 14 S9d, Part B)
+# Periodic faces (201) with the moving mesh and type-2 pyrolysis
 
 One sector of upstream's `PeriodicSector` (`test/numerics-features/periodic_sector/make_sector.py`: a helical annular wall
 about the x axis, 6 sectors in the ring, 6 x 6 x 4 cells per sector) with ours' features switched on. `generate.py`

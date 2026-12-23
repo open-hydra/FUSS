@@ -2,11 +2,10 @@
 """
 make_case.py -- write a complete FUSS pyrolysis case directory.
 
-Implements plan 06 (phase 2, pyrolysis on a static mesh) section 4: the four case kinds of
-gates 4.2 (isothermal kinetics), 4.3 (energy and mass audit), 4.4 (ATC1 against FIAT) and
-4.5 (ATC2-chemistryOff against a local PATO run), plus two verification kinds with exact
+Implements the four case kinds (isothermal kinetics, energy and mass audit, ATC1 against
+FIAT and ATC2-chemistryOff against a local PATO run), plus two verification kinds with exact
 oracles (conduction: the slab series; adiabatic0d: the zero-dimensional decomposition ODE),
-and plan 08's ablating-wall cases (BC 306: atc2x306, and atc2off --bc306-chemoff),
+and the ablating-wall cases (BC 306: atc2x306, and atc2off --bc306-chemoff),
 in the standard test-case layout:
 
     <case>/FUSS.sh            copy of test/moving-mesh/freestream/FUSS.sh, MASTERDIR fixed for depth
@@ -39,7 +38,7 @@ Usage:
                   T(0) = 298 K, 60 s, bracketing probes at 1, 2, 4, 8, 16 mm plus the back face
     atc2off       as atc1 with T(0) = 300 K and face 2 = BC 303 `300.0, 0.0, 2800.0`,
                   bracketing probes at 1, 2, 4, 8, 12, 16, 24 mm plus the back face
-    atc2x306      plan 08 section 3.3: atc2off's mesh, tables and probes under the type-2 closure
+    atc2x306      atc2off's mesh, tables and probes under the type-2 closure
                   (always; PATO's model), face 2 = the ablating wall BC 306 with line 2
                   `<lambda>, 300.0, bprime_tacot_earth.dat, env_atc2<x>.dat`: the B' table copied from
                   --bprime, the env table = PATO's AblationTestCase_2.x BoundaryConditions completed with
@@ -60,7 +59,7 @@ Usage:
                   run is 3 s with a field file every 0.05 s (--tend / --sol-dtime override)
 
     --no-kinetics rewrites the copied pyrolysis.dat with nPyroReac[i] 0 for every phase and the
-                  reaction lines removed (gate 4.3 (v)); implied by --kind conduction.
+                  reaction lines removed; implied by --kind conduction.
     --ncells N    cells along i for atc1, atc2off and conduction (default 100): graded with the
                   same last/first ratio 0.1, r = 0.1^(1/(N-1)), delta_1 = L (1-r)/(1-r^N), the
                   last node exactly L; the bracketing probes are recomputed from the cell centres.
@@ -72,21 +71,21 @@ Usage:
     --sol-dtime D override the kind's sol-dtime [s].
     --depth N     MASTERDIR depth of the case below the repo root (default: from the case path when
                   it lies under <repo>/test/, else the kind's canonical path).
-    --type2       plan 07: gas-closure = type2 with a [FUSS-Darcy] block (solver tridiag, p-init = p-wall
+    --type2       gas-closure = type2 with a [FUSS-Darcy] block (solver tridiag, p-init = p-wall
                   = 101325); the gas leaves through the 301 faces of adiabatic0d, the 302 faces of the
                   other kinds, atc2off's 303 by default; probes record T and p_pg.
     --permeability K  isotropic K_v = K_c = K [m2] into the copied pyrolysis.dat (the 0-D type-2 gates use
                   1e-7 so that the fixed-p oracle applies: the pressure excursion is then < 1 Pa).
     --case C      atc2x306 only: the Ablation Test Case variant (2.1, 2.2 or 2.3; default 2.1).
     --lambda L    atc2x306 only: the blowing-correction lambda of the 306 line (default 0.5; 0 = no
-                  blowing correction, plan 08 gate 3.1 (b)).
+                  blowing correction).
     --bprime F    atc2x306 only: the B' table copied to INPUT/bprime_tacot_earth.dat (default
                   test/pyrolysis/ablation/tables/bprime_tacot_earth.dat).
     --heat-until T  atc2x306 only: the switch-off row of the env table at T instead of 60 s (the
                   chemistry ramps off over T .. T + 0.1 s as PATO's does over 60 .. 60.1 s); the short
                   closure cases use 1 s so that 2 s cover chemistry on, the ramp and chemistry off.
     --sol-overwrite {true,false}  override the kind's sol-overwrite.
-    --bc306-chemoff  atc2off only (plan 08 gate 3.1 (a)): face 2 = BC 306 `0.5, 300.0, none, env_off.dat`
+    --bc306-chemoff  atc2off only: face 2 = BC 306 `0.5, 300.0, none, env_off.dat`
                   with INPUT/env_off.dat = two chemistry-off rows carrying the 303 line (hconv 300,
                   T_edge 2800, p_w 101325), and the emissivity and absorptivity columns of the copied
                   virgin.dat and char.dat set to 0, so that the 306 routine hands the face to the BC 303
@@ -144,14 +143,14 @@ ATC2_DEPTHS_MM = [1, 2, 4, 8, 12, 16, 24]
 GRADED_KINDS = ("atc1", "atc2off", "atc2x306", "conduction")     # L = ATC_L, --ncells, bracketing probes, probes.json
 
 TW_TIME = {
-    "energy_audit": [(0.0, 300.0), (1.0, 1644.0), (60.0, 1644.0)],   # 1 s ramp: resolved by the coarsest run (dt ~ 0.17 s); a 0.1 s ramp aliased gate 4.3 (iv), measured 2026-10-07
+    "energy_audit": [(0.0, 300.0), (1.0, 1644.0), (60.0, 1644.0)],   # 1 s ramp: resolved by the coarsest run (dt ~ 0.17 s); a 0.1 s ramp aliased, measured 2026-10-07
     "atc1": [(0.0, 298.0), (0.1, 1644.0), (60.0, 1644.0), (60.1, 298.0), (120.0, 298.0)],
     "conduction": [(0.0, 1644.0), (60.0, 1644.0)],   # a step at t = 0: update() returns var(1) at t = time(1) and clamps beyond the last pair
 }
 
 BC303_LINE = (300.0, 0.0, 2800.0)      # hconv, qrad, Tref
 
-# ---------------------------------------------------------------- plan 08: the ablating wall (BC 306)
+# ---------------------------------------------------------------- the ablating wall (BC 306)
 BPRIME_NAME = "bprime_tacot_earth.dat"
 DEFAULT_BPRIME = os.path.join(REPO, "test", "pyrolysis", "ablation", "tables", BPRIME_NAME)
 TINF = 300.0                           # T_inf of the 306 line: PATO's Tbackground
@@ -167,10 +166,10 @@ def env_atc2x(case, t_off=60.0):
             (t_off, 101325.0, 0.3, hr, 0.0, 1.0, 0.0, 300.0),
             (round(t_off + 0.1, 12), 101325.0, 0.003, 0.0, 0.0, 0.0, 0.0, 300.0),
             (max(120.0, 2.0 * t_off), 101325.0, 0.003, 0.0, 0.0, 0.0, 0.0, 300.0)]
-# gate 3.1 (a): the 303 line as two chemistry-off rows (hconv 300, T_edge 2800, p_w the type-2 p-wall)
+# The 303 line as two chemistry-off rows (hconv 300, T_edge 2800, p_w the type-2 p-wall)
 ENV_OFF = [(0.0, 101325.0, 0.0, 0.0, 0.0, 0.0, BC303_LINE[0], BC303_LINE[2]),
            (60.0, 101325.0, 0.0, 0.0, 0.0, 0.0, BC303_LINE[0], BC303_LINE[2])]
-ENV_HEADER = "// t p_w rhoeUeCH0 h_r q_rad chem hconv T_edge   (SI; plan 08 section 2.1, linear in t, clamped)"
+ENV_HEADER = "// t p_w rhoeUeCH0 h_r q_rad chem hconv T_edge   (SI, linear in t, clamped)"
 
 
 def die(msg):
@@ -329,7 +328,7 @@ def read_pyrolysis_dat(path):
 
 
 def set_permeability(path, K):
-    """--permeability K: isotropic K_v = K_c = K [m2] in the copied pyrolysis.dat (plan 07 section 3.1),
+    """--permeability K: isotropic K_v = K_c = K [m2] in the copied pyrolysis.dat,
     replacing the K_v / K_c lines when present, appending them otherwise."""
     line = {"K_v": "K_v %g 0 0 0 %g 0 0 0 %g\n" % (K, K, K), "K_c": "K_c %g 0 0 0 %g 0 0 0 %g\n" % (K, K, K)}
     out, seen = [], set()
@@ -442,35 +441,35 @@ def bracketing_probes(xs, depths_mm):
 # ---------------------------------------------------------------- input.ini
 INI_HEAD = {
     "isothermal": [
-        "Isothermal kinetics on the --isothermal test tables  (plan 06, gate 4.2)",
+        "Isothermal kinetics on the --isothermal test tables",
         "",
         "4 cells x 1 mm, both i-faces held at T0 by BC 302, T(0) at T0, 30 s with a field file",
         "every second. With cp, h and the gas h_pg all linear in T and equal, T stays at T0 and the",
         "reaction advancements follow the closed-form propagator; verify.py compares chi and T.",
     ],
     "energy_audit": [
-        "Energy and mass audit on the real TACOT tables  (plan 06, gate 4.3)",
+        "Energy and mass audit on the real TACOT tables",
         "",
         "40 cells x 1 mm, face 2 ramped 300 -> 1644 K in 1 s through Tw_time.dat (BC 302), face 1",
         "adiabatic (BC 301), 10 s. verify.py closes the energy and solid-mass balances from",
         "energy-budget.txt and the field file, and compares the probe series across vnn.",
     ],
     "atc1": [
-        "Ablation Test Case 1 on the real TACOT tables  (plan 06, gate 4.4; oracle FIAT)",
+        "Ablation Test Case 1 on the real TACOT tables  (oracle FIAT)",
         "",
         "L of 0.05 m, %(ncells)d cells graded 0.1 toward the heated face 2, which follows Tw_time.dat",
         "(298 -> 1644 K in 0.1 s, held to 60 s); face 1 adiabatic; T(0) at 298 K. Two probes bracket",
         "each FIAT thermocouple depth (see probes.json); verify.py interpolates in x and in time.",
     ],
     "atc2off": [
-        "Ablation Test Case 2, chemistry off  (plan 06, gate 4.5; oracle a local PATO run)",
+        "Ablation Test Case 2, chemistry off  (oracle a local PATO run)",
         "",
         "Mesh and tables as ATC1; T(0) at 300 K; face 2 is the closed-form Robin wall BC 303 with",
         "hconv 300 W/m2/K, qrad 0, Tref 2800 K from t equal 0 (PATO run with zero emissivity).",
         "Two probes bracket each PATO probe depth (see probes.json).",
     ],
     "atc2off-306": [
-        "Ablation Test Case 2, chemistry off, face 2 as the ablating wall BC 306  (plan 08, gate 3.1 (a))",
+        "Ablation Test Case 2, chemistry off, face 2 as the ablating wall BC 306",
         "",
         "The atc2off case with two edits: the emissivity and absorptivity columns (7 and 8) of",
         "virgin.dat and char.dat set to 0, and face 2 a BC 306 face whose env table INPUT/env_off.dat",
@@ -478,7 +477,7 @@ INI_HEAD = {
         "the face to the BC 303 kernel: every output but the wall file matches the unmodified case.",
     ],
     "atc2x306": [
-        "Ablation Test Case %(atc_case)s, chemistry on  (plan 08 section 3.3; oracle a local PATO run)",
+        "Ablation Test Case %(atc_case)s, chemistry on  (oracle a local PATO run)",
         "",
         "Mesh and tables as ATC2-chemistryOff; T(0) at 300 K; face 2 is the ablating wall BC 306, the",
         "surface energy balance with the equilibrium B' table INPUT/bprime_tacot_earth.dat and PATO's",
@@ -531,7 +530,7 @@ def write_ini(path, head_key, cfg, vnn, probes, subst, type2=False, open_codes=N
         head.append(";  " + s if s else ";")
     if type2:
         head.append(";")
-        head.append(";  Type-2 gas closure (plan 07): the gas pressure is solved ([FUSS-Darcy]), the gas storage")
+        head.append(";  Type-2 gas closure: the gas pressure is solved ([FUSS-Darcy]), the gas storage")
         head.append(";  eps_pg (rho_g h_g - p) is in E, the gas leaves through the open faces at p-wall.")
     head.append(";")
     head.append(";  Generated by test/pyrolysis/tools/make_case.py -- edit that, not this.")
@@ -579,7 +578,7 @@ def write_ini(path, head_key, cfg, vnn, probes, subst, type2=False, open_codes=N
 
 
 def write_env_file(path, rows):
-    """The env table of a 306 face (plan 08 section 2.1): one `//` header, then the rows (repr: exact)."""
+    """The env table of a 306 face: one `//` header, then the rows (repr: exact)."""
     with open(path, "w") as fh:
         fh.write(ENV_HEADER + "\n")
         for r in rows:
@@ -666,7 +665,7 @@ def main():
     ap.add_argument("--depth", type=int, default=None, help="MASTERDIR depth below the repo root")
     ap.add_argument("--masterdir", default=None, help="absolute MASTERDIR for FUSS.sh (a case outside the tree: the gates)")
     ap.add_argument("--type2", action="store_true",
-                    help="plan 07: gas-closure = type2 with a [FUSS-Darcy] block (p-init = p-wall = 101325; the 301 faces of"
+                    help="gas-closure = type2 with a [FUSS-Darcy] block (p-init = p-wall = 101325; the 301 faces of"
                          " adiabatic0d and the 302 faces of atc1/conduction/energy_audit/isothermal opened, atc2off's 303 by"
                          " default), probes record T and p_pg")
     ap.add_argument("--permeability", type=float, default=None,
@@ -704,12 +703,12 @@ def main():
         if not os.path.isfile(bprime):
             die("B' table not found: %s" % bprime)
         args.type2 = True                      # PATO's model: the gas pressure is solved
-    receding = kind == "atc2x306" and atc_case != "2.1"      # plan 08 stage C: law nodeshift
+    receding = kind == "atc2x306" and atc_case != "2.1"      # law nodeshift
     T0 = args.T0 if args.T0 is not None else cfg["T0"]
     if T0 is None:
         die("--T0 is required for --kind %s%s" % (kind, " (700, 900 or 1200)" if kind == "isothermal" else ""))
     if kind == "isothermal" and int(round(T0)) not in (700, 900, 1200):
-        print("[NOTE] --T0 %g is not one of the gate-4.2 values 700/900/1200" % T0)
+        print("[NOTE] --T0 %g is not one of the isothermal-kinetics values 700/900/1200" % T0)
     if args.vnn <= 0:
         die("--vnn must be > 0")
     if args.ncells is not None and kind not in GRADED_KINDS:
@@ -805,7 +804,7 @@ def main():
         face2 = (306, "     %s, %s, %s, %s" % (repr(lam), repr(TINF), BPRIME_NAME, env_name))
         write_env_file(os.path.join(case, "INPUT", env_name), env_atc2x(atc_case, t_off))
         shutil.copy(bprime, os.path.join(case, "INPUT", BPRIME_NAME))
-    elif args.bc306_chemoff:                   # atc2off, gate 3.1 (a)
+    elif args.bc306_chemoff:                   # atc2off
         face1 = (301, VAL_FMT % 0.0)
         face2 = (306, "     0.5, %s, none, env_off.dat" % repr(TINF))
         write_env_file(os.path.join(case, "INPUT", "env_off.dat"), ENV_OFF)
@@ -864,8 +863,8 @@ def main():
                                  else "seb.txt rows every %g s." % cfg["sol_dtime"]})
     open_codes = None
     if args.type2:
-        # the faces the gas leaves through (plan 07 section 3.4): atc2off's 303 is open by default, a 306
-        # face always (plan 08 P-D6)
+        # the faces the gas leaves through: atc2off's 303 is open by default, a 306
+        # face always
         open_codes = {"adiabatic0d": "301", "atc2off": None, "atc2x306": None}.get(kind, "302")
     write_ini(os.path.join(case, "input.ini"), head_key, cfg, args.vnn, probes, subst, type2=args.type2,
               open_codes=open_codes, extra=extra)

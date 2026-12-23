@@ -8,7 +8,7 @@
 #               Used for two distinct jobs:
 #                 1. measuring the run-to-run / thread-to-thread determinism
 #                    floor (run it twice with identical settings and diff)
-#                 2. the phase regression gates -- e.g. plan 05 section 5.2
+#                 2. the phase regression gates -- e.g. the rule that
 #                    "zero mesh velocity must be bit-identical to Phase 0"
 #
 #               SOLUTIONTIME in the .tec headers is NOT stripped: for a steady
@@ -67,7 +67,7 @@ done
 # other, and an incremental one may not. So a baseline is recorded only from a
 # fresh build, and this script can do that itself so nobody has to remember.
 # ---------------------------------------------------------------------------
-# -m: the mpi preset's tree and executable (plan 11); the launcher is Intel MPI's own,
+# -m: the mpi preset's tree and executable; the launcher is Intel MPI's own,
 # never whatever mpirun comes first on PATH.
 PRESET=default ; TREE=build
 if [ "$NMPI" -gt 0 ]; then

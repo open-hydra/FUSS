@@ -3,7 +3,7 @@
 #         FILE: test/run_init_sweep.sh
 #        USAGE: ./test/run_init_sweep.sh [-p NTHREADS]
 #  DESCRIPTION: Detector for the "read a variable that was never assigned"
-#               defect family (plan 10, D8).
+#               defect family.
 #
 #               Builds the solver TWICE with opposite garbage-fill policies and
 #               runs the whole suite under each. If any artefact differs, some
@@ -82,7 +82,7 @@ FLAGS_B="-finit-logical=true -finit-integer=-999999 -finit-real=nan -finit-deriv
 # optional: with -flto and plain ar the FUSSL archive gets an empty symbol index
 # and the link fails with undefined references that look like missing sources.
 #
-# -ffp-contract=off in BOTH passes (2026-10-09, plan 07). The -finit-* code
+# -ffp-contract=off in BOTH passes. The -finit-* code
 # changes the shape of the compiled procedures, and with it which a*b+c the
 # compiler fuses into one FMA: the type-2 Darcy cases (darcy/adiabatic0d_type2,
 # darcy/heated0d_type2) then differed between the passes in the last bit, made

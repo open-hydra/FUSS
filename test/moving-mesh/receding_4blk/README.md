@@ -1,13 +1,13 @@
-# Receding surface on a translating mesh, four blocks (plan 11 stage 2)
+# Receding surface on a translating mesh, four blocks
 
-The case `../receding/N080` (plan 05 gate 5.3, 80 × 4 cells) cut into 4 × 1 blocks of 20 × 4 cells along x, joined by
+The case `../receding/N080` (80 × 4 cells) cut into 4 × 1 blocks of 20 × 4 cells along x, joined by
 type-101 connections. Everything else is the same as the source:
 - the same slab, 1273.15 K at the receding face and 273.15 K at the far face;
 - the analytic initial profile;
 - the `translation` law at v = alpha/d;
 - `time-threshold = 200`.
 
-It exists so that the moving mesh can be run on several MPI ranks, and restarted on them (plan 11 §2.3): every
+It exists so that the moving mesh can be run on several MPI ranks, and restarted on them: every
 moving-mesh case before it was single-block.
 
 - Block 1 holds the receding face; block 4 holds the far face.
@@ -64,12 +64,12 @@ files are written, in N080 too. The field files are complete.
 The comparison maps block b's cell (i, j, k) to N080's cell (20 (b − 1) + i, j, k), and nodes likewise. A shared node is
 compared in both blocks that hold it. Agreement is not bitwise: a 101 interface rounds differently from an interior face.
 
-## The plan-11 gates
+## The multi-rank gates
 
 - This case at 4 MPI ranks against itself at 1 rank: `run_regression.sh -m 4 -c test/moving-mesh/receding_4blk` against
   `-m 1`. The manifests must be identical.
 - The restart gate at 4 ranks, `run_restart_gate.sh -m 4`. A restarted 4-rank run must match the straight one within
-  `REL_TOL` 1e-11 (plan 11 §2.3, §2.5).
+  `REL_TOL` 1e-11.
 
 `run_regression.sh` without `-c` finds this case through its `FUSS.sh`. A full-suite manifest therefore has three rows more
 than `test/baseline/manifest.txt` until the baseline is re-recorded.

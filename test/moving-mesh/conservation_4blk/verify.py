@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Energy conservation on a moving mesh, four blocks  (plan 05 gate 5.4 on the
-2 x 2 split of ../conservation; plan 11 stage 2).
+Energy conservation on a moving mesh, four blocks (the 2 x 2 split of ../conservation).
 
     usage: verify.py [case_dir]        (default: the current directory)
 

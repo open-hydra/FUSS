@@ -1,9 +1,9 @@
-"""Readers and checks for the ablating-wall (BC 306) cases of plan 08 (2026-10-13).
+"""Readers and checks for the ablating-wall (BC 306) cases.
 
 read_seb       OUTPUT/<prefix>seb.txt: one dict per row, keyed by the header names
 faces_306      the 306 records of INPUT/bc.txt: (b, i, j, k, f) -> lambda, T_inf, B' file, env file
 read_env       a 306 env table; env_at(env, t) evaluates it as FUSS does (v_i + w (v_{i+1} - v_i), clamped)
-seb_closure    plan 08 section 3.2: (a) |F| / max|term| <= 10 seb-tol; (b) beta at the Picard's closed-form
+seb_closure    the surface energy balance: (a) |F| / max|term| <= 10 seb-tol; (b) beta at the Picard's closed-form
                fixed point zeta/(e^zeta - 1) where none of PATO's beta = 1 exceptions applies; (c) B'_pg and
                mdot_ch consistent with mdot_pg, rhoeUeCH0 and beta
 pato_rows      a PATO output/porousMat file (scalar/Ta_plot, scalar/Ta_surfacePatch, mass) or an Amaryllis file
@@ -80,7 +80,7 @@ def env_at(env, t):
 
 
 def seb_closure(case, seb_tol=1.0e-8, prefix=""):
-    """Plan 08 section 3.2 on every row of seb.txt. Returns (ok, lines, worst) with worst = the three maxima."""
+    """The surface energy balance on every row of seb.txt. Returns (ok, lines, worst) with worst = the three maxima."""
     rows = read_seb(case, prefix)
     faces = faces_306(case)
     envs = {}
@@ -138,7 +138,7 @@ def pato_rows(path):
 
 
 def spread_atc21(ref=None):
-    """plan 17 P17-D4: the PATO - Amaryllis spread of Ablation Test Case 2.1 per quantity, {q: (max, t, where)}, and PATO's
+    """The PATO - Amaryllis spread of Ablation Test Case 2.1 per quantity, {q: (max, t, where)}, and PATO's
     peaks, from the committed test/pyrolysis/ablation/ATC21/ref (the loop of ATC21/verify.py: PATO's 0.1 s grid from
     0.05 s; T over the 7 depths where Amaryllis is positive). The tolerance the single-code ATC 2 comparisons borrow."""
     ref = ref or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ablation", "ATC21", "ref")

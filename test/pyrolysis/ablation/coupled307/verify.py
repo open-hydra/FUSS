@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Plan 08 section 3.5 (ii), FUSS standalone: the coupled ablating wall BC 307 with its exchange values from the TEST ONLY
+FUSS standalone: the coupled ablating wall BC 307 with its exchange values from the TEST ONLY
 coupled-env-file must reproduce BC 306 with lambda 0 and the same values as its env table, byte for byte -- one SEB
 routine, two input paths; equal table rows interpolate to the row value exactly.
 

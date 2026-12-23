@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate 4.8 (verification record 2026-10-08): pure conduction on the pyrolysis path against the exact slab series.
+"""Pure conduction on the pyrolysis path against the exact slab series (verification record, 2026-10-08).
 
 ATC1's geometry and graded mesh (N cells, last/first 0.1, L = 0.05 m; the committed case graded100 has 100) with
 constant-property tables (cp 1000 J/kg/K, k 0.4 W/m/K, rho_v 280 kg/m3 -> alpha = k / (rho cp)), no reactions, the
@@ -11,7 +11,7 @@ error T - exact of each of the two cell centres that bracket the depth, interpol
 is interpolated because the exact solution exists at the cell centres, where FUSS has values; interpolating T would add
 the exact profile's own interpolation error, which depends on where the centres fall on each rung. (a) max |error| over
 every depth and t in {0.5, 1, 2, 4, 8, 16, 30} s; (b) |error| at 1 mm, t = 1 s; (c) max |error| at >= 2 mm and every
-time. Check (plan 17 P17-D1, the
+time. Check (the
 convergence rule of tools/conv_rule.py): on a ladder of runs of make_case.py --kind conduction (coarsest first; the gate
 runs 50, 100 and 200 cells, the same 0.1 grading) each quantity falls on every rung and its order on the finest pair
 lies in [0.8 p, 1.2 p], p = 2 (second order in space: test/pyrolysis/README.md; the uniform-mesh companion went

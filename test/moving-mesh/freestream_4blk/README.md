@@ -1,6 +1,6 @@
-# Free stream on a moving mesh, four blocks (plan 11 stage 2)
+# Free stream on a moving mesh, four blocks
 
-The case `../freestream` (plan 05 gate 5.1) cut into 2 × 2 blocks: the same 60 × 40 mesh, the same uniform 273.15 K, the
+The case `../freestream` cut into 2 × 2 blocks: the same 60 × 40 mesh, the same uniform 273.15 K, the
 same adiabatic walls and the same `prescribed` motion, now as four 30 × 20 blocks joined by type-101 connections. It exists
 so that the moving mesh can be run on several MPI ranks: every moving-mesh case before it was single-block.
 
@@ -57,10 +57,10 @@ The comparison maps each block's cells and nodes back to the unsplit indices:
 
 Agreement is not bitwise: a 101 interface rounds differently from an interior face.
 
-## The plan-11 gate
+## The multi-rank gate
 
 The gate is this case at 4 MPI ranks against itself at 1 rank: `run_regression.sh -m 4 -c test/moving-mesh/freestream_4blk`
-against `-m 1`. The manifests must be identical (plan 11 §2.5).
+against `-m 1`. The manifests must be identical.
 
 `run_regression.sh` without `-c` finds this case through its `FUSS.sh`. A full-suite manifest therefore has three rows more
 than `test/baseline/manifest.txt` until the baseline is re-recorded.

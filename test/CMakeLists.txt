@@ -253,7 +253,7 @@ function(fuss_add_gate NAME TIMEOUT LABELS)
 endfunction()
 
 # Physics gates: `run_physics_gates.sh -c <gate>` per gate, 1 thread. TIMEOUT >= 5 x the walls of 2026-11-26 (pcprop9,
-# 1 thread, work folders on a local disk: plan 16's hand runs and this registration's first ctest run; ATC 2.2 and 2.3 on 200
+# 1 thread, work folders on a local disk: the hand runs and this registration's first ctest run; ATC 2.2 and 2.3 on 200
 # cells: 577 s and 1288 s solver walls; pyrolysis with its 0-D and conduction ladder rungs: 109 s), at least 300 s
 set(_PHYSICS_GATES
   Freestream:freestream:300 Conservation:conservation:300 Bc303Qrad:bc303_qrad:300 Bc303Qrad1d:bc303_qrad_1d:300

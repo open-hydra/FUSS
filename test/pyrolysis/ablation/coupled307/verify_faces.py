@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Plan 12, FUSS standalone: the per-face blocks of the TEST ONLY coupled-env-file (`// face b i j k f`, hydra's env-dump
+FUSS standalone: the per-face blocks of the TEST ONLY coupled-env-file (`// face b i j k f`, hydra's env-dump
 replayed). Five copies of run307 that differ only in INPUT/env307.dat (generate.py, faces/):
 
     python3 verify_faces.py DEST      # DEST/run307 (one table), DEST/same, DEST/ab, DEST/ab_rev, DEST/ba

@@ -2,8 +2,7 @@
 #===============================================================================
 #         FILE: test/run_morph_guards.sh
 #        USAGE: ./test/run_morph_guards.sh
-#  DESCRIPTION: Architecture guards for the MORPH mesh component (plan 05 5.0,
-#               plan 09 section 2), which FUSS builds from the submodule
+#  DESCRIPTION: Architecture guards for the MORPH mesh component, which FUSS builds from the submodule
 #               lib/MORPH (or the tree MORPH_PATH names: the environment, else
 #               build/CMakeCache.txt).
 #
@@ -41,8 +40,8 @@ if [ ! -x "$MORPH/test/run_morph_guards.sh" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# (b) Exactly one FUSS file may name MORPH types (the adapter, plan 09
-#     section 7). Two or more and the seam is no longer a single file.
+# (b) Exactly one FUSS file may name MORPH types (the adapter). Two or more
+#     and the seam is no longer a single file.
 # ---------------------------------------------------------------------------
 adapters=$(grep -rIl --include='*.f90' -E '^[[:space:]]*use[[:space:]]+Morph_' "$ROOT/src" 2>/dev/null || true)
 n_adapters=$(printf '%s' "$adapters" | grep -c . || true)

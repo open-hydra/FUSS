@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate 4.5 of plan 06: Ablation Test Case 2 chemistry-off against a local PATO run.
+"""Ablation Test Case 2 chemistry-off against a local PATO run.
 
 The same slab, mesh and tables as ATC1 with T(0) = 300 K and the heated face
 under BC 303 `hconv = 300 W/m2K, qrad = 0, Tref = 2800 K` for 60 s. The oracle
@@ -22,8 +22,8 @@ The comparison is therefore interpolated in time; measured against probe rows
 written at every step, the maximum is accurate to 3e-4 K at the committed step
 (vnn 0.25: 14.8305 vs 14.8303-14.8305 K).
 
-Pass: max_{t = 0.1..60 s, 7 depths} |T_FUSS - T_PATO| <= the T spread of Ablation Test Case 2.1 (plan 17
-P17-D4: one external code here, so the tolerance is the PATO - Amaryllis spread of ATC 2.1, same material and heating,
+Pass: max_{t = 0.1..60 s, 7 depths} |T_FUSS - T_PATO| <= the T spread of Ablation Test Case 2.1 (one external
+code here, so the tolerance is the PATO - Amaryllis spread of ATC 2.1, same material and heating,
 computed from test/pyrolysis/ablation/ATC21/ref by tools/abl_tools.spread_atc21).
 
 Usage: verify.py [case_dir]   Exit 0 on PASS, 1 on FAIL. FUSS_GATE_SELFTEST=1 sets the tolerance to 0.

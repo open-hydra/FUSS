@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-P-D3's exact case (plan 12 section D): a receding ablating wall (BC 306) sweeps out the WALL state.
+The receding-front exact case: a receding ablating wall (BC 306) sweeps out the WALL state.
 
     python3 verify.py FRONT TWIN_PYRO TWIN_LEGACY     # the type-1 runs (generate.py's front, twin_pyro, twin_legacy)
     python3 verify.py --t2 T2                         # the type-2 run (generate.py's t2)
@@ -23,9 +23,9 @@ absorbed flux q = 4e5 W/m2; the continuum steady wall T_w* = T_inf + q/(rho c sd
         of 1.2 times the first measurement would break on a code-generation move)
   (G6)  printed: the last profile against the continuum curve, the cell-to-cell decay against 1/(1 + Pe)
   (twin) twin_pyro (Robin hconv 400 W/m2/K to 2300 K: T_w* 1300 K again, the pyrolysis remap) and twin_legacy (the
-        same without [FUSS-Pyrolysis]: the legacy remap, which sweeps the wall state too since plan 12 U19) |err| <=
+        same without [FUSS-Pyrolysis]: the legacy remap, which sweeps the wall state too) |err| <=
         2e-3 each; the max |T| difference of the two twins' last fields is printed. A legacy remap that sweeps the
-        cell's own h (before U19) misses by +9.0e-2: the scratch red of plan-bucket/records/2026-10-22-plan12-fuss/
+        cell's own h (an earlier version) misses by +9.0e-2.
 
 t2 (type 2, K = 1e-12 m2, p_w = 101325 Pa, 20 steps with a field file each): for every step n >= 2 (step 1 sweeps the
 set-up state, which no file holds), from the surface cell's eta_st of field file n-1 and the face's T_w of step n-1:
@@ -130,7 +130,7 @@ def ic_surface_T(run):
 
 
 def replica(nsteps, T_init, q=Q):
-    """FUSS's 1-D receding step in numpy (plan 12 research R3, replica_np.py), the wall sweep, constant flux.
+    """FUSS's 1-D receding step in numpy (replica_np.py), the wall sweep, constant flux.
     Cell 0 is the surface cell; returns the per-step T_w (stage 3, Tw_prev) and the last T."""
     k, rc = K_COND, RHO_V * CP
     a = k / rc

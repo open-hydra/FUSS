@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Free-stream preservation on a moving mesh  (plan 05, gate 5.1).
+Free-stream preservation on a moving mesh.
 
 A uniform temperature field with adiabatic walls, no source, and an arbitrary
 prescribed mesh motion must stay exactly uniform. Anything else means the ALE

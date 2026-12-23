@@ -2,8 +2,7 @@
 """
 make_tacot_tables.py -- write the FUSS pyrolysis material tables from PATO 3.1's TACOT data.
 
-Implements plan 06 (phase 2, pyrolysis on a static mesh) section 3.2, the DECIDED block
-"who generates the files": until ATLAS grows a [GPB-Pyrolysis] builder, the four files a
+Implements the rule "who generates the files": until ATLAS grows a [GPB-Pyrolysis] builder, the four files a
 pyrolysis case needs in INPUT/ are written by this script from the PATO 3.1 material
 directory data/Materials/Composites/TACOT:
 
@@ -12,12 +11,12 @@ directory data/Materials/Composites/TACOT:
     char.dat        same layout, same T range as virgin.dat
     gas.dat         T p M h mu                                (nvar = 4), one zone per p-level
 
-Tecplot layout (what FUSS's Read_Points_Table accepts, plan 06 section 3.2):
+Tecplot layout (what FUSS's Read_Points_Table accepts):
 line 1 `TITLE = "FUSS pyrolysis table"`, line 2 `VARIABLES = "T" ...`, then per zone
 `ZONE T="<material>"` (gas: `ZONE T="<material> p=<p>"`), `I=<rows>, F=POINT`, and the rows,
 blank-separated reals; nothing after the last zone's last row.
 
-Resampling (plan 06 section 3.2, DECIDED 2026-10-06): every column except the virgin/char h is
+Resampling: every column except the virgin/char h is
 resampled linearly onto integer T; the virgin/char h is rebuilt from PATO's linear cp on each
 PATO interval [T_a, T_b] as
     h(T) = h_a + int_{T_a}^{T} cp_lin dT' + r_ab (T - T_a)/(T_b - T_a),
@@ -28,24 +27,24 @@ Usage:
     make_tacot_tables.py --pato-dir <PATO 3.1 root> --out <dir>
         [--isothermal | --constant-gas M MU H | --zero-emissivity] [--material NAME]
 
-    --isothermal       plan 06 section 4.2 test tables: solid cp = 1000, h = 1000 (T - 298.15),
+    --isothermal       test tables: solid cp = 1000, h = 1000 (T - 298.15),
                        k = 0.4; gas h = 1000 (T - 298.15), M = 0.022, mu = 3e-5; pyrolysis.dat =
                        TACOT constants with eps_g_v = eps_g_c = 0.8. The solid h and the gas h
                        come from ONE function and ONE format string (h_iso, FMT), so the two files
                        carry byte-identical h columns at equal T.
     --constant-gas     gas.dat whose every row of every p-level carries the constants M, mu, h
-                       (plan 07's synthetic gas).
+                       (a synthetic gas).
     --zero-emissivity  a full copy of PATO's TACOT directory into <dir> with column 8 (emissivity)
-                       of `virgin` and `char` set to 0.0, every other byte unchanged (PATO cross-run
-                       of plan 06 section 4.5). Writes no FUSS table.
-    --solid-isothermal with --constant-gas: the --isothermal SOLID tables beside the constant gas
-                       (plan 07 gates 4.1(b), 4.2, 4.3); --cp-override CP replaces the isothermal
+                       of `virgin` and `char` set to 0.0, every other byte unchanged (PATO
+                       cross-run). Writes no FUSS table.
+    --solid-isothermal with --constant-gas: the --isothermal SOLID tables beside the constant gas;
+                       --cp-override CP replaces the isothermal
                        cp of 1000 (and the isothermal gas h follows the same cp); --permeability K
                        writes isotropic K_v = K_c = K [m2] in place of TACOT's tensors. Every
                        pyrolysis.dat now carries K_v and K_c (nine components each, from
                        constantProperties), read only under gas-closure = type2.
 
-Self-checks (TACOT datum checks of the plan) are printed as PASS/FAIL lines; exit 1 on any FAIL.
+Self-checks (TACOT datum checks) are printed as PASS/FAIL lines; exit 1 on any FAIL.
 Python 3.6, no third-party modules.
 """
 
@@ -67,13 +66,13 @@ SOLID_VARS = 'VARIABLES = "T" "cp" "h" "ki" "kj" "kk" "emissivity" "absorptivity
 GAS_VARS = 'VARIABLES = "T" "p" "M" "h" "mu"'
 TITLE = 'TITLE = "FUSS pyrolysis table"'
 
-# --isothermal constants (plan 06 section 4.2)
+# --isothermal constants
 ISO_CP = 1000.0
 ISO_K = 0.4
 ISO_M = 0.022
 ISO_MU = 3.0e-5
 ISO_EPS_G = "0.8"
-# --cp-override (plan 07 section 4.2: cp = 1e12 freezes T while p relaxes); the solid cp and the
+# --cp-override (cp = 1e12 freezes T while p relaxes); the solid cp and the
 # isothermal gas h use the SAME value, so the --isothermal identity of the two h columns survives
 ISO_CP_VAL = [ISO_CP]
 
@@ -175,7 +174,7 @@ def lerp(Tn, vn, T, bisect=True):
 
 
 def h_from_cp(Tn, cpn, hn, T):
-    """Plan 06 section 3.2 interval rule: h on [T_a, T_b] from PATO's linear cp, pinned at the nodes."""
+    """Interval rule: h on [T_a, T_b] from PATO's linear cp, pinned at the nodes."""
     n = len(Tn)
     lo, hi = 0, n - 1
     while hi - lo > 1:
@@ -199,7 +198,7 @@ def h_from_cp(Tn, cpn, hn, T):
 
 
 def residual_slopes(Tn, cpn, hn):
-    """|r_ab|/(T_b - T_a) per PATO interval, J/kg/K (plan: <= 6.9 for TACOT)."""
+    """|r_ab|/(T_b - T_a) per PATO interval, J/kg/K (accepted up to 6.9 for TACOT)."""
     out = []
     for a in range(len(Tn) - 1):
         dT = Tn[a + 1] - Tn[a]
@@ -251,7 +250,7 @@ STMT_RE = re.compile(r"^\s*(\S+)\s+(?:\S+\s+\[[^\]]*\]\s+)?([-+0-9.eE]+)\s*;")
 KEY_SCALAR = ("nSolidPhases", "eps_g_v", "eps_g_c")
 KEY_PHASE_RE = re.compile(r"^(rhoI|epsI|nPyroReac)\[(\d+)\]$")
 KEY_REAC_RE = re.compile(r"^(F|A|E|m|n|T|h)\[(\d+)\]\[(\d+)\]$")
-# plan 07 section 3.1: the permeability tensors, `K_v K_v [0 2 0 0 0 0 0] (xx xy xz yx yy yz zx zy zz);`
+# the permeability tensors, `K_v K_v [0 2 0 0 0 0 0] (xx xy xz yx yy yz zx zy zz);`
 TENSOR_RE = re.compile(r"^\s*(K_v|K_c)\s+\S+\s+\[[^\]]*\]\s+\(([^)]*)\)\s*;")
 
 
@@ -351,7 +350,7 @@ def build_constants(found, path):
 
 
 def write_pyrolysis_dat(path, name, const, provenance, eps_override=None, perm=None):
-    lines = ["// FUSS pyrolysis constants (plan 06 section 3.2 grammar): one `key value` per line,",
+    lines = ["// FUSS pyrolysis constants: one `key value` per line,",
              "// `//` comments allowed. Written by make_tacot_tables.py from",
              "// %s" % provenance,
              "// on %s%s" % (datetime.date.today().isoformat(),
@@ -372,7 +371,7 @@ def write_pyrolysis_dat(path, name, const, provenance, eps_override=None, perm=N
             for k in ("F", "A", "E", "m", "n", "T", "h"):
                 lines.append("%s[%d][%d] %s" % (k, i, j, rc[k]))
     if perm is not None:
-        # plan 07 section 3.1: permeability tensors in the mesh frame, nine components row-major [m2];
+        # permeability tensors in the mesh frame, nine components row-major [m2];
         # read only under gas-closure = type2, required there
         for key in ("K_v", "K_c"):
             lines.append("%s %s" % (key, " ".join("%g" % v for v in perm[key])))
@@ -402,7 +401,7 @@ def load_solid(path):
             die("%s: p-level %g has %d rows, p-level %g has %d" % (path, p, len(g), groups[0][0], len(ref)))
         for ra, rb in zip(ref, g):
             if ra[1:] != rb[1:]:
-                die("%s: the p-levels %g and %g differ at T = %g; refusing (plan 06 section 3.2)"
+                die("%s: the p-levels %g and %g differ at T = %g; refusing"
                     % (path, groups[0][0], p, ra[1]))
     Tn = [r[1] for r in ref]
     check_ascending(Tn, path)
@@ -541,11 +540,11 @@ def main():
     ap.add_argument("--out", required=True, help="output directory (a case's INPUT/, or the TACOT copy)")
     ap.add_argument("--material", default="TACOT", help="material name (ZONE label, `material` block)")
     g = ap.add_mutually_exclusive_group()
-    g.add_argument("--isothermal", action="store_true", help="plan 06 section 4.2 test tables")
+    g.add_argument("--isothermal", action="store_true", help="test tables")
     g.add_argument("--constant-gas-set", action="store_true", help=argparse.SUPPRESS)
     g.add_argument("--zero-emissivity", action="store_true",
                    help="copy PATO's TACOT directory with emissivity = 0 in virgin and char")
-    # plan 07 (section 4.1(b), 4.2, 4.3): the --isothermal SOLID tables beside a --constant-gas gas.dat,
+    # the --isothermal SOLID tables beside a --constant-gas gas.dat,
     # a solid cp override (1e12 freezes T while p relaxes) and an isotropic permeability override
     ap.add_argument("--solid-isothermal", action="store_true",
                     help="with --constant-gas: write the --isothermal solid tables (cp, k constant) beside the constant gas")
@@ -598,7 +597,7 @@ def main():
 
     mode = "isothermal" if args.isothermal else ("constant" if args.constant_gas else "tacot")
     if args.solid_isothermal and mode != "constant":
-        die("--solid-isothermal goes with --constant-gas (use --isothermal alone for the plan 06 set)")
+        die("--solid-isothermal goes with --constant-gas (use --isothermal alone for the isothermal set)")
     solid_iso = args.isothermal or args.solid_isothermal
     if args.cp_override is not None:
         if not solid_iso:
@@ -642,7 +641,7 @@ def main():
     print("  wrote %s" % ", ".join(os.path.join(out, f) for f in ("pyrolysis.dat", "virgin.dat", "char.dat", "gas.dat")))
     rs_v = residual_slopes(Tv, cv["cp"], cv["h"])
     rs_c = residual_slopes(Tc, cc["cp"], cc["h"])
-    print("  info: max |r_ab|/(T_b - T_a) = %.3f (virgin) %.3f (char) J/kg/K (plan: <= 6.9)" % (max(rs_v), max(rs_c)))
+    print("  info: max |r_ab|/(T_b - T_a) = %.3f (virgin) %.3f (char) J/kg/K (accepted up to 6.9)" % (max(rs_v), max(rs_c)))
 
     # ------------------------------------------------------------------ self-checks
     print("self-checks (%s):" % ("real TACOT datum checks" if mode == "tacot" else "structural checks, mode " + mode))
@@ -716,7 +715,7 @@ def main():
                        if is_int_valued(r[0]) and int(r[0]) % 25 == 0)
             chk.check(dmax == 0.0, "gas p=%s: h equals PATO's h at the 25 K nodes" % (FMT % p), "%r" % dmax)
     else:
-        # the identity gate 4.2 rests on: virgin/char h strings == gas h strings at equal T
+        # the isothermal-kinetics identity rests on: virgin/char h strings == gas h strings at equal T
         def h_strings(path, hcol):
             d = {}
             with open(path) as fh:
@@ -752,7 +751,7 @@ def main():
                 chk.check(cp_const, "solid-isothermal: cp = %g, k = 0.4 on every solid row" % ISO_CP_VAL[0], "")
     with open(os.path.join(out, "pyrolysis.dat")) as fh:
         txt = fh.read()
-    chk.check(("\nK_v " in txt) and ("\nK_c " in txt), "pyrolysis.dat carries K_v and K_c (plan 07)", "")
+    chk.check(("\nK_v " in txt) and ("\nK_c " in txt), "pyrolysis.dat carries K_v and K_c", "")
 
     sys.exit(1 if chk.fails else 0)
 

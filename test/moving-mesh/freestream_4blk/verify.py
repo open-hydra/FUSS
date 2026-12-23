@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Free-stream preservation on a moving mesh, four blocks  (plan 05 gate 5.1 on the
-2 x 2 split of ../freestream; plan 11 stage 2).
+Free-stream preservation on a moving mesh, four blocks (the 2 x 2 split of ../freestream).
 
     usage: verify.py [case_dir]        (default: the current directory)
 

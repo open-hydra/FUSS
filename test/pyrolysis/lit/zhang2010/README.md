@@ -33,8 +33,8 @@ compares with the three codes of the thesis, digitized from the vector figures
 
 The gas-flux window factors (0.95, 1.05) and the 30 s time window are in `expected.json`; they are not
 taken from the reference, and the reference's own peak range ([4.4893e-3, 4.5984e-3]) is not met: the
-FUSS peak, 4.369e-3, is mesh-converged (N050 and N100 agree to 1e-7) and 2.7 % below the lowest code
-(an open finding of plan 17). `FUSS_GATE_SELFTEST=1` zeroes every tolerance.
+FUSS peak, 4.369e-3, is mesh-converged (N050 and N100 agree to 1e-7) and 2.7 % below the lowest code,
+an open finding. `FUSS_GATE_SELFTEST=1` zeroes every tolerance.
 
 ## Run
 

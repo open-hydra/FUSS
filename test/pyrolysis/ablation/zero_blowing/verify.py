@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Plan 08 gate 3.1 (b): with lambda = 0 the blowing correction is off, beta = 1 EXACTLY.
+"""With lambda = 0 the blowing correction is off, beta = 1 EXACTLY.
 
 The case is the ATC 2.1 setup (atc2x306 of test/pyrolysis/tools/make_case.py, static mesh, no-char) with lambda = 0 on
 the 306 line, 2 s, the chemistry on throughout (the rhoeUeCH0 ramp 0.003 -> 0.3 over the first 0.1 s included).
 PATO's constantLambdaBlowingCorrectionModel returns 1 when lambda = 0, and so must FUSS on every face and output:
   (beta) beta == 1.0 bitwise in every seb.txt row
   (conv) the convective term equals rhoeUeCH0 (h_r - h_w), recomputed from the same row, to 1e-15 relative
-  (seb)  plan 08 section 3.2 on every row (abl_tools.seb_closure; (b) has no row to test with lambda = 0)
+  (seb)  the surface energy balance on every row (abl_tools.seb_closure; (b) has no row to test with lambda = 0)
 Usage: verify.py [case_dir]   Exit 0 on PASS, 1 on FAIL. FUSS_GATE_SELFTEST=1 sets the tolerances below zero.
 """
 import os

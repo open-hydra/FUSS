@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Gate 4.4 of plan 07: Ablation Test Case 2 chemistry-off under the type-2 (Darcy) closure against
-the same local PATO run as plan 06's gate 4.5, now with the pressure probed too.
+"""Ablation Test Case 2 chemistry-off under the type-2 (Darcy) closure against
+the same local PATO run as the type-1 case, now with the pressure probed too.
 
 The case is test/pyrolysis/ATC2-chemistryOff with [FUSS-Pyrolysis] gas-closure = type2 and
 [FUSS-Darcy] p-init = p-wall = 101325, solver tridiag, TACOT's permeability (K_v 1.6e-11, K_c
@@ -17,16 +17,16 @@ after its 0.1 s multiple. Accuracy of the interpolation, measured against probe 
 on (T) at the committed step (vnn 0.25; 10.5682 vs 10.5671 K), 1e-4 K at vnn 0.125 and 0.0625. Linear in time, the
 offset moved (T) by 0.05 K between those steps, against 3e-4 K of the solution itself.
 
-Checks (plan 17: one external code, so the T tolerance is the PATO - Amaryllis T spread of Ablation Test Case 2.1,
-P17-D4, from test/pyrolysis/ablation/ATC21/ref by tools/abl_tools.spread_atc21):
+Checks (one external code, so the T tolerance is the PATO - Amaryllis T spread of Ablation Test Case 2.1,
+from test/pyrolysis/ablation/ATC21/ref by tools/abl_tools.spread_atc21):
   (T)  max_{t = 0.1..60 s, 7 depths} |T_FUSS - T_PATO| <= the ATC 2.1 T spread
-  (acc, with --type1) the same maximum <= the type-1 run's own maximum, from the run given (plan 07 D4 and section 5:
-       removing the type-1 approximation must not make the answer worse)
+  (acc, with --type1) the same maximum <= the type-1 run's own maximum, from the run given (removing the type-1
+       approximation must not make the answer worse)
   (dir, with --type1) at the probe and time where that type-1 run's |T_FUSS - T_PATO| peaks, the type-2 value is
        smaller than that peak
   (p)  max_{t,probe} |dp_FUSS - dp_PATO| <= dp_tol_rel * max_{t,probe} dp_PATO, dp = p - p_w; dp_tol_rel = the T terms
-       of plan 07 section 4.4 (delta T/T + delta mu/mu + delta W/W = 8.4 % at delta T = 20 K, 850 K, scaled to delta T =
-       the ATC 2.1 T spread) + the ATC 2.1 mdot_g spread over PATO's mdot_g peak (P17-D13, option of the plan)
+       (delta T/T + delta mu/mu + delta W/W = 8.4 % at delta T = 20 K, 850 K, scaled to delta T =
+       the ATC 2.1 T spread) + the ATC 2.1 mdot_g spread over PATO's mdot_g peak
   (sign, with --type1 DIR = the type-1 run of test/pyrolysis/ATC2-chemistryOff on the same mesh)
        T_type2 - T_type1 <= SIGN_SLACK wherever T_PATO >= T_HOT (700 K): the gas storage makes type 2
        cooler at every hot probe (the exact 0-D shift is -1 K at 700 K, -2.2 K at 1000 K, -3 K at
@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import abl_tools  # noqa: E402
 
 DEPTHS_MM = [1, 2, 4, 8, 12, 16, 24]
-DP_T_TERMS_PER_K = (0.024 + 0.021 + 0.039) / 20.0   # plan 07 section 4.4: dT/T + dmu/mu + dW/W at dT = 20 K, 850 K
+DP_T_TERMS_PER_K = (0.024 + 0.021 + 0.039) / 20.0   # dT/T + dmu/mu + dW/W at dT = 20 K, 850 K
 P_WALL = 101325.0
 T_HOT = 700.0
 SIGN_SLACK = 0.05      # K: the -eps p gas-work term heats a cell by ~eps dp/(rho c) ~ 6e-3 K at dp = 2 kPa

@@ -1,14 +1,14 @@
-"""conv_rule.py -- the convergence rule of plan 17 part B (P17-D1), for the verifies of the exact-solution cases.
+"""conv_rule.py -- the convergence rule for the verifies of the exact-solution cases.
 
 A ladder of runs, coarsest first, each with its refinement measure r (cells, or 1/vnn) and its error e against the exact
 solution: pass = every rung's error below the coarser one's, and the observed order on the finest pair,
-log(e[-2] / e[-1]) / log(r[-1] / r[-2]), inside [BAND_LO p, BAND_HI p] for the scheme's expected order p (P17-D5).
+log(e[-2] / e[-1]) / log(r[-1] / r[-2]), inside [BAND_LO p, BAND_HI p] for the scheme's expected order p.
 No stored FUSS number enters. FUSS_GATE_SELFTEST=1 empties the band (the proven-red hook). Python 3.6, no numpy.
 """
 import math
 import os
 
-BAND_LO, BAND_HI = 0.8, 1.2      # P17-D5, option U20
+BAND_LO, BAND_HI = 0.8, 1.2
 
 
 def selftest():

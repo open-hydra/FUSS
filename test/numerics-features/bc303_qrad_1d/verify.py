@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate (plan 10, D14): BC 303's qrad must reach BOTH the flux and the wall output.
+"""BC 303's qrad must reach BOTH the flux and the wall output.
 
 The steady 1-D slab of generate.py has a closed form (T_w = 700 K, q_w = 4.0e4 W/m2,
 T linear between the faces). Two checks, one per dispatch site of BC 303:
@@ -12,10 +12,10 @@ T linear between the faces). Two checks, one per dispatch site of BC 303:
       with a second call of the BC routine, so this sees the output site.
 
 Tolerance. The run stops on residuotot = sqrt(sum dT^2) <= res-threshold x its first value
-(relative 1e-12 since plan 14 S9, upstream 0377da4: an absolute stop <= 3e-11 K per iteration;
+(relative 1e-12, upstream 0377da4: an absolute stop <= 3e-11 K per iteration;
 1e-10 K absolute before). The slowest error mode (Dirichlet-Robin, mu cot mu = -Bi, Bi =
 hL/k = 1, mu = 2.029) decays per iteration by dt lambda = vnn (mu/L)^2 /
-(1/dx^2 + 1/dy^2) = 5.1e-3 (vnn 1.0; 0.5 vnn with vnn 2.0 before plan 14 S7; IRS
+(1/dx^2 + 1/dy^2) = 5.1e-3 (vnn 1.0; 0.5 vnn with vnn 2.0 in an earlier version; IRS
 leaves the slowest mode untouched), so the error
 left is about 3e-11 / 5.1e-3 = 6e-9 K (2e-8 K at the former 1e-10); round-off and the 15-digit output are
 1e-12 K at 700 K. TOL_K = 1e-6 K keeps a 50x margin (the budget

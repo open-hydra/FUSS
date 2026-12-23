@@ -1,7 +1,7 @@
 """Exact solutions for the type-2 (Darcy) closure of FUSS (exact-solution benchmarks, 2026-10-10).
 
 Three problems, each with a closed form (a series or a similarity solution with one transcendental
-equation), chosen for the parts of the type-2 model that the plan-07 gates check only at steady
+equation), chosen for the parts of the type-2 model that the Darcy gates check only at steady
 state or not at all:
 
 1. pressure_transient_linear: transient gas pressure in a porous slab, small amplitude.

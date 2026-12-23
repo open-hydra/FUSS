@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Klinkenberg oracle of plan 07 (closed 2026-10-13): the sealed_profile cases with [FUSS-Darcy] klinkenberg = true.
+"""The Klinkenberg oracle (closed 2026-10-13): the sealed_profile cases with [FUSS-Darcy] klinkenberg = true.
 FUSS's form is thesis eq. 3.15, K_eff = K + (mu/p) B (B in m2/s; the literature's K (1 + beta/p) with beta in Pa is the
 same law with beta = mu B / K at constant mu). With Gamma = rho_g K_eff/mu the mass flux is -(W K/(R T mu)) (p + b) dp/dx,
 b = mu B / K, so p + b obeys the plain equation exactly:

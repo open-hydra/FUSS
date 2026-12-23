@@ -1,4 +1,4 @@
-# Reference data for the ATC1 gate (plan 06 section 4.4)
+# Reference data for the ATC1 gate
 
 - `FIAT_T.dat`, `FIAT_pyrolysisFront.dat`: copies of PATO 3.1's `tutorials/1D/AblationTestCase_1.0/data/ref/FIAT/{T,pyrolysisFront}`
   (the FIAT solution of Ablation Test Case 1; `T` columns `t, T(0 mm), T(1), T(2), T(4), T(8), T(16), T(50 mm)`, 0..60 s).

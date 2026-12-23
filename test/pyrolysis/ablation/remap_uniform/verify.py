@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Gate V2 (plan 08 section 2.9, stage C): a uniform type-2 slab receding at a forced rate stays uniform and loses exactly
+A uniform type-2 slab receding at a forced rate stays uniform and loses exactly
 what the receding face sweeps out.
 
     python3 verify.py RUN_DIR [--qs]      # --qs: the run had [FUSS-Darcy] quasi-steady = true
@@ -18,12 +18,12 @@ energy-budget.txt (every row) and bc306-state.dat:
               p's round-off times |G h_g| / E, about 4.5 at 300 K, so 5e-12 (6.8e-13 measured). chi <= 1e-14: they start
               at 0 and no reaction runs, but every remap returns F (1 - chi) to a few ulp, the clamp at 0 keeps the
               positive part, and that walk reaches 2e-15 in 50 steps.
-  (closed)    E_tot, M_s, M_g = X0 (L0 - s(t)) / L0 with s = SDOT t, to 1e-12 at every row (the plan's bound).
+  (closed)    E_tot, M_s, M_g = X0 (L0 - s(t)) / L0 with s = SDOT t, to 1e-12 at every row.
   (closure)   E_tot + E_abl = E0 and M_s + M_abl = M_s0 to 1e-12; the type-2 mass M_s + M_g + M_gas_out + M_abl + G_abl
               = M_s0 + M_g0 to 1e-13 of that total (M_gas_out carries the solve's flux round-off, ~1e-15 kg against a
               stored gas of 7e-4 kg, so the gas alone is judged by (closed)). Quasi-steady holds no stored gas but the
-              carry (the M_g column is then the equation-of-state gas, not a conserved quantity, as in plan 07's gate
-              4.1 b1): M_s + M_gas_out + M_abl + G_abl = M_s0 to 1e-13, and the swept carry G_abl, zero here but for the
+              carry (the M_g column is then the equation-of-state gas, not a conserved quantity, as in the
+              mass_balance_1d b1 case): M_s + M_gas_out + M_abl + G_abl = M_s0 to 1e-13, and the swept carry G_abl, zero here but for the
               ulp by which eta_st and eta_prev can differ, below 1e-13 of the swept equation-of-state gas.
   (recession) s_total of bc306-state.dat = SDOT t_end to 1e-13; the receding face's nodes at x = L0 - s_total to 1e-15 m.
 

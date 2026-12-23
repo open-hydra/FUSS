@@ -3,7 +3,7 @@
 #         FILE: test/run_restart_gate.sh
 #        USAGE: ./test/run_restart_gate.sh [-w WORKDIR] [-m NRANKS] [-c CASE[:HALF[:TOL[:FORMAT]]]]... [-b FUSS_BINARY]
 #  DESCRIPTION: A restarted run must reproduce a continuous one across the
-#               restart point (plan 05 section 6).
+#               restart point.
 #
 #               For each case it runs 2N iterations straight through, then N
 #               iterations followed by a restart for another N, and compares the
@@ -36,10 +36,10 @@
 #
 #                 pyrolysis/energy_audit  static mesh with the reaction state
 #                                    chi_* written to and read back from the
-#                                    solution file (plan 06 section 3.6); the
+#                                    solution file; the
 #                                    gate compares every chi_* column too.
-#                 pyrolysis/darcy/mass_balance_1d  the type-2 gas closure (plan 07,
-#                                    gate 4.1(b2), time-accurate): the gas
+#                 pyrolysis/darcy/mass_balance_1d  the type-2 gas closure
+#                                    (time-accurate): the gas
 #                                    pressure p_pg, the stored-gas state
 #                                    eta_st and the two history fields of the
 #                                    extrapolated coefficients (eta_prev,
@@ -67,10 +67,9 @@
 #                                    first leg's file with one unit added to the
 #                                    15th digit of T, chi_1, p_pg, T_prev or
 #                                    eta_prev: chi ends 0.7e-11 .. 1.9e-11
-#                                    apart (T 2e-12 .. 4e-12), on the stage-C
-#                                    and the stage-D binaries alike; the plain
+#                                    apart (T 2e-12 .. 4e-12) on two binaries alike; the plain
 #                                    restart is one more draw (6.6e-12 on
-#                                    stage C, 1.24e-11 on stage D). Its budget
+#                                    one, 1.24e-11 on the other). Its budget
 #                                    is 1e-10, a floor set from measured draws,
 #                                    not a physics budget: the argument "one
 #                                    Newton stop tolerance per restarted step,
@@ -88,13 +87,12 @@
 #                                    3.4e-7).
 #                 pyrolysis/darcy/heated0d_type2 in vtk raw  the same case
 #                                    written and restarted through the binary
-#                                    VTK files (field.vtm, vtk/*.vts; plan 14
-#                                    S9b): the restart there finds chi_* and
+#                                    VTK files (field.vtm, vtk/*.vts): the restart there finds chi_* and
 #                                    the four type-2 columns by name and
 #                                    refuses a file that does not carry them.
 #                                    Same fields, same budget as above.
-#                 pyrolysis/ablation/seb_closure  the ablating wall BC 306 (plan
-#                                    08): besides field.tec, each face's state
+#                 pyrolysis/ablation/seb_closure  the ablating wall BC 306:
+#                                    besides field.tec, each face's state
 #                                    in OUTPUT/bc306-state.dat -- the Newton
 #                                    start T_w, the Picard start beta, the
 #                                    lagged B'_pg, the recession and its rate --
@@ -108,8 +106,7 @@
 #                                    on a static mesh the Newton and Picard
 #                                    starts change the converged wall by
 #                                    nothing the field shows.
-#                 pyrolysis/ablation/ATC22  (plan 08 stage C, E-D10's
-#                                    atc22_restart) pyrolysis and the type-2
+#                 pyrolysis/ablation/ATC22  pyrolysis and the type-2
 #                                    gas on the RECEDING mesh with the SEB
 #                                    driving the recession: the receded mesh
 #                                    (field.tec), the reaction, gas and history
@@ -176,7 +173,7 @@ while test $# -gt 0; do
   esac
 done
 
-# -m N (plan 11): every leg runs the mpi preset's bin/FUSS-mpi on N ranks through Intel MPI's own
+# -m N: every leg runs the mpi preset's bin/FUSS-mpi on N ranks through Intel MPI's own
 # launcher, under timeout 900. -c runs only the cases named (path from the repo root, iterations per
 # half, tolerance), instead of the list below: the MPI restart gate is one multi-block case.
 SOLVE="./FUSS.sh -p 1 solve"
@@ -339,8 +336,8 @@ worst, ok = [], True
 compared = set()
 # Keys from the header itself, not a literal list: a misspelt literal would pass
 # silently. The pyrolysis state (chi_*) and the gas flux travel through the same
-# file (plan 06 section 3.6) and are compared whenever they are present; so
-# is the type-2 state (p_pg, eta_st, eta_prev, T_prev; plan 07). Under type 2
+# file and are compared whenever they are present; so
+# is the type-2 state (p_pg, eta_st, eta_prev, T_prev). Under type 2
 # the gas flux mdot_pg and the velocity u_pg_* are DERIVED from differences of
 # p (Darcy), and their round-trip floor is the 15-digit quantum of p over the
 # cell-to-cell difference: ~5e-12 on mass_balance_1d (dp_cell/p ~ 2e-4), ~1e-8
@@ -369,7 +366,7 @@ for key in keys + derived:
         scale = max((abs(v) for v in a[key]), default=0.0)
     if key.startswith("chi_") and scale < 1.0e-12:
         # a reaction advancement that never left round-off (frozen kinetics: the
-        # remap returns F (1 - chi) to a few ulp, plan 12's receding_front, 3e-15)
+        # remap returns F (1 - chi) to a few ulp, receding_front, 3e-15)
         # is a zero field: compared absolutely, as an all-zero field is
         scale = 0.0
     rel = d / scale if scale > 0.0 else d
@@ -395,7 +392,7 @@ PY
 )
   rc=$?
   printf '        %s\n' "$out"
-  # The ablating wall (BC 306, plan 08 section 2.3 R3): each face's recession, wall temperature (the Newton start),
+  # The ablating wall (BC 306, R3): each face's recession, wall temperature (the Newton start),
   # recession rate, blowing correction (the Picard start) and lagged B'_pg cross the restart in
   # OUTPUT/bc306-state.dat (17 digits). Compared column by column with the same relative budget, but for B'_pg
   # under type 2 while the chemistry is on: B'_pg = mdot_pg / (rhoeUeCH0 beta) is recomputed every step from the
@@ -452,12 +449,12 @@ if [ "${#ONLY[@]}" -gt 0 ]; then
 else
 run_case "test/steady-state/qvol_Plate"      200
 run_case "test/moving-mesh/receding/N040"    200
-# pyrolysis (plan 06): the reaction state chi_* must travel through the restart
+# pyrolysis: the reaction state chi_* must travel through the restart
 # file with T; the budget accumulators restart from zero by design and are not
 # compared. 100 iterations per half: the legs run to ~34 s of simulated time
 # (the case itself stops at 10 s; the time file holds 1644 K to 60 s).
 run_case "test/pyrolysis/energy_audit"       100
-# Darcy (plan 07 section 3.8): 4.1(b2) is time-accurate (quasi-steady = false),
+# Darcy (mass_balance_1d): time-accurate (quasi-steady = false),
 # so the gas pressure carries history across the restart; 200 steps per half
 # run to ~17 s, far past the case's own 2 s.
 run_case "test/pyrolysis/darcy/mass_balance_1d" 200
@@ -467,44 +464,44 @@ run_case "test/pyrolysis/darcy/mass_balance_1d" 200
 # 1.54e-11 apart at this N_half, a lost T_prev or eta_prev 2.7e-8 .. 3.4e-7
 TOL_H0D_T2=1.0e-10
 run_case "test/pyrolysis/darcy/heated0d_type2"  200 "$TOL_H0D_T2"
-# the same case through the binary VTK restart (plan 14 S9b): field.vtm must carry chi_* and the four type-2 columns
-# by name (a renamed chi_1 or T_prev is refused since S9b, accepted silently before)
+# the same case through the binary VTK restart: field.vtm must carry chi_* and the four type-2 columns
+# by name (a renamed chi_1 or T_prev is refused now, accepted silently before)
 run_case "test/pyrolysis/darcy/heated0d_type2"  200 "$TOL_H0D_T2" "vtk raw"
 # quasi-steady type 2 with threshold kinetics (2026-10-13): the gas the stages
 # released beyond the prediction waits in (eta_st - eta_prev) p_pg, all three
 # restart columns; 800 steps per half (~136 s each, inside the 300 s case) cross many cell fronts
 run_case "test/pyrolysis/lit/baum_atreya2007/qs_N100" 800
-# the ablating wall BC 306 on a static mesh (plan 08 stage A): the face state of bc306-state.dat (Newton and Picard
+# the ablating wall BC 306 on a static mesh: the face state of bc306-state.dat (Newton and Picard
 # starts, the lagged B'_pg) crosses the restart beside the type-2 fields. 300 steps per half (~1.02 s each) put the
 # restart in the 1-1.1 s switch-off ramp, so the second leg never solves with the chemistry on: beta and B'_pg stay
 # frozen at the values the file carried and must come back bitwise (a build that skips the read: rel 4e-2 and 1).
 # A restart inside the heating would recompute both from the pressure field, whose round-trip floor under type 2
 # is ~1e-10 (the derived mdot_pg below), and heal a lost state to ~1e-12 -- measured 2026-10-13, see the header.
 run_case "test/pyrolysis/ablation/seb_closure" 300
-# law = nodeshift (plan 08 stage B): the receded mesh travels in field.tec, the recession so far (s_total) and the
+# law = nodeshift: the receded mesh travels in field.tec, the recession so far (s_total) and the
 # resolved min-thickness in bc306-state.dat; 100 steps per half of the receding conjugate case
 run_case "test/moving-mesh/conjugate_receding" 100
-# pyrolysis on the receding mesh (plan 08 stage C): ATC 2.2's setup, 200 steps per half (~0.74 s each, inside the
+# pyrolysis on the receding mesh: ATC 2.2's setup, 200 steps per half (~0.74 s each, inside the
 # heating, the SEB driving the recession); the case is .slow for the physics suite, not here
 run_case "test/pyrolysis/ablation/ATC22" 200
-# the coupled ablating wall BC 307 (plan 08 stage D) standalone: its exchange values come from the TEST ONLY
+# the coupled ablating wall BC 307 standalone: its exchange values come from the TEST ONLY
 # coupled-env-file, its face state crosses the restart in bc306-state.dat as a 306 face's does
 run_case "test/pyrolysis/ablation/coupled307/run307" 100
-# a 2-D receding slab with the wall smoothing (plan 08 stage D): the receded, smoothed surface and the pyrolysis
+# a 2-D receding slab with the wall smoothing: the receded, smoothed surface and the pyrolysis
 # state cross the restart; 6 steps per half (~1 s steps, the case runs 20 s)
 run_case "test/pyrolysis/ablation/smoothing/w5" 6
-# pyrolysis across a block connection (plan 08 stage D, R5's type-2 variant): chi, p and the gas state of two blocks
+# pyrolysis across a block connection (R5's type-2 variant): chi, p and the gas state of two blocks
 # cross the restart; 50 steps per half
 run_case "test/moving-mesh/conjugate_receding_t2" 50
-# the wall state a receding face sweeps out (plan 12 section D): Tw_prev crosses the restart in bc306-state.dat, and
+# the wall state a receding face sweeps out: Tw_prev crosses the restart in bc306-state.dat, and
 # the next step sweeps the solid at it; 140 steps per half of the 280-step front (a restart that loses Tw_prev
 # sweeps the surface cell's T at its first step: T 1.6e-4 relative, T_w 0.12 K)
 run_case "test/pyrolysis/ablation/receding_front/front" 140
 
-# A two-level multigrid restart (plan 10 D15). Only level 1 reads the restart file, and every level used to take
+# A two-level multigrid restart. Only level 1 reads the restart file, and every level used to take
 # its start time and iteration from its own IOfield, which nothing assigns above level 1: a restarted two-level run
 # numbered its iterations from 1 again (measured 2026-10-15 on 2982fc7: 30050 -> 1). Its fields cannot be compared
-# with a continuous run -- since plan 14 S6 a restart goes on at the grid level of its solution (upstream 34b48cb), the
+# with a continuous run -- a restart now goes on at the grid level of its solution (upstream 34b48cb), the
 # fine one here -- so this checks the numbering: after the coarse + fine iterations of leg 1 and the fine ones of leg 2
 # the iteration column of residual-history.dat runs 1 .. coarse + 2*fine without a
 # break, and field.tec's SOLUTIONTIME is -(coarse + 2*fine). $2 = coarse iterations, $3 = fine iterations per leg.

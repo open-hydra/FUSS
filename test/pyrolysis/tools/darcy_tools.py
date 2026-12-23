@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Readers shared by the verify.py scripts of test/pyrolysis/darcy (plan 07): the Tecplot BLOCK field
+"""Readers shared by the verify.py scripts of test/pyrolysis/darcy: the Tecplot BLOCK field
 file, OUTPUT/darcy.txt, OUTPUT/energy-budget.txt, the case's gas constants and permeability, and the
 lagged Darcy coefficient Gamma = p W K/(R T mu) FUSS assembles its face fluxes with. Python 3.6, no numpy."""
 import json
@@ -88,7 +88,7 @@ def read_budget(path):
 
 
 def gas_constants(case):
-    """(W, mu, h) of the first row of INPUT/gas.dat (the constant synthetic gas of plan 07's cases)."""
+    """(W, mu, h) of the first row of INPUT/gas.dat (the constant synthetic gas of these cases)."""
     zone = None
     for line in open(os.path.join(case, "INPUT", "gas.dat")):
         if line.startswith("ZONE"):
@@ -125,7 +125,7 @@ def gamma(p, T, W, mu, K):
 
 
 def exact_profile(x, L, pw, pi, T, W, mu, K):
-    """plan 07 section 4.2: p^2 = p_w^2 + (pi R T mu/(W K)) (L^2 - x^2)"""
+    """The analytic steady profile: p^2 = p_w^2 + (pi R T mu/(W K)) (L^2 - x^2)"""
     a = pi * R_UNIV * T * mu / (W * K)
     return math.sqrt(pw * pw + a * (L * L - x * x))
 

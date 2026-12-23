@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Receding-surface conduction on a translating mesh, four blocks  (plan 05 gate
-5.3 on the 4 x 1 split of ../receding/N080; plan 11 stage 2).
+Receding-surface conduction on a translating mesh, four blocks (the 4 x 1 split of ../receding/N080).
 
     usage: verify.py [case_dir]        (default: the current directory)
 
@@ -209,7 +208,7 @@ def main():
 
     print()
     print("=" * 74)
-    print(" RECEDING-SURFACE CONDUCTION ON A TRANSLATING MESH, %d BLOCKS (gate 5.3)" % len(zones))
+    print(" RECEDING-SURFACE CONDUCTION ON A TRANSLATING MESH, %d BLOCKS" % len(zones))
     print("=" * 74)
     print("  alpha            %.6e m2/s" % ALPHA)
     print("  recession rate   %.6e m/s" % VEL)

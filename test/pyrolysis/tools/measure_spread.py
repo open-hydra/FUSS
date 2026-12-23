@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-measure_spread.py -- PATO-vs-FIAT spread on AblationTestCase_1.0, the budget of plan 06 gate 4.4.
+measure_spread.py -- PATO-vs-FIAT spread on AblationTestCase_1.0, the budget of the ATC1 gate.
 
-Implements plan 06 section 4.4 ("Budget rule"): the budget of the FUSS-vs-FIAT comparison is
+The budget rule: the budget of the FUSS-vs-FIAT comparison is
 1.5 x the maximum |T_PATO - T_FIAT| over 0..60 s and the six non-surface probes, measured on a
 local PATO 3.1 run of tutorials/1D/AblationTestCase_1.0 (the surface column is the Dirichlet
 input and is not gated).
@@ -20,7 +20,7 @@ FIAT/T (data/ref/FIAT/T): no header, 61 rows t = 0..60 s, 8 columns
     t, T(0 mm surface), T(1), T(2), T(4), T(8), T(16), T(50 mm back face).
 "Column n" below means the n-th DATA column after the time column.
 
-Pairing (plan 06 section 4.4, established empirically 2026-09-15 and confirmed by the tutorial's
+Pairing (established empirically 2026-09-15 and confirmed by the tutorial's
 plot.py): FIAT col 1 <-> Ta_surfacePatch col 1 (surface); FIAT cols 2-5 <-> Ta_plot cols 1-4
 (1, 2, 4, 8 mm); FIAT col 6 <-> Ta_plot col 6 (16 mm); FIAT col 7 <-> Ta_surfacePatch col 2
 (back face). PATO is interpolated linearly in time onto FIAT's 1 s grid.

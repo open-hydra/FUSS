@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Gate 4.2 of plan 07: the analytic steady pressure profile and its order of convergence.
+"""The analytic steady pressure profile and its order of convergence.
 
 Sealed at x = 0, p = p_w at x = L, constant pi, T, mu, W and K: with Gamma proportional to p the
 steady equation is linear in p^2, p^2(x) = p_w^2 + (pi R T mu/(W K)) (L^2 - x^2). The solid cp of
-1e12 freezes T; each material step is one Picard iteration on the lagged Gamma(p) (plan 07
-section 3.3 lags the coefficient, so a single step would give the linear parabola, not this field).
+1e12 freezes T; each material step is one Picard iteration on the lagged Gamma(p) (lagging
+the coefficient means a single step would give the linear parabola, not this field).
 
 Checks over the grids N020 N040 N080 N160 (OUTPUT/field.tec, OUTPUT/darcy.txt of each):
   (a) stationarity: the last step's dp_last <= TOL_STAT (1e-10: a last Picard increment of at most ~1e-10
       relative; the line solve's own round-off floor is ~5e-13 at 160 cells, measured) and the run reached
-      its step cap exactly (since plan 14 S9 the cap is the stop: upstream 0377da4 ends no time-accurate run on
+      its step cap exactly (upstream 0377da4 ends no time-accurate run on
       the residual; the cap is the row of the former stop sqrt(sum((p - p^n)/p-ref)^2) <= 1e-10)
   (b) max |T - T0| <= 1e-6 K on every grid
   (c) the L-inf error of p against the exact profile decreases monotonically
@@ -55,7 +55,7 @@ def main():
         drows = dt.read_darcy(os.path.join(case, "OUTPUT", "darcy.txt"))
         cap = int(dt.ini_value(case, "iter-threshold"))
         stat = drows[-1][5]
-        stopped = abs(len(drows) - cap) <= tol_cap   # the run reached its cap: the stop since plan 14 S9 (upstream 0377da4)
+        stopped = abs(len(drows) - cap) <= tol_cap   # the run reached its cap: the stop is upstream 0377da4
         good = stat <= tol_stat and stopped and dT <= tol_t
         ok &= good
         errs.append(err)

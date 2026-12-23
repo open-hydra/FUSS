@@ -73,7 +73,7 @@
 #                                        site reverted the interior moves 11.65 K and
 #                                        the identity still closes). Red on 6cad426
 #                                        (residual = qrad). 200 iterations.
-#                 bc303_qrad_1d         -- (plan 10 D14) a 1-D slab with a closed form
+#                 bc303_qrad_1d         -- a 1-D slab with a closed form
 #                                        (T_w = 700 K, q_w = 4e4 W/m2): the interior
 #                                        to 1e-6 K sees the FLUX site (48.75 K with
 #                                        it reverted), the wall output's Tw, qw see
@@ -86,15 +86,15 @@
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
-#                 pyrolysis   -- plan 06 phase 2, six sub-checks: kinetics_isothermal
+#                 pyrolysis   -- six sub-checks: kinetics_isothermal
 #                                T0700/T0900/T1200 (closed-form chi, 1e-8; T exact),
 #                                energy_audit (energy and solid-mass balances 1e-10,
-#                                independent state sum, vnn 0.25/0.125/0.0625 (0.5/0.25/0.125 before plan 14 S7) first-order
+#                                independent state sum, vnn 0.25/0.125/0.0625 (0.5/0.25/0.125 in an earlier version) first-order
 #                                refinement, the no-kinetics variant exact zeros, 1 vs
 #                                FUSS_GATE_P8_THREADS threads byte-identical), ATC1 vs FIAT, and
 #                                ATC2-chemistryOff vs the bundled PATO zero-emissivity
 #                                run (or $FUSS_PATO_ATC2_OUT). ~3 min at -p 1.
-#                 darcy_*     -- plan 07 phase 2b (gas-closure = type2), cases under
+#                 darcy_*     -- gas-closure = type2, cases under
 #                                test/pyrolysis/darcy/: sealed_nosource (p stays p-init
 #                                exactly, zero flux), mass_balance_1d (steady face fluxes
 #                                pi x: b2 time-accurate 1e-6, b1 quasi-steady sedded copy
@@ -126,11 +126,11 @@
 #                                stable at the nominal vnn of RK3/RK2/euler and second order at 0.9 x it
 #                                on seven meshes (k ratio 20/100, cells 5 x larger on either side, 2-D),
 #                                one block = the block cut at the interface (type 2). ~1 min at -p 1.
-#                 ablation_*  -- plan 08 and 12, the ablating walls 306/307, cases under
+#                 ablation_*  -- the ablating walls 306/307, cases under
 #                                test/pyrolysis/ablation/: zero_blowing, seb_closure,
 #                                306_static, atc21, nodeshift_inert, remap_uniform, atc22,
 #                                atc23, coupled307, smoothing, receding_front.
-#                 periodic_*  -- plan 14 S9d Part B, periodic faces (201): periodic_motion,
+#                 periodic_*  -- periodic faces (201): periodic_motion,
 #                                periodic_receding, periodic_darcy.
 #                 bench_dt_ladder_be -- the backward-Euler legs of the pressure step's time ladders: the
 #                                linear transient (pressure_transient N320, D/alpha 40960, dp 1 Pa), the
@@ -485,7 +485,7 @@ gate_bc303_qrad () {
 }
 
 # ---------------------------------------------------------------------------
-# bc303_qrad_1d (plan 10 D14; verify.py imports the closed form from
+# bc303_qrad_1d (verify.py imports the closed form from
 # generate.py, so both are copied). Selftest: the staged bc.txt carries qrad
 # 1.01e4 while verify.py keeps 1e4 -- the input reaching the flux must move the
 # answer (T_w by 0.5 K), so the gate fails on physics, not on a tolerance.
@@ -510,7 +510,7 @@ gate_bc303_qrad_1d () {
 }
 
 # ---------------------------------------------------------------------------
-# radiation_equilibrium (plan 10 D12; plan 04 item 4's `Tref == T` test). radiative_Rod
+# radiation_equilibrium (the `Tref == T` test). radiative_Rod
 # with the BC 304 reference temperature set to 1000 K, its initial and face-1 (302)
 # temperature: the exact state is 1000 K everywhere with no flux, and the BC's wall
 # iteration sits exactly on its removable singularity (T_wall^4 - Tref^4)/(T_wall -
@@ -568,7 +568,7 @@ PY
 }
 
 # ---------------------------------------------------------------------------
-# pyrolysis (plan 06 phase 2). One PASS/FAIL line for the group; the per-case
+# pyrolysis. One PASS/FAIL line for the group; the per-case
 # verify logs sit under $WORK/pyrolysis/. The energy_audit variants are made
 # from the STAGED copy (vnn sedded, the reaction lines dropped from
 # pyrolysis.dat), so the gate never needs PATO or the table generator.
@@ -578,7 +578,7 @@ gate_pyrolysis () {
   rm -rf "$dest"; mkdir -p "$dest"
   KEYNUM=""
 
-  # 4.2 isothermal kinetics against the closed-form propagator
+  # Isothermal kinetics against the closed-form propagator
   for sub in T0700 T0900 T1200; do
     stage "$base/kinetics_isothermal/$sub" "$dest/$sub"
     solve "$dest/$sub" "$NTHREADS"; rc=$?
@@ -589,11 +589,11 @@ gate_pyrolysis () {
   done
   local chi_err; chi_err=$(grep -F -m1 'max |chi' "$dest/T1200/verify.log" | awk '{print $6}')
 
-  # 4.3 energy audit: the case, two vnn refinements, the no-kinetics variant, P8THREADS threads
+  # Energy audit: the case, two vnn refinements, the no-kinetics variant, P8THREADS threads
   stage "$base/energy_audit" "$dest/energy_audit"
   solve "$dest/energy_audit" "$NTHREADS"; rc=$?
   if [ "$rc" -ne 0 ]; then KEYNUM="energy_audit: solver exit $rc  (see $dest/energy_audit/run.log)"; return 1; fi
-  for v in 0.125 0.0625; do   # the 0.25 / 0.125 refinements of the convention before plan 14 S7 (vnn halved)
+  for v in 0.125 0.0625; do   # the 0.25 / 0.125 refinements of an earlier convention (vnn halved)
     stage "$base/energy_audit" "$dest/energy_audit_vnn$v"
     sed -i "s/^vnn = .*/vnn = $v/" "$dest/energy_audit_vnn$v/input.ini"
     solve "$dest/energy_audit_vnn$v" "$NTHREADS"; rc=$?
@@ -628,10 +628,10 @@ PYNOKIN
   fi
   local ebal; ebal=$(grep -F -m1 '(i)' "$dest/energy_audit/verify.log" | awk '{print $5}')
 
-  # 4.6-4.8 exact-solution gates of the verification record 2026-10-08: adiabatic 0-D decomposition and
+  # Exact-solution gates: adiabatic 0-D decomposition and
   # heated 0-D decomposition against the exact type-1 ODE (tools/ode0d.py), pure conduction on the ATC1 mesh
   # against the exact slab series (tools/slab_series.py)
-  # the two 0-D cases on the ladder vnn, vnn/2, vnn/4 of the case's own vnn (plan 17 P17-D1, the convergence rule)
+  # the two 0-D cases on the ladder vnn, vnn/2, vnn/4 of the case's own vnn (the convergence rule)
   local sub src name v lad d
   for sub in adiabatic0d/T1000 heated0d; do
     src="$base/$sub"; name=$(echo "$sub" | tr / _)
@@ -650,7 +650,7 @@ PYNOKIN
       KEYNUM="$sub: $(grep -E -m1 'FAIL' "$dest/$name/verify.log" | sed 's/^ *//')"; return 1
     fi
   done
-  # conduction against the slab series on the ladder of 50, 100, 200 cells (plan 17 P17-D1): 100 is the committed
+  # conduction against the slab series on the ladder of 50, 100, 200 cells: 100 is the committed
   # graded100, 50 and 200 come from make_case.py with the arguments that write it
   local n cdir cl=()
   for n in 50 100 200; do
@@ -673,19 +673,19 @@ PYNOKIN
   ht0=$(grep -F -m1 'max |T - T_or1| [K]' "$dest/heated0d/verify.log" | grep -o 'finest pair [0-9.eE+-]*' | awk '{print $NF}')
   cnd=$(grep -F -m1 '(a) max |T - exact|' "$dest/conduction_graded100/verify.log" | grep -o 'finest pair [0-9.eE+-]*' | awk '{print $NF}')
 
-  # 4.4 ATC1 against FIAT (bundled)
+  # ATC1 against FIAT (bundled)
   stage "$base/ATC1" "$dest/ATC1"
   solve "$dest/ATC1" "$NTHREADS"; rc=$?
   if [ "$rc" -ne 0 ]; then KEYNUM="ATC1: solver exit $rc  (see $dest/ATC1/run.log)"; return 1; fi
   if ! python3 "$base/ATC1/verify.py" "$dest/ATC1" > "$dest/ATC1/verify.log" 2>&1; then
     KEYNUM="ATC1: $(grep -E -m1 'FAIL|ATC1 gate:' "$dest/ATC1/verify.log" | sed 's/^ *//')"; return 1
   fi
-  # the gate is FUSS against PATO with the PATO-FIAT spread as tolerance (plan 17); FIAT itself is informational
+  # the gate is FUSS against PATO with the PATO-FIAT spread as tolerance; FIAT itself is informational
   local atc1 atc1f
   atc1=$(grep -F -m1 'ATC1 gate:' "$dest/ATC1/verify.log" | sed -E 's/.*T_PATO\| = ([0-9.]+) K.*spread ([0-9.]+) K.*/\1 K (spread \2 K)/')
   atc1f=$(grep -F -m1 'max over the six probes vs FIAT' "$dest/ATC1/verify.log" | awk -F': ' '{print $2}' | awk '{print $1}')
 
-  # 4.5 ATC2-chemistryOff against PATO ($FUSS_PATO_ATC2_OUT, else the bundled ref/)
+  # ATC2-chemistryOff against PATO ($FUSS_PATO_ATC2_OUT, else the bundled ref/)
   stage "$base/ATC2-chemistryOff" "$dest/ATC2-chemistryOff"
   solve "$dest/ATC2-chemistryOff" "$NTHREADS"; rc=$?
   if [ "$rc" -ne 0 ]; then KEYNUM="ATC2-chemistryOff: solver exit $rc  (see $dest/ATC2-chemistryOff/run.log)"; return 1; fi
@@ -700,8 +700,8 @@ PYNOKIN
 }
 
 # ---------------------------------------------------------------------------
-# darcy (plan 07 phase 2b, gas-closure = type2): one gate per verification
-# group of plan 07 section 4, cases under test/pyrolysis/darcy/. Every
+# darcy (gas-closure = type2): one gate per verification
+# group, cases under test/pyrolysis/darcy/. Every
 # verify.py there honours FUSS_GATE_SELFTEST=1 (tolerances to 0 or below).
 # ---------------------------------------------------------------------------
 DARCY="$ROOT/test/pyrolysis/darcy"
@@ -713,7 +713,7 @@ darcy_verify () {
   python3 "$vpy" "$dest" "$@" > "$dest/verify$name.log" 2>&1
 }
 
-# 4.1 (a) sealed, no source: p stays p-init exactly, zero flux and velocity
+# Sealed, no source: p stays p-init exactly, zero flux and velocity
 gate_darcy_sealed_nosource () {
   local src="$DARCY/sealed_nosource" dest="$WORK/darcy_sealed_nosource" rc
   stage "$src" "$dest"
@@ -724,7 +724,7 @@ gate_darcy_sealed_nosource () {
   return $rc
 }
 
-# 4.1 (b) steady gas mass balance on a 1-D line: (b2) the case as committed,
+# Steady gas mass balance on a 1-D line: (b2) the case as committed,
 # time-accurate; (b1) its staged copy with quasi-steady = true
 gate_darcy_mass_balance_1d () {
   local src="$DARCY/mass_balance_1d" dest="$WORK/darcy_mass_balance_1d" rc v b1 b2
@@ -743,7 +743,7 @@ gate_darcy_mass_balance_1d () {
   return 0
 }
 
-# 4.2 analytic steady pressure profile on four grids, observed order >= 1.9
+# Analytic steady pressure profile on four grids, observed order >= 1.9
 gate_darcy_sealed_profile () {
   local src="$DARCY/sealed_profile" dest="$WORK/darcy_sealed_profile" rc g
   rm -rf "$dest"; mkdir -p "$dest"
@@ -758,7 +758,7 @@ gate_darcy_sealed_profile () {
   return $rc
 }
 
-# Klinkenberg oracle (plan 07, closed 2026-10-13): the sealed_profile grids with
+# Klinkenberg oracle: the sealed_profile grids with
 # [FUSS-Darcy] klinkenberg = true and B_v = B_c = B I, B = b K/mu, b = p_w/2;
 # p + b then obeys the plain equation, (p+b)^2 = (p_w+b)^2 + (pi R T mu/(W K))(L^2 - x^2)
 gate_darcy_klinkenberg () {
@@ -794,7 +794,7 @@ PY
   return $rc
 }
 
-# 4.3 orthotropic permeability: |u_y|/|u_x| = K_yx/K_xx in every cell; the red
+# Orthotropic permeability: |u_y|/|u_x| = K_yx/K_xx in every cell; the red
 # control (K diagonal, written into the staged copy) must give u_y = 0 to the
 # solver tolerance
 gate_darcy_tensor_linear_2d () {
@@ -840,11 +840,11 @@ PYCTRL
   return 0
 }
 
-# 4.1 (d) the two 0-D decompositions under type 2 against the exact type-2 ODE
+# The two 0-D decompositions under type 2 against the exact type-2 ODE
 gate_darcy_0d () {
   local dest="$WORK/darcy_0d" rc sub ad ht v lad d fs vad vht
   rm -rf "$dest"; mkdir -p "$dest"
-  # each case on three successive halvings of its own vnn, by the convergence rule with p = 2 (plan 17 P17-D1, D7):
+  # each case on three successive halvings of its own vnn, by the convergence rule with p = 2:
   # heated0d_type2 on vnn, vnn/2, vnn/4; adiabatic0d_type2 on vnn/4, vnn/8, vnn/16, because on its first two halvings
   # the T error does not yet fall (outside the asymptotic range)
   for sub in adiabatic0d_type2 heated0d_type2; do
@@ -875,7 +875,7 @@ gate_darcy_0d () {
   return 0
 }
 
-# 4.4 ATC2-chemistryOff under type 2 against the bundled PATO run (T and p
+# ATC2-chemistryOff under type 2 against the bundled PATO run (T and p
 # probed), and against the type-1 case on the same mesh (the sign check)
 gate_darcy_atc2_chemistry_off () {
   local dest="$WORK/darcy_atc2_chemistry_off" rc
@@ -1035,7 +1035,7 @@ bench_ladder () {
   return $rc
 }
 
-# exact transient Darcy pressure (frozen T): 2nd order in space at vnn 0.25 (0.5 before plan 14 S7)
+# exact transient Darcy pressure (frozen T): 2nd order in space at vnn 0.25 (0.5 in an earlier version)
 gate_bench_pressure_transient () { bench_ladder pressure_transient bench_pressure_transient 20 40 80; }
 
 # trbdf2_key INI -- `[FUSS-Darcy] time-scheme = tr-bdf2` in a deck: inserted right after its one [FUSS-Darcy] header,
@@ -1606,11 +1606,11 @@ gate_bench_zhang2010 () {
 }
 
 # ---------------------------------------------------------------------------
-# ablation (plan 08, the ablating wall BC 306), cases under test/pyrolysis/ablation/
+# ablation (the ablating wall BC 306), cases under test/pyrolysis/ablation/
 # ---------------------------------------------------------------------------
 ABL="$ROOT/test/pyrolysis/ablation"
 
-# 3.3 Ablation Test Case 2.1: BC 306 on a static mesh against the bundled PATO run (movingMesh no)
+# Ablation Test Case 2.1: BC 306 on a static mesh against the bundled PATO run (movingMesh no)
 gate_ablation_atc21 () {
   local dest="$WORK/ablation_atc21" rc
   stage "$ABL/ATC21" "$dest"
@@ -1622,7 +1622,7 @@ gate_ablation_atc21 () {
   return $rc
 }
 
-# plan 08 section 3.6: the wall smoothing (smoothing-width, thesis Eq. 5.1) damps the period-4 node mode of the
+# The wall smoothing (smoothing-width, thesis Eq. 5.1) damps the period-4 node mode of the
 # recession of a 2-D slab by its transfer factor (theory 5; the gate asks >= 4.5); the same slab cut into two blocks
 # (101 faces at x = 0.1 m) must give the one-block surface: the windows cross the seam
 gate_ablation_smoothing () {
@@ -1637,8 +1637,8 @@ gate_ablation_smoothing () {
   return $rc
 }
 
-# plan 08 section 3.5 (ii), FUSS standalone: BC 307 fed by the TEST ONLY coupled-env-file reproduces BC 306 with
-# lambda 0 and the same values byte for byte (one SEB routine, two input paths). Plan 12: the file's per-face blocks
+# FUSS standalone: BC 307 fed by the TEST ONLY coupled-env-file reproduces BC 306 with
+# lambda 0 and the same values byte for byte (one SEB routine, two input paths). The file's per-face blocks
 # (`// face b i j k f`, hydra's env-dump replayed) on four copies of run307 (faces/, verify_faces.py): identical blocks
 # = the one table byte for byte, the blocks' order is immaterial, each face takes its own block, swapped blocks mirror
 # the solution.
@@ -1661,8 +1661,8 @@ gate_ablation_coupled307 () {
   [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ]
 }
 
-# plan 08 section 3.3, stage C: ATC 2.2 and 2.3 on the receding mesh (law nodeshift) against PATO at 0.5 ms; T at the
-# fixed depths, the fronts and the recession from the field files (X-D4), the budgets' swept-out columns, the SEB
+# ATC 2.2 and 2.3 on the receding mesh (law nodeshift) against PATO at 0.5 ms; T at the
+# fixed depths, the fronts and the recession from the field files, the budgets' swept-out columns, the SEB
 gate_ablation_atc2x_receding () {
   local name=$1 dest="$WORK/ablation_$1" rc
   stage "$ABL/$2" "$dest"
@@ -1676,7 +1676,7 @@ gate_ablation_atc2x_receding () {
 gate_ablation_atc22 () { gate_ablation_atc2x_receding atc22 ATC22; }
 gate_ablation_atc23 () { gate_ablation_atc2x_receding atc23 ATC23; }
 
-# 3.1 (a): a 306 face whose env keeps the chemistry off, on tables with zero emissivity and absorptivity, hands the
+# A 306 face whose env keeps the chemistry off, on tables with zero emissivity and absorptivity, hands the
 # face to the BC 303 kernel: every output but the wall files is byte-identical to a run of the unmodified 303 case,
 # under both gas closures (type 2 also checks that bc%Tw_face and bc%pw reach the Darcy path)
 gate_ablation_306_static () {
@@ -1708,7 +1708,7 @@ gate_ablation_306_static () {
   return 0
 }
 
-# 3.1 (b): lambda = 0 gives beta = 1 bitwise and the bare convective term rhoeUeCH0 (h_r - h_w)
+# lambda = 0 gives beta = 1 bitwise and the bare convective term rhoeUeCH0 (h_r - h_w)
 gate_ablation_zero_blowing () {
   local dest="$WORK/ablation_zero_blowing" rc
   stage "$ABL/zero_blowing" "$dest"
@@ -1719,7 +1719,7 @@ gate_ablation_zero_blowing () {
   return $rc
 }
 
-# 3.2: the surface energy balance closes on every row (chemistry on, the ramp, chemistry off) and beta sits at the
+# The surface energy balance closes on every row (chemistry on, the ramp, chemistry off) and beta sits at the
 # Picard's closed-form fixed point zeta/(e^zeta - 1)
 gate_ablation_seb_closure () {
   local dest="$WORK/ablation_seb_closure" rc
@@ -1731,7 +1731,7 @@ gate_ablation_seb_closure () {
   return $rc
 }
 
-# plan 08 section 2.3 R5: a block receding (law nodeshift) beside a static one across an unequal-spacing 101 interface;
+# R5: a block receding (law nodeshift) beside a static one across an unequal-spacing 101 interface;
 # the interface stays conservative only if the ghost metrics are rebuilt after every move -- the red control skips that
 gate_conjugate_receding () {
   local src="$ROOT/test/moving-mesh/conjugate_receding" dest="$WORK/conjugate_receding" rc rcr
@@ -1742,12 +1742,12 @@ gate_conjugate_receding () {
   stage "$src" "$dest/stale"
   sed -i 's/^law = nodeshift$/law = nodeshift\nskip-bc-metrics-refresh = true/' "$dest/stale/input.ini"
   solve "$dest/stale" "$NTHREADS"
-  # One flux per face (upstream f6b05b8, plan 14 S7): both records of a face carry the opposite shares of ONE evaluation,
+  # One flux per face (upstream f6b05b8): both records of a face carry the opposite shares of ONE evaluation,
   # so (pair) is an identity, stale metrics or not. The red control asks instead that stale metrics MOVE the interface
   # flux; that the refreshed metrics are the right ones is the restart gate's job (run_restart_gate.sh: the restart
   # recomputes every metric at set-up from the moved mesh and must reproduce the continuous run to 1e-11).
   # stale_min: the (pair) identity's own a-priori floor, 1e-12 of q_scale (verify.py): stale metrics must move the
-  # interface flux by more than the round-off that identity allows (plan 17; the measured 8.523e-8 of S7b is not a bound)
+  # interface flux by more than the round-off that identity allows (the measured 8.523e-8 is not a bound)
   local stale_min=1e-12 dq
   dq=$(python3 - "$dest/refresh" "$dest/stale" <<'PY'
 import sys
@@ -1772,7 +1772,7 @@ PY
   return $rc
 }
 
-# plan 08 section 2.9 V1: a 306 face that cannot recede (chemistry off) under law = nodeshift skips every cell of the
+# A 306 face that cannot recede (chemistry off) under law = nodeshift skips every cell of the
 # remap, so it must reproduce the static run byte for byte -- every field, probe, wall, seb and darcy file; the energy
 # budget's first 8 columns (nodeshift adds E_abl M_abl G_abl) and bc306-state.dat but its min-thickness line
 gate_ablation_nodeshift_inert () {
@@ -1806,7 +1806,7 @@ gate_ablation_nodeshift_inert () {
   return 0
 }
 
-# plan 08 section 2.9 V2: a uniform type-2 slab (TACOT, 300 K: no reaction runs, the reactive masses are carried)
+# A uniform type-2 slab (TACOT, 300 K: no reaction runs, the reactive masses are carried)
 # receding at a forced rate stays uniform and loses exactly what the face sweeps out, stored gas and quasi-steady
 gate_ablation_remap_uniform () {
   local dest="$WORK/ablation_remap_uniform" rc rq v
@@ -1823,10 +1823,10 @@ gate_ablation_remap_uniform () {
   [ "$rc" -eq 0 ] && [ "$rq" -eq 0 ]
 }
 
-# plan 12 section D (P-D3's exact case): a receding ablating wall sweeps out the WALL state. Under a constant absorbed
+# A receding ablating wall sweeps out the WALL state. Under a constant absorbed
 # flux the line settles at T_w* = T_inf + q/(rho c sdot) = 1300 K (a cell-state sweep: 1500 K), every step's swept
 # energy follows the reported T_w, a numpy replica of the scheme matches FUSS to round-off; both Robin twins, the
-# pyrolysis remap and the legacy one, sweep the wall state (plan 12 U19); the type-2 run sweeps (T_w, p_w)
+# pyrolysis remap and the legacy one, sweep the wall state; the type-2 run sweeps (T_w, p_w)
 gate_ablation_receding_front () {
   local dest="$WORK/ablation_receding_front" rc r2 r
   for r in front twin_pyro twin_legacy t2; do stage "$ABL/receding_front/$r" "$dest/$r"; done
@@ -1842,7 +1842,7 @@ gate_ablation_receding_front () {
   [ "$rc" -eq 0 ] && [ "$r2" -eq 0 ]
 }
 
-# plan 08 section 2.9 (3): R5's type-2 variant -- pyrolysis across an unequal-spacing 101 interface; the two sides
+# R5's type-2 variant -- pyrolysis across an unequal-spacing 101 interface; the two sides
 # of every connection face carry opposite conduction, gas mass and gas enthalpy flows
 gate_conjugate_receding_t2 () {
   local src="$ROOT/test/moving-mesh/conjugate_receding_t2" dest="$WORK/conjugate_receding_t2" rc
@@ -1854,7 +1854,7 @@ gate_conjugate_receding_t2 () {
   return $rc
 }
 
-# plan 14 S9d Part B: periodic faces (201) with ours' features. One sector of upstream's PeriodicSector against the full
+# Periodic faces (201) with ours' features. One sector of upstream's PeriodicSector against the full
 # ring it stands for (test/moving-mesh/periodic/generate.py writes the ring and the symmetry control; the sector is the
 # committed deck, first checked against a fresh generation), compare.py on T (and the nodes on a moving mesh) over the
 # six sectors of the ring: periodic_gate NAME VARIANT TOL "COMPARE OPTIONS" SECTOR_DECK [SECTOR1_DECK]
@@ -1908,15 +1908,15 @@ gate_periodic_receding () {
 
 # B3: gas-closure = type2, K transversely isotropic about the axis of the pair, on a static mesh and with the inner wall
 # receding (306 with the TACOT B' table, its env pattern periodic in theta, smoothing-width 5). The Darcy pressure is
-# iterated to [FUSS-Darcy] tol: the tolerance is the measured floor of plan 14 S9d Part B section 8 (M-B3-a), not 1e-11.
+# iterated to [FUSS-Darcy] tol: the tolerance is the measured floor (below), not 1e-11.
 # The ablation leg is the one whose rate differs across the seam (env_hi / env_lo): it is the RED of the join's rate and
-# windows (mutations m-B2-3, m-B2-4); 20 steps, its env tables scaled and its outer face adiabatic (generate.py
+# windows (two scripted mutations); 20 steps, its env tables scaled and its outer face adiabatic (generate.py
 # ENV_SCALE: with w5_2blk's own tables this perturbed mesh shears until it tangles at ~3.4 mm of recession; with the
 # outer face's -3.0e4 W/m^2 the outer layer froze below the tables). Every type-2 deck runs [FUSS-Darcy] tol = 1e-10,
 # where the iteration sits on its floor. TOL = 10 x the largest sector-vs-ring difference of twelve draws (the three
 # legs at tol 1e-10, 3e-11, 1e-11, 1e-12), rounded up to one digit: largest 9.942e-12 (T, one block, tol 3e-11); draws
 # (two blocks | one block | ablation) 1e-10 3.2e-13 | 6.7e-12 | 9.0e-12, 3e-11 1.5e-12 | 9.9e-12 | 2.5e-12, 1e-11 and
-# 1e-12 1.2e-12 | 9.5e-12 | 2.5e-12 (plan 14 S9d Part B M-B3-a). A floor set from measured draws, not a physics
+# 1e-12 1.2e-12 | 9.5e-12 | 2.5e-12. A floor set from measured draws, not a physics
 # budget: the [FUSS-Darcy] tol times an amplification nobody has bounded.
 TOL_PERIODIC_DARCY=1e-10
 gate_periodic_darcy () {
@@ -1936,7 +1936,7 @@ gate_periodic_darcy () {
 # solves Tw = T exactly (no tangential term, q = 0) and puts 0 into the residual, as the 103 face puts ext_flux = 0;
 # the gas leaves both at the cell temperature: the same arithmetic, so every OUTPUT file is byte-identical but the wall
 # output (a 103 face is no wall of wall.tec; FUSS_GATE_SELFTEST=1 compares it too: the red of the harness). The
-# budgets: energy |dE + Q_out - Q_src| and gas mass |dM_s + M_gas_out + dM_g| <= 1e-10 (gate 4.3's bound) on the 103
+# budgets: energy |dE + Q_out - Q_src| and gas mass |dM_s + M_gas_out + dM_g| <= 1e-10 (the energy-audit gate's bound) on the 103
 # twins. The refusals that remain, each exit 1 with its message: 102 and 104 faces (type 1), and a type-2 103 face
 # sealed by open-bc-types = 303 while the gas is produced. The base refuses the 103 twins (the red of 2026-11-26).
 gate_pyrolysis_103 () {

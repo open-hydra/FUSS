@@ -2,7 +2,7 @@
 """
 make_darcy_case.py -- write a complete FUSS Darcy (type-2 gas closure) verification case.
 
-Implements plan 07 section 4: the exact-solution cases of the pressure solver, in the standard
+Writes the exact-solution cases of the pressure solver, in the standard
 test-case layout of make_case.py (FUSS.sh, input.ini, MESH/mesh.tec, INPUT/{ic.tec, bc.txt,
 phase.txt, properties.dat, pyrolysis.dat, virgin.dat, char.dat, gas.dat}). The kinetics are ALWAYS
 stripped (every nPyroReac 0): the gas source is [FUSS-Darcy] pi-source, a constant pi_tot.
@@ -12,20 +12,19 @@ Usage:
                        --tables <dir> [--ncells N] [--quasi-steady] [--K K] [--tensor45 K1 K2] [--identity]
                        [--ny N] [--depth N] [--fuss-sh <path>]
 
-    sealed_nosource   gate 4.1(a): 1-D slab, N cells (default 100) x L/N, L = 0.05 m, both i-faces
-                      301 q = 0 (impermeable), pi-source = 0, T(0) = 1000 K, 1 material step (the cap
-                      since plan 14 S9; before, the run ended at that FIRST step, because nothing moves
-                      and the convergence residual (T, chi and p increments) is exactly zero); p must stay
+    sealed_nosource   1-D slab, N cells (default 100) x L/N, L = 0.05 m, both i-faces
+                      301 q = 0 (impermeable), pi-source = 0, T(0) = 1000 K, 1 material step: nothing moves
+                      and the convergence residual (T, chi and p increments) is exactly zero; p must stay
                       at p-init to 1e-14 and every face flux at 0.
-    mass_balance_1d   gate 4.1(b): face 1 sealed (301 q = 0), face 2 open (303 hconv = 0, qrad = 0,
+    mass_balance_1d   face 1 sealed (301 q = 0), face 2 open (303 hconv = 0, qrad = 0,
                       Tref = 1000, p_w = 101325), pi-source = 0.1 kg/m3/s, K = 1e-11 m2 isotropic,
                       T(0) = 1000 K, 2 s time-accurate; --quasi-steady for (b1), without for (b2).
                       Steady: mdot(x_f) = pi x_f at every face.
-    sealed_profile    gate 4.2: as mass_balance_1d with K = 1e-13 m2, quasi-steady, tol 1e-13, the
+    sealed_profile    as mass_balance_1d with K = 1e-13 m2, quasi-steady, tol 1e-13, the
                       solid cp of the tables 1e12 (T frozen), run as material steps = Picard
                       iterations on the lagged Gamma until p is stationary (13 steps: the last stop on the
-                      residual before plan 14 S9); exact p^2 = p_w^2 + (pi R T mu/(W K)) (L^2 - x^2).
-    tensor_linear_2d  gate 4.3: 2-D square 0.05 x 0.05 m, N x N cells (default 20; the plan's 40
+                      residual in an earlier version); exact p^2 = p_w^2 + (pi R T mu/(W K)) (L^2 - x^2).
+    tensor_linear_2d  2-D square 0.05 x 0.05 m, N x N cells (default 20; 40
                       takes ~10 min, see KINDS), one block, four 303 faces (hconv 0, qrad 0,
                       Tref 300) each with its own p_w on the field p^2 = p0^2 + a x (p0 = 101325,
                       a = 2e11 Pa^2/m), K = R diag(K1, K2) R^T with R the 45-degree rotation in
@@ -38,7 +37,7 @@ Usage:
                       permeability lines of the copy are rewritten from --K / --tensor45.
     --ny N            the 1-D kinds: N identical lines along j (default 2), each 0.1 m tall; four lines
                       split into two blocks side by side make a correction group whose blocks share
-                      their line positions (plan 11 stage 3b: test/pyrolysis/darcy/mass_balance_1d_2x).
+                      their line positions (test/pyrolysis/darcy/mass_balance_1d_2x).
     --depth N         MASTERDIR depth below the repo root (default from the case path under test/).
 
 Python 3.6, no third-party modules. Imports make_case.py (same directory) for the shared writers.
@@ -67,7 +66,7 @@ KINDS = {
     "mass_balance_1d": dict(ncells=100, T0=1000.0, quasi=False, K=1.0e-11, pi=0.1, tol=1.0e-8, iters=None, solver="tridiag"),
     "sealed_profile": dict(ncells=100, T0=1000.0, quasi=True, K=1.0e-13, pi=0.1, tol=1.0e-13, iters=13, solver="tridiag"),
     # tensor_linear_2d: 20 x 20 cells and pseudo-vnn 0.25 (measured 2026-10-08: the damped Jacobi sweep
-    # at the plan's 0.5 diverges on the 45-degree 100:1 tensor at 40 x 40 -- the lagged cross terms
+    # at 0.5 diverges on the 45-degree 100:1 tensor at 40 x 40 -- the lagged cross terms
     # make 0.5 marginal -- while 0.25 converges in 4.6e4 sweeps per step at 40 x 40 (40 s per step,
     # ~10 min for the Picard steps) and in ~1.1e4 at 20 x 20; the exactness test does not depend on N)
     "tensor_linear_2d": dict(ncells=20, T0=300.0, quasi=True, K=None, pi=0.0, tol=1.0e-13, iters=9, solver="pseudo",
@@ -181,7 +180,7 @@ def rotated_tensor(k1, k2, identity):
 def write_ini(path, kind, cfg, subst, probes_T=True):
     head = {
         "sealed_nosource": [
-            "Sealed, source-free slab under the type-2 gas closure  (plan 07, gate 4.1(a))",
+            "Sealed, source-free slab under the type-2 gas closure",
             "",
             "%(ncells)d cells x %(dx).6g m, both i-faces impermeable (BC 301, q 0), no gas source, T(0) at",
             "%(T0)g K, up to %(iters)d material steps (the cap; nothing moves and the",
@@ -189,7 +188,7 @@ def write_ini(path, kind, cfg, subst, probes_T=True):
             "face flux at zero (verify.py reads OUTPUT/field.tec and OUTPUT/darcy.txt).",
         ],
         "mass_balance_1d": [
-            "Steady gas mass balance on a 1-D line  (plan 07, gate 4.1(b%(variant)s))",
+            "Steady gas mass balance on a 1-D line",
             "",
             "%(ncells)d cells x %(dx).6g m, face 1 sealed (BC 301, q 0), face 2 open (BC 303, hconv 0,",
             "qrad 0, Tref %(T0)g, p_w %(pw)g Pa), constant gas production pi-source %(pi)g kg/m3/s,",
@@ -198,7 +197,7 @@ def write_ini(path, kind, cfg, subst, probes_T=True):
             "(verify.py rebuilds the face fluxes from OUTPUT/field.tec).",
         ],
         "sealed_profile": [
-            "Analytic steady pressure profile  (plan 07, gate 4.2, grid N%(ncells)03d)",
+            "Analytic steady pressure profile  (grid N%(ncells)03d)",
             "",
             "%(ncells)d cells x %(dx).6g m, face 1 sealed, face 2 open at p_w %(pw)g Pa, pi-source %(pi)g,",
             "K %(K)g m2, constant gas (M 0.022, mu 4e-5, h 0), solid cp 1e12 (T frozen at %(T0)g K),",
@@ -207,7 +206,7 @@ def write_ini(path, kind, cfg, subst, probes_T=True):
             "p^2 = p_w^2 + (pi R T mu/(W K)) (L^2 - x^2); verify.py fits the order over the grids.",
         ],
         "tensor_linear_2d": [
-            "Orthotropic permeability on a 2-D square  (plan 07, gate 4.3%(ctrl)s)",
+            "Orthotropic permeability on a 2-D square",
             "",
             "%(ncells)d x %(ncells)d cells, four open faces (BC 303, hconv 0, qrad 0, Tref %(T0)g) each with",
             "its own p_w on p^2 = p0^2 + a x (p0 %(pw)g Pa, a %(a)g Pa^2/m), K %(Kdesc)s, no gas source,",
@@ -302,8 +301,8 @@ def main():
             die("--pseudo-vnn must be in (0, 1]")
         cfg["pseudo_vnn"] = args.pseudo_vnn
     cfg["max_iter"] = 1000000 if kind == "tensor_linear_2d" else 100000
-    # time-accurate runs no longer end on the residual (upstream 0377da4, plan 14 S9): the iteration count is that of
-    # the last stop on res-threshold 1e-10, the ROOT of sum((p - p^n)/p-ref)^2 (measured at S8)
+    # time-accurate runs no longer end on the residual (upstream 0377da4): the iteration count is that of
+    # the last stop on res-threshold 1e-10, the ROOT of sum((p - p^n)/p-ref)^2
     cfg["res"] = "1e-30"
     cfg["tend"] = "2.0"
     cfg["sol_dtime"] = "0.1" if kind == "mass_balance_1d" else "1e30"

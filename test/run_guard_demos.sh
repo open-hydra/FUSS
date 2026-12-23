@@ -12,21 +12,21 @@
 #               trying them. Hence this file.
 #
 #               Both the error TEXT and the EXIT CODE are checked. Every stop
-#               exits 1 since plan 14 S6 (D3; plan 10 D2's 1/2/3 retired), so the
-#               TEXT names the guard; before plan 10 every abort used Fortran's bare `stop`,
+#               exits 1 (the retired integer codes 1/2/3 are gone), so the
+#               TEXT names the guard; an earlier version's abort used Fortran's bare `stop`,
 #               which exits 0, so a guard that fired and a run that succeeded
 #               were indistinguishable by status and only the text could be
 #               trusted. Checking both means a guard that stops for the WRONG
 #               reason no longer passes just because the message matches.
 #
-#               -m N (plan 11) runs every demo with the mpi preset's bin/FUSS-mpi on
+#               -m N runs every demo with the mpi preset's bin/FUSS-mpi on
 #               N ranks through $I_MPI_ROOT/bin/mpirun, under timeout 900: each
 #               demo must keep its text AND its code there too (a stop on only
-#               some of the ranks used to make the launcher report 255). Since plan
-#               11 stage 4 (2026-10-24) no base is refused by MPI any more: chimera
+#               some of the ranks used to make the launcher report 255). No base
+#               is refused by MPI any more: chimera
 #               (102) and multigrid run on N ranks since the merge of upstream's
-#               chimera-mpi (2026-10-17), pyrolysis since stages 3a (type 1) and 3b
-#               (type 2), the ablating wall since stage 4. MPI_REFUSALS below is
+#               chimera-mpi (2026-10-17), and so do pyrolysis (both gas closures) and
+#               the ablating wall. MPI_REFUSALS below is
 #               the list of such refusals (empty); a demo stopped by one would be
 #               counted apart ("MPI"), never as a PASS.
 #===============================================================================
@@ -39,7 +39,7 @@ BASE_ABL="$ROOT/test/pyrolysis/ablation/demo_base"
 BASE_ABL_PYRO="$ROOT/test/pyrolysis/ablation/demo_base_pyro"
 BASE_ABL_2BLK="$ROOT/test/pyrolysis/ablation/demo_base_2blk"
 BASE_R5="$ROOT/test/moving-mesh/conjugate_receding"
-BASE_PER="$ROOT/test/moving-mesh/periodic"       # plan 14 S9d Part B: the periodic decks (generate.py)
+BASE_PER="$ROOT/test/moving-mesh/periodic"       # the periodic decks (generate.py)
 WORK="${TMPDIR:-/tmp}/fuss-guard-demos.$$"
 NMPI=0
 BIN="${FUSS_GATE_BIN:-}"
@@ -204,7 +204,7 @@ demo tangled  1 "mesh update failed" \
               "ky=500.0 500.0 0.0" "omega=1.0"
 
 # ---------------------------------------------------------------------------
-# Input validation: options nothing reads (plan 10 D1).
+# Input validation: options nothing reads.
 # ---------------------------------------------------------------------------
 # Injected into an EXISTING FUSS section, not appended as a new one. Appending
 # "[FUSS-Numerics]\nvnnn = ..." does not work: a repeated section header is
@@ -266,7 +266,7 @@ demo hydra_multigrid_typo 1 "unknown option in input.ini" \
 levelz = 2"
 
 # ---------------------------------------------------------------------------
-# Pyrolysis guards (plan 06 section 3.7), on test/pyrolysis/energy_audit.
+# Pyrolysis guards, on test/pyrolysis/energy_audit.
 # Same contract as demo(): both the text and the exit code (1 = input) are
 # checked. Edit forms, in addition to demo()'s key=value / SEC: / RAW:
 #   RM:<path>                       remove a file of the copy (relative path)
@@ -275,7 +275,7 @@ levelz = 2"
 #                                   replace its value line (`-` = no value line)
 #   DELKEY:<key>                    delete every `key = ...` line of input.ini
 #   PYROADD:<line>                  append a line to INPUT/pyrolysis.dat
-#   FILE:<path>:<text>              replace a file of the copy with <text> (plan 08: env rows, B' rows)
+#   FILE:<path>:<text>              replace a file of the copy with <text> (env rows, B' rows)
 #   BCBLK:<block>:<face>:<type>:<line2>  as BCFACE, for one block's records only
 #   PY:<python code>                run in the copy's directory (an edit no other form can make)
 # A bare key=value that is not already in the ini goes to [FUSS-Pyrolysis].
@@ -434,7 +434,7 @@ demo_pyro pyro_no_outflow   1 "outflow-direction must be set"                   
 demo_pyro pyro_chimera_102  1 "pyrolysis: chimera faces (102, 104) are refused (a 101 face needs gas-closure = type2)" "BCFACE:5:102:1 1
  1 1 1 1 1.0
  1 1 1 1 1.0"
-# a block connection under type 1: its outflow line integral cannot cross it (plan 08 section 2.9 (4))
+# a block connection under type 1: its outflow line integral cannot cross it
 demo_pyro pyro_type1_multiblock 1 "gas-closure = type1 is single-block" "BCFACE:5:101:1 1 1 1 6 1 0 0 1"
 demo_pyro pyro_chimera_104  1 "pyrolysis: chimera faces (102, 104) are refused (a 101 face needs gas-closure = type2)" "BCFACE:5:104:1 1
  1 1 1 1 1.0
@@ -446,12 +446,12 @@ demo_pyro pyro_missing_virgin 1 "[ERROR] pyrolysis tables"                      
 demo_pyro pyro_bad_F        1 "[ERROR] pyrolysis tables"                         "PYRO:F[2][1] 0.9"
 
 # ---------------------------------------------------------------------------
-# Darcy closure guards (plan 07 section 3.8), on the same pyrolysis base with
+# Darcy closure guards, on the same pyrolysis base with
 # gas-closure = type2. The base sets p-gas, which type 2 refuses (guard 13), so
 # every other type-2 demo deletes it first; the bc-level demos also add the
 # permeability tensors the table check requires, so that each demo stops for
 # its own reason. darcy_open_no_gas is deferred to the first two-material case
-# (plan 07 section 3.8: one material cannot have a cell without gas zones).
+# (one material cannot have a cell without gas zones).
 # ---------------------------------------------------------------------------
 DARCY_T2="gas-closure=type2"
 DARCY_K1="PYROADD:K_v 1e-11 0 0 0 1e-11 0 0 0 1e-11"
@@ -504,8 +504,8 @@ demo_pyro darcy_sealed_quasi_steady 1 "a sealed domain has no unique quasi-stead
 quasi-steady = true"
 # face 5 (type 0) becomes a 102 chimera face with one donor per ghost row, volume fraction 1, so
 # that IO_BC's no-donor abort (104: upstream 6ad97e0, 102 too since chimera-mpi's 4634cd0) does not
-# stop the run first. The Darcy text precedes plan 06 guard 9's (which refuses 101/102/103/104 on
-# every pyrolysis run until plan 08)
+# stop the run first. The Darcy text precedes guard 9's (which refuses 101/102/103/104 on
+# every pyrolysis run before the ablating wall)
 demo_pyro darcy_chimera      1 "a chimera (102, 104) face has no pressure condition" \
     "$DARCY_T2" "DELKEY:p-gas" "$DARCY_K1" "$DARCY_K2" "BCFACE:5:102:1 1
  1 1 1 1 1.0
@@ -515,7 +515,7 @@ demo_pyro darcy_chimera_104  1 "a chimera (102, 104) face has no pressure condit
     "$DARCY_T2" "DELKEY:p-gas" "$DARCY_K1" "$DARCY_K2" "BCFACE:5:104:1 1
  1 1 1 1 1.0
  1 1 1 1 1.0"
-# the per-face p_w of a 303 line (plan 07 section 4.3) must be positive
+# the per-face p_w of a 303 line must be positive
 demo_pyro darcy_bad_pw       1 "the fourth value of a 303 line (p_w) must be > 0" \
     "$DARCY_T2" "DELKEY:p-gas" "$DARCY_K1" "$DARCY_K2" "BCFACE:1:303:0.0, 0.0, 300.0, -1.0"
 # probe variables: p_pg exists only under type 2, and an unknown name is refused (it used to be ignored)
@@ -523,7 +523,7 @@ demo_pyro probe_p_pg_type1   1 "probe variable p_pg needs [FUSS-Pyrolysis] gas-c
 demo_pyro probe_unknown_var  1 "unknown probe variable \"q\"" "variables=T q"
 
 # ---------------------------------------------------------------------------
-# Ablating-wall guards (plan 08 stage A: the bc.txt line, the env and B' tables, the setup rules, the restart
+# Ablating-wall guards (the bc.txt line, the env and B' tables, the setup rules, the restart
 # state, the solve), on test/pyrolysis/ablation/demo_base (kinematic 306, legacy material) and demo_base_pyro
 # (type 2, the toy B' table). abl_base_ok and abl_base_pyro_ok first prove that both bases run as committed, so
 # that every demo below stops for its own reason.
@@ -658,7 +658,7 @@ demo_on "$BASE_ABL_PYRO" seb_fail 1 "SEB did not converge" "SEC:FUSS-Ablation:se
 1.0e6 101325.0 1.0e9 2.0e6 0.0 1.0 0.0 300.0"
 
 # ---------------------------------------------------------------------------
-# Receding mesh (plan 08 stage B, law = nodeshift): the bc-level rules (Check_Ablation_BC_Topology), the node-map
+# Receding mesh (law = nodeshift): the bc-level rules (Check_Ablation_BC_Topology), the node-map
 # rules (Setup_Recession: (a) a closed 306 patch, (b) equal receding lines across a 101 interface), and the stops of
 # a moving surface (exit 2). demo_base recedes at sdot-override 1e-5 m/s; demo_base_2blk is two blocks, the second
 # taller; conjugate_receding (R5) is two blocks that share their 101 face.
@@ -690,14 +690,14 @@ demo_on "$BASE_ABL" recession_too_fast 1 "the mesh moved too far in one time ste
 demo_on "$BASE_ABL" block_consumed     1 "ablating block consumed" "SEC:FUSS-Ablation:min-thickness=0.05"
 # R5 with the TEST ONLY perturbation of one shared node at step 2: the interface assertion stops it
 demo_on "$BASE_R5" abl_node_mismatch   1 "the mesh tore at a block interface" "SEC:FUSS-Ablation:perturb-interface-node=true"
-# Pyrolysis on the receding mesh (plan 08 stage C): the remap's fixed-size work vectors hold 64 sub-phases (reactions);
+# Pyrolysis on the receding mesh: the remap's fixed-size work vectors hold 64 sub-phases (reactions);
 # 65 are refused at the first remap (64 run: checked 2026-10-13). The conservation audit (error stop 2) cannot fire on a
-# correct remap; its demonstration is a scratch build (plan-bucket/records/2026-10-13-plan08-stageC/).
+# correct remap; its demonstration is a scratch build.
 REAC65="s = open('INPUT/pyrolysis.dat').read(); s = s.replace('nPyroReac[2] 0', 'nPyroReac[2] 65\\n' + ''.join('F[2][%d] 0.005\\nA[2][%d] 12000\\nE[2][%d] 71130.89\\nm[2][%d] 3\\nn[2][%d] 0\\nT[2][%d] 333.3\\nh[2][%d] -4e6\\n' % ((r,) * 7) for r in range(1, 66))); open('INPUT/pyrolysis.dat', 'w').write(s)"
 demo_on "$BASE_ABL_PYRO" abl_remap_subphases 1 "pyrolysis remap: more than 64 sub-phases" \
     "RAW:[FUSS-MeshMotion]
 law = nodeshift" "PY:$REAC65"
-# The coupled ablating wall 307 (plan 08 stage D, section 2.5 ii): line 2 = the 103 connectivity record, T_inf and the
+# The coupled ablating wall 307: line 2 = the 103 connectivity record, T_inf and the
 # B' table, no lambda; its exchange values come from hydra or, standalone, from the TEST ONLY coupled-env-file.
 L307="1 1 1 1 1 1 0 0 1 300.0 bprime_demo.dat"
 CENV="0.0 101325.0 0.1 2000000.0 0.0
@@ -718,7 +718,7 @@ demo_on "$BASE_ABL_PYRO" abl307_receding     1 "recedes (law = nodeshift) and ow
     "BCFACE:1:307:$L307" "FILE:INPUT/cenv.dat:$CENV" "SEC:FUSS-Ablation:coupled-env-file=cenv.dat" \
     "RAW:[FUSS-MeshMotion]
 law = nodeshift"
-# Plan 12: coupled-env-file split into one block per 307 face by `// face b i j k f` lines (hydra's env-dump replayed).
+# The coupled-env-file is split into one block per 307 face by `// face b i j k f` lines (hydra's env-dump replayed).
 # The base's 307 face is (1 20 1 1 2); FBLK is its block, opened by the setup row hydra writes (no values yet).
 FBLK="// face 1 20 1 1 2
 0.0 0.0 0.0 0.0 0.0
@@ -752,7 +752,7 @@ demo_on "$BASE_ABL_PYRO" abl307_faces_early   1 "precedes the first exchange row
     "BCFACE:2:307:$L307" "FILE:INPUT/cenv.dat:// face 1 20 1 1 2
 0.0 0.0 0.0 0.0 0.0
 1000000.0 101325.0 0.1 2000000.0 0.0" "$CENV_KEY"
-# the wall smoothing's stencil is centred on its node (plan 08 section 2.10)
+# the wall smoothing's stencil is centred on its node
 demo_on "$BASE_ABL" abl_bad_width            1 "smoothing-width = 4 must be odd" "SEC:FUSS-Ablation:smoothing-width=4"
 
 # the restart state (Setup_Ablation): a 5-step run of the kinematic base, OUTPUT/bc306-state.dat edited, newrun = false
@@ -850,18 +850,18 @@ demo_tr_restart trbdf2_restart_307_be 0 "carries the tr-bdf2 exchange history of
     bc306-state.dat "pass" be
 
 # ---------------------------------------------------------------------------
-# Plan 10 (2026-10-15): latent defects closed. Same contract (text and exit code).
+# Latent defects closed. Same contract (text and exit code).
 # ---------------------------------------------------------------------------
 BASE_RAD="$ROOT/test/steady-state/radiative_Rod"
 BASE_PROBE="$ROOT/test/transient/oscillating_Rod"
 
-# D12, since plan 14 D17 (user 2026-11-11) no stop: upstream's last iterate, one warning line per rank and
+# Since 2026-11-11 (user) no stop: upstream's last iterate, one warning line per rank and
 # a count at the end of the run. A radiating wall whose Newton cannot reach |dT| <= 1e-12 Tw in 50 steps:
 # Tref = 1e6 K, from Tw = max(T, 1) the first step overshoots to ~5e11 K (f/f' with f ~ eps sigma Tref^4)
 # and each later step shrinks Tw by about 3/4 (quartic); uncapped, the loop would stop at step 52
-# (plan-bucket/14-stages/S2-scripts/d17_newton_demo.py: capped for every cell temperature in [1, 3000] K).
-# The run goes on with the last iterate (~1e6 K, ~1.1e11 W/m2 into the solid); vnn = 5e-13 (1e-12 before plan
-# 14 S7) keeps each stage's change of the cell below 1e-6 K, so the run stays inside the table and exits 0.
+# (capped for every cell temperature in [1, 3000] K).
+# The run goes on with the last iterate (~1e6 K, ~1.1e11 W/m2 into the solid); vnn = 5e-13 (1e-12 in an earlier
+# version) keeps each stage's change of the cell below 1e-6 K, so the run stays inside the table and exits 0.
 # Asserted: the warning (first printed in the set-up ghost fill, Ghost_Wall), the end-of-run count, exit 0.
 demo_on "$BASE_RAD" radiation_noconv       0 "[WARNING] wall BC 304: the wall temperature did not converge in 50 Newton steps" \
     "BCFACE:2:304:   0.980000E+00,    0.100000E+07," "vnn=5e-13" "SEC:FUSS-Parameters:iter-threshold=3"
@@ -871,12 +871,12 @@ demo_on "$BASE_RAD" radiation_noconv_count 0 "wall-temperature solves reached th
     "BCFACE:2:304:   0.980000E+00,    0.100000E+07," "vnn=5e-13" "SEC:FUSS-Parameters:iter-threshold=3"
 
 
-# D5: without TecIO (USE_TECIO = false, this build) ORION stops at the first binary
+# Without TecIO (USE_TECIO = false, this build) ORION stops at the first binary
 # Tecplot write or read with a bare stop, exit 0, after the setup.
 demo binary_without_tecio    1 "sol-format = tecplot binary needs TecIO" "sol-format=tecplot binary"
 demo binary_ic_without_tecio 1 "ic-format = tecplot binary needs TecIO"  "SEC:FUSS-IO:ic-format=tecplot binary"
 
-# D18: a string longer than its variable was cut without a message. A 17-character
+# A string longer than its variable was cut without a message. A 17-character
 # probe name became 16 characters, its own section was looked up under the cut name,
 # and the run stopped later on "unknown probe variable". Now refused by name.
 PROBE_NAME='s = open("input.ini").read(); s = s.replace("probe1 = p1", "probe1 = NAME").replace("[p1]", "[NAME]")
@@ -896,16 +896,16 @@ else
   bad "probe_name_16: OUTPUT/abcdefghijklmnop.txt missing or not 10 columns ($(ls "$WORK/probe_name_16/OUTPUT" | tr '\n' ' '))"
 fi
 
-# D19's sibling: a 301/302 time file in a steady run (time-accurate = false), whose time stays -1.
-# Refused until plan 14 D16; since then (user 2026-11-11) the run goes on with upstream's rule (9054521:
+# A 301/302 time file in a steady run (time-accurate = false), whose time stays -1.
+# Since 2026-11-11 (user) the run goes on with upstream's rule (9054521:
 # each table read at -1 for the whole run, its first value; this deck's table is periodic, so its value
 # at -1 within the period, row t = 78 s: 1843.566 K, not row 1's 2000 K) and set-up warns once.
 # Asserted: the warning and exit 0 (the value itself is in OUTPUT/wall.tec, not in run.log).
 demo_on "$BASE_PROBE" tfile_steady 0 "[WARNING] steady run: every 301/302 time table is held at its value at time -1" \
     "time-accurate=false" "SEC:FUSS-Parameters:iter-threshold=3"
 
-# D23: a bc.txt record that names a face or block that does not exist indexed n_bf and
-# the blocks out of bounds; an unreadable record printed a line and went on. Since plan 14 S8 the stop is upstream's
+# A bc.txt record that names a face or block that does not exist indexed n_bf and
+# the blocks out of bounds; an unreadable record printed a line and went on. The stop is now upstream's
 # Check_Range (a616ef8), with its message.
 BC_FACE7='p = "INPUT/bc.txt"; L = open(p).read().split("\n"); f = L[0].split(); f[4] = "7"
 L[0] = "".join("%8s" % t for t in f); open(p, "w").write("\n".join(L))'
@@ -917,8 +917,8 @@ demo_on "$ROOT/test/numerics-features/conjugate_two_layer" bc_connection_out_of_
     "partner block bs = 9 is outside the admissible range 1 to 2" "PY:$BC_CONN9"
 
 # ---------------------------------------------------------------------------
-# Periodic faces (201, upstream 477e50b) with ours' features (plan 14 S9d): guard 9's refusal of a 201 under type 1
-# (Part A, permanent) and the demos of Part B (Mod_Periodic_Checks, Setup_Recession_Seams). PERIODIC_J makes faces 3 and
+# Periodic faces (201, upstream 477e50b) with ours' features: guard 9's refusal of a 201 under type 1
+# (permanent) and the demos below (Mod_Periodic_Checks, Setup_Recession_Seams). PERIODIC_J makes faces 3 and
 # 4 of block 1 a periodic pair, a translation along j (every base it is used on has a uniform j spacing, y independent
 # of i and k); the rotational pairs are the decks of test/moving-mesh/periodic (generate.py).
 # ---------------------------------------------------------------------------
@@ -949,7 +949,7 @@ for r, raw in recs:
         out += raw
 open("INPUT/bc.txt", "w").write("\n".join(out))'
 demo_pyro periodic_type1 1 "gas-closure = type1 does not take a periodic face (201)" "PY:$PERIODIC_J"
-# Part B (plan 14 S9d). B1: a translational pair follows a translation and a prescribed motion (expected rc 0, the pair
+# B1: a translational pair follows a translation and a prescribed motion (expected rc 0, the pair
 # printed at set-up); a translation across the axis of a rotational pair stops at set-up, a prescribed displacement
 # across it at the first step (Mod_Periodic_Checks)
 demo_on "$BASE" periodic_translation_runs 0 " Periodic faces (201): x(face f) = R x(face fs) + t" "PY:$PERIODIC_J"
@@ -963,7 +963,7 @@ demo_on "$BASE_PER/prescribed" periodic_wobble 1 "periodic faces (201) no longer
 # B2: a receding wall across the seam of a block periodic with itself joins the seam (rc 0; the committed deck: a base
 # one cell across j cannot take a 201, Check_Thin_Blocks); a receding patch that the seam does not close stops at set-up
 # (Setup_Recession_Seams; base written by generate.py). No demo of the axis-node stop: an R0 = 0 sector is refused
-# before it (Check_Folded_Cells; MORPH's corner Jacobian), plan 14 S9d Part B O-AXIS
+# before it (Check_Folded_Cells; MORPH's corner Jacobian).
 demo_on "$BASE_PER/receding1" periodic_nodeshift_runs 0 "surface nodes joined with their images"
 python3 "$BASE_PER/generate.py" openseam sector1 "$WORK/base_periodic_openseam" > /dev/null
 demo_on "$WORK/base_periodic_openseam" periodic_openseam 1 "the 306 patch must be closed across periodic faces"
@@ -1023,11 +1023,11 @@ for face in range(1, 7):
 open("INPUT/bc.txt", "w").write("\n".join(bc) + "\n")'
 demo_on "$ROOT/test/numerics-features/skewed_3D" twisted_cell 1 "at block 1, cell (1,1,2)" "PY:$TWIST"
 
-# f3401c5 (plan 14 S1): a temperature past the end of properties.dat stops the run (code 3 until
-# plan 14 S6) instead of reading past the table. The table is cut 2 K above the initial field's
+# f3401c5: a temperature past the end of properties.dat stops the run (code 3 until
+# a later fix) instead of reading past the table. The table is cut 2 K above the initial field's
 # maximum and the hot wall raised to 1900 K, so the first stage leaves the table next to that wall.
-# Before S1 this cons base already stopped (code 3) in co_T's range guard, with "enthalpy outside table range":
-# the demo checks the new message, so the S0 binary FAILs it on the text.
+# Before this fix the cons base already stopped (code 3) in co_T's range guard, with "enthalpy outside table range":
+# the demo checks the new message, so the earlier binary FAILs it on the text.
 T_CUT='import re
 tmax = 0.0
 for z in re.split(r"\n\s*ZONE", open("INPUT/ic.tec").read())[1:]:

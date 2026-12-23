@@ -129,7 +129,7 @@ else()
 
 endif()
 
-# MORPH, the mesh-motion component (plan 09): the git submodule lib/MORPH, or the tree
+# MORPH, the mesh-motion component: the git submodule lib/MORPH, or the tree
 # MORPH_PATH names (install.sh build --include-morph=). Only its library MORPHL is
 # configured, with this project's flags. A parent that already provides MORPHL keeps its
 # own; one that does not (hydra embeds FUSS) gets FUSS's submodule.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """edit_pato_case.py <case-dir> <tacot-noeps-dir>
 
-Plan 06 section 4.5 edits (1)-(3) on a copy of PATO's
+Edits (1)-(3) on a copy of PATO's
 AblationTestCase_2.x_chemistryOff.  Reproducible and idempotent;
 Python 3.6, standard library only.
 
@@ -14,7 +14,7 @@ Python 3.6, standard library only.
     -> absolute path of <tacot-noeps-dir>.  GasPropertiesFile untouched.
 (3) system/controlDict: endTime -> 60.
 (4) system/porousMat/plotDict: `p` added after `Ta` to the probed
-    `fields` (plan 07 section 4.4: output/porousMat/scalar/p_plot then
+    `fields` (output/porousMat/scalar/p_plot then
     holds the gas pressure at the same seven depths; Ta_plot is
     unchanged byte for byte).
 movingMesh is left as shipped.

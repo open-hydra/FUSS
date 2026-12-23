@@ -9,10 +9,10 @@ FUSS: exposed and unexposed surface temperatures from wall*.tec (faces 1 and 2),
 it (probes midlo, midhi), the gas mass flux at the exposed face from the first cell's mdot_pg (type 1 outflow, face 1).
 Checks, for t > 20 s:
   (T)    max |T_FUSS - T_MATLAB| at each of the three planes <= that plane's spread of the codes, max over t > 20 s and
-         UEL, UMATHT of |T_code - T_MATLAB| (plan 17, the lead's reading (c); 4.75 / 5.26 / 5.10 K; red before
+         UEL, UMATHT of |T_code - T_MATLAB| (4.75 / 5.26 / 5.10 K; red before
          2026-10-13, when BC 305's wall update dropped h_conv: 7.4 K at the mid-plane)
   (mdot) the FUSS peak gas flux within [mdot_lo, mdot_hi] x the lowest/highest reference peak, its time within dt_peak
-expected.json holds the mdot window only (mdot_lo, mdot_hi, dt_peak: not taken from the reference, plan 17's B12 open);
+expected.json holds the mdot window only (mdot_lo, mdot_hi, dt_peak: not taken from the reference, an open finding);
 no FUSS value is stored. FUSS_GATE_SELFTEST=1 zeroes every tolerance. Python 3.6, no numpy.
 """
 import csv

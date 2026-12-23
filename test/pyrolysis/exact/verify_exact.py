@@ -7,7 +7,7 @@ Usage: verify_exact.py <kind> <case> [<case> ...]
   case of make_exact_case.py (case.json, OUTPUT/field*.tec); the expected orders in <kind>/expected.json beside this
   script.
 Checks (exact solutions: darcy_exact.py; errors: exact_compare.py), each by the convergence rule of tools/conv_rule.py
-(plan 17 P17-D1): the error falls on every rung and its order on the finest pair lies in [0.8 p, 1.2 p]:
+: the error falls on every rung and its order on the finest pair lies in [0.8 p, 1.2 p]:
   pressure_transient  max|p - p_ex|/dp at the snapshot nearest t = 0.5 L^2/D, p = 2 (the line solve is second order in
                       space; the step is backward Euler, first order in time, and dt ~ dx^2 at fixed vnn)
   transpiration       max|T - T_ex| (p = 2; red before 2026-10-13: the open face took the gas enthalpy at the cell

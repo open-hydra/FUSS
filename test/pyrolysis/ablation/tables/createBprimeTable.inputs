@@ -1,5 +1,5 @@
 /*--------------------------------*- C++ -*----------------------------------*\
-  FUSS plan 08 section 2.2: equilibrium B' table for Ablation Test Case 2.x (TACOT in Earth air).
+  FUSS: equilibrium B' table for Ablation Test Case 2.x (TACOT in Earth air).
   Elemental MASS fractions (createBprimeTable mixes z_e + Bg*z_pg) = PATO's own XE_TO_YE conversion
   of Earth Yke[O] 0.21, Yke[N] 0.79 and TACOT Zx[C] 0.206, Zx[H] 0.679, Zx[O] 0.115, as printed by the
   shipped ATC 2.2 run's log (2026-10-13).

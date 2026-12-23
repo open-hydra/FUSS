@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Gate 4.4 of plan 06, re-anchored by plan 17 (2026-11-26) on PATO: Ablation Test Case 1 against PATO 3.1.
+"""Ablation Test Case 1 against PATO 3.1.
 
-GATE (plan 17, the lead's reading (a) of P17-D2): max over the six probes (1, 2, 4, 8, 16 mm, the 50 mm back face) and
+GATE: max over the six probes (1, 2, 4, 8, 16 mm, the 50 mm back face) and
 FIAT's 1 s grid t = 1..60 s of |T_FUSS - T_PATO| <= the PATO-FIAT spread, max over the same probes and grid (0..60 s)
 of |T_PATO - T_FIAT|, computed here with tools/measure_spread.py's pairing from ref/pato-298K (PATO 3.1, the unmodified
 tutorial at 298 K; $FUSS_PATO_ATC1_OUT replaces that directory) and ref/FIAT_T.dat (13.18 K,
 ref/pato-298K/spread_298.txt). FUSS_GATE_SELFTEST=1 sets the tolerance to 0. The text below, from "Gate" to the end
-of the Richardson paragraph, is the history of the anchor this replaced (P17-D8: no Richardson check is gated).
+of the Richardson paragraph, is the history of the anchor this replaced: no Richardson check is gated now.
 
 A 0.05 m TACOT slab, 100 cells graded 0.1 toward the heated face, whose
 temperature follows Tw_time.dat (298 -> 1644 K in 0.1 s, held to 60 s); the
@@ -16,7 +16,7 @@ index-position probes whose cell centres bracket x = L - d (probes.json, written
 by make_case.py); the value at the exact depth is the linear interpolation in x
 between them, then linear in time. The 50 mm back face is the first cell.
 
-Gate (expected.json, verification record plan-bucket/records/2026-10-08-verification):
+Gate (expected.json, from the 2026-10-08 verification record):
 the anchor is f_star, the Richardson extrapolation of FUSS itself on 100/200/400
 graded cells (observed order 0.7-1.0 behind the pyrolysis front, 1.6-2.3 ahead of
 it), at FIAT's instants t = 1..60 s and the depths 1, 2, 4, 8, 16, 50 mm where the
@@ -24,7 +24,7 @@ three meshes are asymptotic. For every such point
     |(T_FUSS - f_star) - f100_minus_fstar| <= band_K
 i.e. the 100-cell discretisation error measured on 2026-10-08 (7.4 K at 1 mm /
 1 s, 2.5-4 K deep and late) may move by at most band_K (1 K). A change of the
-model (plan 07 type 2, plan 08) or of the mesh/probe layout needs a new anchor.
+model (the type-2 closure, the ablating wall) or of the mesh/probe layout needs a new anchor.
 
 Reported, not gated: max |T_FUSS - T_FIAT| over the same window (the former
 budget), f_star - FIAT, and the 98 % / 2 % rho_s front depths at the last field

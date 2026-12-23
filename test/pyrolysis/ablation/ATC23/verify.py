@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan 08 section 3.3, Ablation Test Case 2.3: the ablating wall BC 306 on the receding mesh (law nodeshift) against a
+"""Ablation Test Case 2.3: the ablating wall BC 306 on the receding mesh (law nodeshift) against a
 local PATO run at maxDeltaT 0.0005 (ref/). The checks, the sampling and the tolerances are those of
 test/pyrolysis/tools/atc2x_receding.py.
 

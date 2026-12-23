@@ -1,11 +1,11 @@
-"""Plan 08 section 3.3: Ablation Test Cases 2.2 and 2.3 -- FUSS's ablating wall (BC 306) on the receding mesh (law
+"""Ablation Test Cases 2.2 and 2.3 -- FUSS's ablating wall (BC 306) on the receding mesh (law
 nodeshift) against a local PATO run (shared by test/pyrolysis/ablation/ATC22/verify.py and ATC23/verify.py).
 
 PATO 3.1's AblationTestCase_2.x (movingMesh yes) at maxDeltaT 0.0005 is the oracle (ref/README.md of each case; at the
-tutorial's 0.005 s PATO's own time error dominated ATC 2.1, plan 08 stage A). FUSS samples, on PATO's 0.1 s grid
+tutorial's 0.005 s PATO's own time error dominated ATC 2.1). FUSS samples, on PATO's 0.1 s grid
 t = 0.1 .. 120 s, from its own outputs:
 
-  T at 1, 2, 4, 8, 12, 16, 24 mm below the INITIAL surface (DECISION X-D4): every cell moves under nodeshift, so a
+  T at 1, 2, 4, 8, 12, 16, 24 mm below the INITIAL surface: every cell moves under nodeshift, so a
       FUSS probe (a cell) cannot do it; each field file (one every 0.1 s) gives T at x = L0 - d, linear between the two
       CURRENT cell centres that bracket it; then linear in t. A depth is compared while both codes still have it: PATO
       writes 0 once its surface has passed the point, Amaryllis 0 or a stray value below 1 K (0.01191 at 8 mm, 40.7 s,
@@ -22,20 +22,20 @@ t = 0.1 .. 120 s, from its own outputs:
   every quantity, as on ATC 2.1: across the switch-off at 60 s the samples are 0.1 s apart while the wall cools by
   140 K, so linear interpolation reads 56 K of sampling error into T at 12 mm (0.13 mm under the surface) on 2.2.
 
-Checks (plan 17 P17-D2/D3: the tolerance of each quantity is the plain spread of the two reference codes, max over
+Checks (the tolerance of each quantity is the plain spread of the two reference codes, max over
 PATO's grid |PATO - Amaryllis| of it, computed here from ref/):
   (T), (Tw), (mdot_g) (mdot_c) (s) (v98) (c02)   max |FUSS - PATO| <= the quantity's spread
-  (seb)    plan 08 section 3.2 on every seb.txt row (abl_tools.seb_closure)
+  (seb)    the surface energy balance on every seb.txt row (abl_tools.seb_closure)
   (bal-m)  the type-2 mass M_s + M_g + M_gas_out + M_abl + G_abl of energy-budget.txt constant to 1e-12 of itself
   (bal-e)  E_tot + E_abl + Q_out - Q_src constant to N_steps x N_cells x eps of max(|E_tot(0)|, max |Q_out|), the
            run's own round-off (one rounding per cell term of the budget sum per step, RK stages not counted; N_steps
            = the lines of OUTPUT/residual-history.dat, N_cells from the mesh): the remap's swept energy E_abl closes the
            budget of a receding wall. The drift is per-step round-off, not a time-step error: it grows as t^0.5 and,
-           over the first 10 s of 2.2, as the step shrinks (1.4e-11, 2.0e-11, 3.1e-11 at vnn 0.5, 0.25, 0.125 before
-           plan 14 S7, X/2 now); an O(dt) mismatch would shrink. A swept energy missing or valued inconsistently with
+           over the first 10 s of 2.2, as the step shrinks (1.4e-11, 2.0e-11, 3.1e-11 at vnn 0.5, 0.25, 0.125,
+           halved since); an O(dt) mismatch would shrink. A swept energy missing or valued inconsistently with
            the remap shows at 1e-3 and above.
   (R2)     printed, not gated: e_front = max_t |x_98,FUSS - x_98,PATO| against the FUSS cell width at the front then;
-           plan 08 decision 4 adds a limited (MUSCL) reconstruction iff e_front > dx_local.
+           a limited (MUSCL) reconstruction is added iff e_front > dx_local.
 FUSS_GATE_SELFTEST=1 sets every tolerance to 0. $FUSS_PATO_ATC2X_OUT (a PATO output/porousMat directory) replaces the
 PATO files of ref/ (not the Amaryllis ones). Python 3.6, no numpy.
 """
@@ -199,7 +199,7 @@ def run(here, label, amaryllis_tag, argv):
                                                                     " ".join("%g" % t for t in skipped)))
     for q in QUANTS:
         m, t, where = res[q]
-        b = 0.0 if selftest else spread[q][0]          # P17-D2: the plain PATO - Amaryllis spread of q
+        b = 0.0 if selftest else spread[q][0]          # the plain PATO - Amaryllis spread of q
         good = m <= b
         ok &= good
         print("  (%-6s) max|FUSS - PATO| %.4g %s at %g s %s  spread %.4g (at %g s %s)  %s" % (

@@ -25,7 +25,7 @@ function print_usage {
 
 # Directories and files definition
 MASTERDIR=../../../..
-# FUSS_EXE selects the executable of a build tree (plan 11: FUSS-mpi for the mpi preset),
+# FUSS_EXE selects the executable of a build tree (FUSS-mpi for the mpi preset),
 # FUSS_MPIRUN the MPI launcher (the gates set the Intel MPI one, never the first on PATH).
 FUSS_EXE=${FUSS_EXE:-FUSS}
 MASTER=$MASTERDIR/bin/$FUSS_EXE
@@ -120,7 +120,7 @@ fi
 # the `kill` test above. That silently defeated every abort code the solver
 # produces: test/run_regression.sh branches on exit status and recorded a case
 # that had refused to run as 'ok', fingerprinting whatever partial output it
-# managed to write. Code 1 on every stop (plan 14 S6, D3).
+# managed to write. Code 1 on every stop.
 #
 # Background runs cannot report a status here -- the solver is still running --
 # so RC stays 0 for them, by design.

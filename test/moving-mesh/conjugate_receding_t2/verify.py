@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-R5's type-2 variant (plan 08 section 2.9 (3)): the two sides of every block-connection (101) face put opposite
+R5's type-2 variant: the two sides of every block-connection (101) face put opposite
 conduction, gas mass and gas enthalpy flows into their cells -- one flux, conserved across the unequal-spacing interface.
 
     python3 verify.py [RUN_DIR]
@@ -9,13 +9,13 @@ From OUTPUT/interface-flux.txt (rows `time b i j k f bs is js ks fs q_if qm_if q
 face and its partner at the same time, |q_A + q_B| over the run, per quantity, relative to the largest |q| of that
 quantity over the run, <= 1e-12. Measured 2026-10-13: q_if 1.6e-13 (the conduction kernel's round-off), qm_if and qh_if
 exactly 0 (both sides evaluate one expression on the same data). Each quantity must also be nonzero, so the pairing is
-not vacuous. Before plan 08 the Darcy row used the cell's own metric at a full-cell distance: the two sides'
+not vacuous. As first built, the Darcy row used the cell's own metric at a full-cell distance: the two sides'
 conductances differed by the spacing ratio, 4 here. FUSS_GATE_SELFTEST=1 sets the bound to -1. Exit 0 on PASS.
 """
 import os
 import sys
 
-TOL = -1.0 if os.environ.get("FUSS_GATE_SELFTEST") == "1" else 1.0e-12   # q_if pairs to exactly 0 since plan 14 S7 (one flux per face)
+TOL = -1.0 if os.environ.get("FUSS_GATE_SELFTEST") == "1" else 1.0e-12   # q_if pairs to exactly 0 (one flux per face)
 
 
 def main():

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact zero-dimensional oracles for a uniform slab of pyrolysing material (plan 06 verification, 2026-10-08).
+"""Exact zero-dimensional oracles for a uniform slab of pyrolysing material (verification record, 2026-10-08).
 
 Every face adiabatic (BC 301, q = 0), optional uniform volumetric source q [W/m3] from INPUT/st.tec: the state
 (T, chi_1..chi_nsub) is spatially uniform and obeys an ODE system built from the case's own 1 K tables
@@ -15,11 +15,11 @@ of the event landing), five or more orders below FUSS's error at the committed s
   chi_r' = kappa_r(T) (1 - chi_r)^m_r,  kappa_r = A exp(-E/(R T)) [T^n] above the threshold T_r, else 0
   pi_tot = sum_r eps_i rho_i F_r chi_r'                                          [kg/m3/s]
   tau    = sum_r w_r (1 - chi_r),  w_r = eps_i rho_i F_r / (rho_v - rho_c)       (virgin fraction)
-  hbar   = (rho_v h_v(T) - rho_c h_c(T)) / (rho_v - rho_c)                       (plan 06 section 3.4)
+  hbar   = (rho_v h_v(T) - rho_c h_c(T)) / (rho_v - rho_c)
   E1_T   = tau rho_v h_v'(T) + (1 - tau) rho_c h_c'(T)                           (1 K segment slopes)
 
-  type1 (what FUSS integrates, 06 section 2):   E1_T dT/dt = q - pi_tot (h_pg(T) - hbar)
-  type2 (PATO's energy, plan 07; gas storage eps(tau) [rho_g h_g - p], rho_g = p W/(R T), the gas leaving at
+  type1 (what FUSS integrates):   E1_T dT/dt = q - pi_tot (h_pg(T) - hbar)
+  type2 (PATO's energy; gas storage eps(tau) [rho_g h_g - p], rho_g = p W/(R T), the gas leaving at
          h_g(T), outflow mass pi_tot - d(eps rho_g)/dt):
                        (E1_T + eps rho_g c_pg) dT/dt = q - pi_tot (h_pg - hbar) + p d eps/dt
   type1-tablehbar: type1 with hbar from PATO's 14-row TACOT h columns (linear in T) -- the data difference.

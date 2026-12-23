@@ -1,4 +1,4 @@
-// FUSS pyrolysis constants (plan 06 section 3.2 grammar): one `key value` per line,
+// FUSS pyrolysis constants: one `key value` per line,
 // `//` comments allowed. Written by make_tacot_tables.py from
 // test/pyrolysis/tools/make_zhang2010.py (Zhang 2010 Table 2.1)
 // on 2026-10-13

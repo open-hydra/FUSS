@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Energy conservation on a moving mesh  (plan 05, gate 5.4).
+Energy conservation on a moving mesh.
 
 Adiabatic walls, no source, and interior-only mesh motion (the boundary nodes
 are pinned by `taper-to-boundary`). Total energy
@@ -18,13 +18,13 @@ divergence theorem, in this script, rather than read back from the solver. So a
 mistake in the solver's volume would show up as an imbalance instead of
 cancelling out on both sides of the comparison.
 
-WHAT THIS CATCHES THAT GATE 5.1 CANNOT
---------------------------------------
-5.1 uses a uniform field, where every choice of face value agrees. Only a
-non-uniform field can distinguish them: the swept volume must carry the UPWIND
-enthalpy, chosen on the sign of dV, so that the two cells sharing a face pick
-the same value and their contributions cancel. A centred average passes 5.1 and
-fails this test.
+WHAT THIS CATCHES THAT THE FREE-STREAM CASE CANNOT
+---------------------------------------------------
+The free-stream case uses a uniform field, where every choice of face value
+agrees. Only a non-uniform field can distinguish them: the swept volume must
+carry the UPWIND enthalpy, chosen on the sign of dV, so that the two cells
+sharing a face pick the same value and their contributions cancel. A centred
+average passes the free-stream case and fails this test.
 """
 import re
 import sys

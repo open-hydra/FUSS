@@ -3,7 +3,7 @@
 #         FILE: test/run_mpi_gate.sh
 #        USAGE: ./test/run_mpi_gate.sh [-w WORKDIR] [-r] [-c CASE:NRANKS[:verify]]... [-b FUSS_BINARY]
 #  DESCRIPTION: A case run on N MPI ranks must give the outputs of the same case
-#               run on one rank (plan 11 section 2.5). Both runs use the mpi
+#               run on one rank. Both runs use the mpi
 #               preset's bin/FUSS-mpi at OMP_NUM_THREADS=1, the N-rank one through
 #               $I_MPI_ROOT/bin/mpirun under timeout 900 (a deadlock is a FAIL,
 #               not a hang).
@@ -13,22 +13,22 @@
 #                   are summed over the ranks, each entry from the rank that owns
 #                   it, and a -0.0 of the owner becomes +0.0 once another rank's
 #                   zero is added (the decision of 2026-10-06 keeps the sum);
-#                 - residual-history.dat is compared byte for byte too (plan 14 S5: the
+#                 - residual-history.dat is compared byte for byte too (the
 #                   residual is summed per block, ours' pyrolysis/Darcy terms included,
 #                   and over the blocks in block order, e4b5cf1); a difference names the
 #                   first differing iteration, the largest relative difference and the
 #                   row counts. -r is the default; FUSS_MPIGATE_RESIDUAL=0 skips it.
 #               Before the cases: test/check_mpi_tags.py (every point-to-point tag a
-#               named constant, distinct, 0..7000; plan 14 D4).
+#               named constant, distinct, 0..7000).
 #               So a case must stop on a fixed iteration count or time, never on
 #               res-threshold (conjugate_two_layer_fixed exists for that).
 #
-#               A moving mesh (plan 11 stage 2): in BOTH runs every wall.tec patch
+#               A moving mesh: in BOTH runs every wall.tec patch
 #               must lie on the face nodes of the field.tec written at the same
-#               output (string equality: one writer). Before stage 2 the patches
+#               output (string equality: one writer). Before this fix the patches
 #               kept the setup surface, on one rank too.
 #
-#               CASE:N:verify (plan 11 stage 4) also runs the case's own verify.py
+#               CASE:N:verify also runs the case's own verify.py
 #               on the N-rank output, which must pass (the receding conjugate
 #               slabs: the interface fluxes of the two sides pair to 1e-12).
 #               CASE:N:trbdf2 runs both with
@@ -53,21 +53,21 @@ while test $# -gt 0; do
     *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
 done
-# plan 11 stage 1, static: three blocks on four ranks (one idle), two blocks with IRS (the R exchange) on
-# two; stage 2, a moving mesh: the 2x2 and 4x1 splits on four ranks (every block connection between two
+# Static: three blocks on four ranks (one idle), two blocks with IRS (the R exchange) on
+# two; a moving mesh: the 2x2 and 4x1 splits on four ranks (every block connection between two
 # ranks), one moving block on two ranks (one idle); upstream's chimera-mpi (merged 2026-10-17): two blocks
-# joined by chimera faces, each donor on the other rank, and two multigrid levels, on two ranks; stage 3a:
+# joined by chimera faces, each donor on the other rank, and two multigrid levels, on two ranks;
 # type-1 pyrolysis (single-block, guard 9) on four and on two ranks, every other rank idle through the
-# collectives -- the energy budget, the probes and the output files must not move; stage 3b: type 2
+# collectives -- the energy budget, the probes and the output files must not move; type 2
 # split across the ranks -- twenty blocks in a row with the kinetics (the chi, p_pg, Gamma and h_g Gamma
 # halos, the correction group of blocks in a row), a 2 x 2 rotated-tensor slab under the Jacobi sweep
 # (the pressure stencil pg(3:6), the sweep control over thousands of sweeps), two blocks side by side
-# (a correction group whose blocks share their line positions); stage 4: the ablating wall -- the receding
+# (a correction group whose blocks share their line positions); the ablating wall -- the receding
 # conjugate slabs on two ranks with their interface pairing (verify.py), ATC 2.2 cut in four with the
 # receding block on the last rank (the rates' allgather, the faces' state to root), the smoothed slab whose
 # two blocks share the receding surface (the nodal rates across ranks, the interface assertion), the coupled
 # ablating wall 307 cut in four with its faces on the last rank (hydra's contract: the exchange values exist
-# on the rank of the face's block only, as the TEST ONLY coupled-env-file now writes them); plan 14 S9d Part B:
+# on the rank of the face's block only, as the TEST ONLY coupled-env-file now writes them);
 # the periodic sectors (test/moving-mesh/periodic) on two ranks, blocks A and B on different ranks: the periodic pair
 # and the block connection between them across the ranks, the per-step check of the pair, the joined seam of a
 # receding wall (its line directions from the rank of the representative), the Darcy rows across the pair; the two
@@ -89,7 +89,7 @@ done
   "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:2:trbdf2" "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:4:trbdf2"
   "test/pyrolysis/darcy/periodic_static:2:trbdf2" "test/pyrolysis/ablation/periodic_receding:2:trbdf2")
 
-export FUSS_MPIGATE_RESIDUAL=${FUSS_MPIGATE_RESIDUAL:-1}   # residual-history.dat compared by default (plan 14 S5)
+export FUSS_MPIGATE_RESIDUAL=${FUSS_MPIGATE_RESIDUAL:-1}   # residual-history.dat compared by default
 [ -n "${I_MPI_ROOT:-}" ] || { echo "needs I_MPI_ROOT (the Intel MPI of the mpi preset)"; exit 1; }
 export FUSS_EXE=FUSS-mpi FUSS_MPIRUN="$I_MPI_ROOT/bin/mpirun"
 "$ROOT/test/check_build_config.sh" --preset mpi || { echo "refusing to grade a build that does not match the preset"; exit 1; }

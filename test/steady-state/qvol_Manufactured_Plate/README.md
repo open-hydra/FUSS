@@ -1,8 +1,8 @@
 # qvol_Manufactured_Plate
 
-Manufactured-solution gate for the volumetric-source reader (plan 04 item 2; fix `19db31a`).
+Manufactured-solution gate for the volumetric-source reader (fix `19db31a`).
 The physics and tolerances are documented in `verify.py`; this file records the numbers the
-plan asked for and the one-line check that the case is capable of seeing the defect.
+case was designed to show and the one-line check that the case is capable of seeing the defect.
 
 ## Observed error before and after the fix
 

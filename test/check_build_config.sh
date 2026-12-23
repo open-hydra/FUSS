@@ -52,7 +52,7 @@ if [ ! -f "$PRESET" ]; then
   exit 0
 fi
 
-# Each preset its own tree (plan 11): the cache checked is <binaryDir>/CMakeCache.txt of
+# Each preset its own tree: the cache checked is <binaryDir>/CMakeCache.txt of
 # that preset, its cache variables merged with those of the presets it inherits.
 python3 - "$PRESET" "$ROOT" "$NAME" "$QUIET" <<'PY'
 import json, os, re, sys
@@ -105,7 +105,7 @@ def norm(v):
 # FindMPI moves the directories in which it finds mpi.mod / mpif.h out of
 # MPI_<lang>_ADDITIONAL_INCLUDE_DIRS into MPI_<lang>_MODULE_DIR / _F77_HEADER_DIR and
 # rewrites the cache entry without them: a preset directory counts as used when it is
-# in any of the three (plan 11 stage 0)
+# in any of the three
 def mpi_dirs(k):
     lang = k[len("MPI_"):-len("_ADDITIONAL_INCLUDE_DIRS")]
     got = [have.get(k, "")] + [have.get("MPI_%s_%s" % (lang, x), "") for x in ("MODULE_DIR", "F77_HEADER_DIR")]

@@ -44,11 +44,11 @@
 #               manifest diff would risk a false FAIL that this gate did not
 #               intend to make. Absent -x, behaviour is exactly as before.
 #
-#               Since plan 07 the -x section runs a LIST of cases, each at
+#               The -x section runs a LIST of cases, each at
 #               -p 1 and -p 8 with field.tec compared byte for byte:
-#               moving-mesh/freestream (above), and the Darcy gates 4.1(b)
+#               moving-mesh/freestream (above), and the Darcy cases
 #               pyrolysis/darcy/mass_balance_1d (the line-implicit tridiag
-#               solve, lines distributed over threads) and 4.3
+#               solve, lines distributed over threads) and
 #               pyrolysis/darcy/tensor_linear_2d (the damped Jacobi sweep,
 #               cells distributed over threads, and a run that stops on its
 #               convergence residual). -c CASE (path under test/, repeatable)
@@ -72,7 +72,7 @@ XTHREAD=0
 XONLY=0
 XCASES=()
 NMPI=0
-# the text of a refusal by an MPI guard, an extended regex (empty: no case is refused since plan 11 stage 4)
+# the text of a refusal by an MPI guard, an extended regex (empty: no case is refused)
 MPI_REFUSAL_RE=""
 WORK=""
 BIN="${FUSS_GATE_BIN:-}"
@@ -101,7 +101,7 @@ if [ -n "$BIN" ]; then
   if [ ! -f "$BIN" ] || [ ! -x "$BIN" ]; then echo "no FUSS executable at $BIN"; exit 1; fi
 fi
 
-# -m N (plan 11): both passes and the cross-thread runs use the mpi preset's bin/FUSS-mpi on N ranks
+# -m N: both passes and the cross-thread runs use the mpi preset's bin/FUSS-mpi on N ranks
 # through Intel MPI's own launcher (run_regression.sh -m does the same for the passes).
 EXE=FUSS ; MPIOPT="" ; TMO=""
 if [ "$NMPI" -gt 0 ]; then
@@ -124,8 +124,8 @@ for pass in A B; do
        > "$WORK/$pass.log" 2>&1; then
     echo "done ($(wc -l < "$WORK/$pass/manifest.txt") artefacts)"
   elif [ "$NMPI" -gt 1 ]; then
-    # On N ranks a case MPI refuses as a whole would exit 1 by name (MPI_REFUSAL_RE; none since plan
-    # 11 stage 4); any other case that did not run is a failure
+    # On N ranks a case MPI refuses as a whole would exit 1 by name (MPI_REFUSAL_RE; none today);
+    # any other case that did not run is a failure
     crashed=0
     for lg in $(grep -l . "$WORK/$pass"/*.log); do
       grep -q "FAILED (see $lg)" "$WORK/$pass.log" || continue

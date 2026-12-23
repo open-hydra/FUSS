@@ -115,9 +115,9 @@ jobs:
       - name: Configure
         # FUSS: Mod_MPI.f90 is compiled with -fallow-argument-mismatch (src/lib/CMakeLists.txt:27-29, parallel theme c581f84) for
         # gfortran >= 10: it is what an `mpi` module without ignore-TKR interfaces (Intel MPI's) needs; with Open MPI's module
-        # it is harmless. The SetFortranFlags flag -fno-underscoring is set only without MPI (plan 14 D6): this job links the
+        # it is harmless. The SetFortranFlags flag -fno-underscoring is set only without MPI: this job links the
         # underscored names (mpi_init_), which Intel MPI's libmpifort exports and Open MPI's Fortran library is expected to
-        # export too (S8 U4; MOSE keeps the flag with MPI).
+        # export too (MOSE keeps the flag with MPI).
         run: |
           cmake -B build \
             -DCMAKE_BUILD_TYPE=TESTING \

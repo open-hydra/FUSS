@@ -2,7 +2,7 @@
 """edit_pato_atc2x.py <copy-of-AblationTestCase_2.x> --case {2.1,2.2,2.3} [--max-dt DT] [--ta-tol TOL] [--ncells N]
                    [--end-time T]
 
-The PATO 3.1 oracle runs of plan 08 section 3.3, made from a COPY of $PATO_DIR/tutorials/1D/AblationTestCase_2.x
+The PATO 3.1 oracle runs of Ablation Test Cases 2.1-2.3, made from a COPY of $PATO_DIR/tutorials/1D/AblationTestCase_2.x
 (an in-place ./Allrun writes 0/, constant/porousMat/polyMesh and output/ into PATO's tree):
 
   2.1  constant/porousMat/porousMatProperties: `movingMesh yes;` -> `movingMesh no;` (no recession), and in

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact solution of the step-heated, back-insulated slab with constant properties (plan 06 verification, 2026-10-08):
+"""Exact solution of the step-heated, back-insulated slab with constant properties (verification record, 2026-10-08):
 
   T(x, t) = T_w + (T_0 - T_w) sum_{n>=0} (2 (-1)^n / lam_n) cos(lam_n x / L) exp(-lam_n^2 alpha t / L^2),  lam_n = (2n+1) pi/2
 

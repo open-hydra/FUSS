@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble the B' table FUSS reads (plan 08 sections 2.2 and 3.4) from a createBprimeTable run.
+"""Assemble the B' table FUSS reads from a createBprimeTable run.
 
 createBprimeTable (PATO 3.1) writes, besides its own table, the uniform-T scans of every pressure
 and B'g of its inputs: <run>/p_<p>/Bc_Bg<v> (rows `T B'c`) and <run>/p_<p>/hw_Bg<v> (rows `T h_w`),

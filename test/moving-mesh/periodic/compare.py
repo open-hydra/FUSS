@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """compare.py <ring dir> <sector dir> <tol> [--vars T,p_pg] [--nodes] [--differ]
 
-Plan 14 S9d, Part B: a periodic sector (generate.py) against every sector of the ring it stands for, from the two
+A periodic sector (generate.py) against every sector of the ring it stands for, from the two
 OUTPUT/field.tec. For each named cell variable the largest |v_sector - v_ring| / |v_ring| over the cells of the 6 sectors
 of the ring (default: T); with --nodes also the largest distance of a node of the sector, turned by s x 60 deg about x
 (in the sense of the generator's cart), from the node of sector s of the ring, divided by the outer radius (a moving

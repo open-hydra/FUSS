@@ -3,8 +3,7 @@
 #         FILE: test/run_runtime_ini_gate.sh
 #        USAGE: ./test/run_runtime_ini_gate.sh [-w WORKDIR] [-m NRANKS] [-b FUSS_BINARY]
 #  DESCRIPTION: input.ini is re-read every `ini-diter` iterations WHILE THE RUN
-#               IS IN PROGRESS. This gates what that re-read is allowed to do
-#               (plan 10, D3).
+#               IS IN PROGRESS. This gates what that re-read is allowed to do.
 #
 #               It used to re-assign every registered parameter and then compute
 #               Validate_Registry() into a variable it never looked at. So an
@@ -28,7 +27,7 @@
 #               the mechanism that stops the run.
 #
 #               `time-threshold`, not `iter-threshold`, stops every case:
-#               iter-threshold became mutable only with plan 14 S6 (D8-A2), and
+#               iter-threshold became mutable only with a later fix, and
 #               the scenario iter_threshold_mutable tests it on its own.
 #===============================================================================
 set -u
@@ -49,7 +48,7 @@ while test $# -gt 0; do
   esac
 done
 
-# -m N (plan 11): the mpi preset's bin/FUSS-mpi on N ranks through Intel MPI's own launcher. Rank 0
+# -m N: the mpi preset's bin/FUSS-mpi on N ranks through Intel MPI's own launcher. Rank 0
 # reads input.ini and passes its text to every rank (upstream 0bf87b2); only rank 0 writes the report: one copy of it.
 # Every run is bounded (timeout signals the solver's whole process group): a run the edits below fail to stop is a
 # FAIL after 300 s (900 s on N > 1 ranks), never a hang
@@ -110,12 +109,12 @@ start_case () {
   local e
   for e in "$@"; do sed -i "$e" "$d/input.ini"; done
   # The stop below must be read at a LATER re-read than the edit, so that iterations run after the edit was processed:
-  # with WAIT_FOR_REPORT set, wait for the report of the edit first (plan 17: the dt check of immutable_ignored)
+  # with WAIT_FOR_REPORT set, wait for the report of the edit first (the dt check of immutable_ignored)
   if [ -n "${WAIT_FOR_REPORT:-}" ]; then
     local w1=0
     while [ ! -s "$d/$REPORT" ] && [ $w1 -lt 600 ]; do sleep 0.1; w1=$((w1+1)); done
   fi
-  # A reading that breaks a rule is not taken as a whole (plan 14 S6, D8-A2): wait for its record, then put the file of
+  # A reading that breaks a rule is not taken as a whole: wait for its record, then put the file of
   # the start back (through a copy: the solver must never read a half-written file), so the stop below is taken
   if [ -n "${RESTORE_AFTER_REPORT:-}" ]; then
     local w2=0
@@ -160,7 +159,7 @@ if [ "$NMPI" -gt 1 ]; then
     bad "immutable_ignored: the vnn line is in the report $nvnn times on $NMPI ranks (expected once)"
   fi
 fi
-# the run's dt after the edit against its own dt before it (plan 17: no stored FUSS value): one distinct value, more
+# the run's dt after the edit against its own dt before it (no stored FUSS value): one distinct value, more
 # than one line (the report was waited for, so the stop came at least one ini-diter after the edit was read)
 ndt=$(grep -o 'Delta t = [^ ]*' "$d/run.log" | sort -u | wc -l)
 nln=$(grep -c 'Delta t = ' "$d/run.log")
@@ -193,7 +192,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# iter-threshold is runtime-mutable since plan 14 S6 (D8-A2): a change is applied, not reported. (start_case's
+# iter-threshold is runtime-mutable: a change is applied, not reported. (start_case's
 # time-threshold edit stops the run either way; itermax is re-derived by 66c8091:Wrap_Postprocess.f90:321-328)
 d=$(start_case iter_threshold_mutable 's/^iter-threshold = .*/iter-threshold = 1/')
 if [ ! -f "$d/$REPORT" ] && grep -q "FUSS timing" "$d/run.log"; then
@@ -205,7 +204,7 @@ fi
 
 # ---------------------------------------------------------------------------
 # A mutable parameter edited to an OUT-OF-RANGE value is refused with the whole
-# reading (plan 14 D8-A2: ini-error = warn), the old values kept, and the
+# reading (ini-error = warn), the old values kept, and the
 # refusal recorded in the report and the log.
 d=$(RESTORE_AFTER_REPORT=1 start_case invalid_value 's/^res-threshold = .*/res-threshold = -1.0/')
 if [ -f "$d/$REPORT" ] && grep -q "res-threshold must be" "$d/$REPORT" \

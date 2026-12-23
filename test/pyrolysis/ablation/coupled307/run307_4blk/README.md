@@ -1,4 +1,4 @@
-# The coupled ablating wall 307, four blocks (plan 11 stage 4)
+# The coupled ablating wall 307, four blocks
 
 `run307` (the coupled ablating wall 307 standalone: TACOT, the type-2 gas closure, both cells of face 2 typed 307, the
 exchange values from the TEST ONLY `[FUSS-Ablation] coupled-env-file`, one table for both faces) cut into 4 × 1
@@ -6,7 +6,7 @@ blocks of 25 × 2 cells along x. Block 4 holds the two 307 faces. Equal blocks g
 (`partition_blocks`, greedy on the least load), so the faces live on rank 3 at four ranks and on rank 1 at two.
 
 This is hydra's contract for a split coupled run, with FUSS standalone. hydra writes a 307 face's exchange values
-(`bc%env_now`) on the rank of the face's block only, and since plan 11 stage 4 the TEST ONLY table is read the same
+(`bc%env_now`) on the rank of the face's block only, and the TEST ONLY table is read the same
 way. The run therefore needs the following:
 - `Ablation_Update_Env` skips the faces of another rank's blocks. Without the skip, ranks 0 to 2 stop at the first
   step: "no exchange values (p_w = 0)".

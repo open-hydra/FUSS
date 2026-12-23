@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Split the single block of a FUSS case into nbi x nbj blocks (plan 11 stage 2).
+Split the single block of a FUSS case into nbi x nbj blocks.
 
     usage: split_blocks.py [--set SECTION:KEY=VALUE]... <case_dir> <nbi> <nbj> <out_dir>
 
 --set replaces the value of KEY in the kept section [SECTION] (the key must be
 there): a twin with a fixed cadence, say, where the source stops on its residual
-(plan 11 stage 3: a 1- vs N-rank comparison cannot stop on res-threshold).
+(a 1- vs N-rank comparison cannot stop on res-threshold).
 
 WHY
 ---
@@ -14,7 +14,7 @@ Every moving-mesh case of the suite is single-block, so running one under 4 MPI
 ranks would test one working rank and three idle ones. This tool writes a
 multi-block twin of such a case: the same mesh, the same initial field and the
 same boundary conditions, cut into blocks joined by 101 connections, so the 1-
-vs N-rank comparison of plan 11 has blocks to distribute.
+vs N-rank comparison has blocks to distribute.
 
 WHAT IT WRITES
 --------------
@@ -52,11 +52,11 @@ numbered row-major, b = 1 + bi + nbi*bj (bi along i, bj along j).
                                  test/numerics-features/conjugate_two_layer/
                                  generate.py, read at IO_BC.f90 Read_BCfile).
   INPUT/phase.txt, INPUT/properties.dat   copied, and the per-case tables of the
-                   pyrolysis, Darcy and ablation cases (plan 11 stage 3):
+                   pyrolysis, Darcy and ablation cases:
                    pyrolysis.dat, virgin.dat, char.dat, gas.dat, env_*.dat,
                    bprime_*.dat -- one file for every block, nothing per cell --
                    and the TEST ONLY [FUSS-Ablation] coupled-env-file when it is
-                   one table for every 307 face (plan 11 stage 4).
+                   one table for every 307 face.
   FUSS.sh          copied, MASTERDIR set for out_dir's depth below the
                    repository (../../.. for test/moving-mesh/<case>).
   input.ini        only the [FUSS-*] sections, verbatim, behind a one-line
@@ -102,7 +102,7 @@ CONNECTIVITY = {101: "block connection", 102: "chimera", 103: "coupled wall",
                 104: "coupled chimera"}
 
 KNOWN_INPUT = ("ic.tec", "bc.txt", "phase.txt", "properties.dat")
-# copied verbatim: tables of the whole case, not of a block or a cell (plan 11 stage 3)
+# copied verbatim: tables of the whole case, not of a block or a cell
 COPY_INPUT = ("phase.txt", "properties.dat", "pyrolysis.dat", "virgin.dat", "char.dat", "gas.dat")
 COPY_INPUT_PATTERNS = (r"^env_[\w.-]*\.dat$", r"^bprime_[\w.-]*\.dat$")
 

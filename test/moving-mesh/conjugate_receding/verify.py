@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Receding conjugate two-layer slab (plan 08 section 2.3 R5, stage B): the block interface stays conservative while one
+Receding conjugate two-layer slab (R5): the block interface stays conservative while one
 block recedes.
 
 Block 1 (k 50, 20 cells of 5 mm) recedes from its outer face at the TEST ONLY sdot-override of 1e-5 m/s (law nodeshift,
@@ -13,13 +13,13 @@ Checks:
   (pair)  at every solution output, for every 101 face, the flux it put into the residual and its partner's cancel:
           max |q_1 + q_2| / q_scale <= 1e-12, with q_scale = 2 k_1 A T_ref / dx_1 = 1000 W (k_1 50 W/m/K, A 5e-5 m2,
           T_ref 1000 K, dx_1 5 mm): the flux a temperature T_ref drives across half a cell, so the bound is a few
-          hundred round-off units of the fluxes the face computes. (The plan's max|q| normalisation was dropped: early
+          hundred round-off units of the fluxes the face computes. (An earlier max|q| normalisation was dropped: early
           on the interface flux is ~3e-7 W, a difference of temperatures that agree to 7 digits, and even the correct
           scheme pairs only to 1e-7 of it; measured 2026-10-13.)
   (moved) the mesh moved: block 1's outer face is at x = s_total (bc306-state.dat) on every j (to the 15 digits of
           field.tec), its lines are compressed uniformly, the interface nodes (x = 0.1) and block 2 are unmoved.
 The red control (run_physics_gates.sh) runs a copy with [FUSS-MeshMotion] skip-bc-metrics-refresh = true: (pair) is an
-identity since plan 14 S7 (one flux per face); the gate's red control compares the stale run's interface flux with this one's.
+identity (one flux per face); the gate's red control compares the stale run's interface flux with this one's.
 
 Usage: verify.py [case_dir]   Exit 0 on PASS, 1 on FAIL. FUSS_GATE_SELFTEST=1 sets the bound to -1.
 """
@@ -53,7 +53,7 @@ def read_zones(path):
 
 def main():
     case = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os.path.abspath(__file__))
-    tol = -1.0 if os.environ.get("FUSS_GATE_SELFTEST", "0") == "1" else 1.0e-12   # (pair) is exactly 0 since plan 14 S7 (one flux per face): the hook needs a bound below 0
+    tol = -1.0 if os.environ.get("FUSS_GATE_SELFTEST", "0") == "1" else 1.0e-12   # (pair) is exactly 0 (one flux per face): the hook needs a bound below 0
     ok = True
 
     rows = [l.split() for l in open(os.path.join(case, "OUTPUT", "interface-flux.txt")) if not l.startswith("#")]

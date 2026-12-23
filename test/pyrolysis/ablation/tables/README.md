@@ -1,4 +1,4 @@
-# Equilibrium B′ table for the Ablation Test Case 2.x cases (plan 08 §2.2, §3.4)
+# Equilibrium B′ table for the Ablation Test Case 2.x cases
 
 `bprime_tacot_earth.dat` holds TACOT pyrolysis gas and carbon char in Earth air at 101325 Pa, in PATO's 5-column layout
 `p B'g B'c T h_w` (SI). It has 1 pressure × 30 B′g × 200 T = 6000 rows, with T uniform from 300 to 4000 K (18.59 K steps).
@@ -16,7 +16,7 @@ createBprimeTable createBprimeTable.inputs > log.createBprimeTable 2>&1     # 3-
 python3 <this dir>/assemble_uniform_T.py <s> bprime_tacot_earth.dat         # 6000 rows
 ```
 
-`createBprimeTable.inputs` follows plan 08 §3.4. The elemental MASS fractions are PATO's own `XE_TO_YE` conversions of the
+`createBprimeTable.inputs` is PATO's own input format. The elemental MASS fractions are PATO's own `XE_TO_YE` conversions of the
 ATC 2.x mole fractions, as the shipped ATC 2.2 run prints them:
 - Earth air `O 0.21, N 0.79` gives `z_e[O] 0.232918`, `z_e[N] 0.767082`;
 - TACOT gas `C 0.206, H 0.679, O 0.115` gives `z_pg[C] 0.494992`, `z_pg[H] 0.136918`, `z_pg[O] 0.36809`.
@@ -45,7 +45,7 @@ The `numberBc 2000` table passes as well, but it is ten times larger. It also pr
 leaves 3633 pairs of equal consecutive T inside ascending sub-blocks. `FUSS_Lib_Bprime` accepts such ties with PATO's
 first-match rule.
 
-## Cross-check against mutation++ `bprime` standalone (plan 08 §3.4)
+## Cross-check against mutation++ `bprime` standalone
 
 `bprime` reads the edge and pyrolysis compositions by name from the mixture file. `tacot26.xml` names none, so the check
 uses `tacot26_bp.xml` (this directory), which carries the same 26 species and the ATC 2.x mole fractions:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan 08 section 3.3, Ablation Test Case 2.1: the ablating wall BC 306 on a static mesh against a local PATO run.
+"""Ablation Test Case 2.1: the ablating wall BC 306 on a static mesh against a local PATO run.
 
 The case is atc2x306 --case 2.1 of test/pyrolysis/tools/make_case.py: TACOT under the type-2 closure, face 2 BC 306 with
 the equilibrium B' table and PATO's AblationTestCase_2.x boundary conditions (heating 0.1-60 s, chemistry off and pure
@@ -15,7 +15,7 @@ FUSS samples, PATO's 0.1 s grid t = 0.1 .. 120 s:
                                    is skipped -- linear interpolation across the switch-off at 60 s reads 72 K
                                    of sampling error into a wall that agrees to 0.1 K just before it
   virgin-98 %, char-2 % fronts     the field files (one every 0.1 s), PATO's own rule (abl_tools.fronts)
-Checks (plan 17 P17-D2: the tolerance of each quantity is the plain spread of the two reference codes,
+Checks (the tolerance of each quantity is the plain spread of the two reference codes,
 max over PATO's grid |PATO - Amaryllis| of that quantity, computed here from ref/ -- the organisers' Amaryllis 2.1 files
 and the PATO oracle, which $FUSS_PATO_ATC21_OUT may replace):
   (T)      max over t and the 7 depths |T_FUSS - T_PATO| <= the T spread
@@ -23,7 +23,7 @@ and the PATO oracle, which $FUSS_PATO_ATC21_OUT may replace):
   (mdot_g) max |mdot_g,FUSS - mdot_g,PATO| <= the mdot_g spread
   (v98), (c02)  the two fronts: max |depth_FUSS - depth_PATO| <= the front's spread
   (static) mdot_ch, sdot and the recession are exactly 0 (no-char, static mesh)
-  (seb)    plan 08 section 3.2 on every seb.txt row (abl_tools.seb_closure)
+  (seb)    the surface energy balance on every seb.txt row (abl_tools.seb_closure)
 
 Usage: verify.py [case_dir]   Exit 0 on PASS, 1 on FAIL. FUSS_GATE_SELFTEST=1 sets every tolerance to 0.
 $FUSS_PATO_ATC21_OUT (a PATO output/porousMat directory) replaces the PATO files of ref/ (not the Amaryllis ones).
@@ -122,7 +122,7 @@ def main():
           "(FUSS samples straddle an env breakpoint: %s)" % (pato, len(skipped), " ".join("%g" % t for t in skipped)))
     for q in ("T", "Tw", "mdot_g", "v98", "c02"):
         m, t, where = res[q]
-        b = 0.0 if selftest else spread[q][0]          # P17-D2: the plain PATO - Amaryllis spread of q
+        b = 0.0 if selftest else spread[q][0]          # the plain PATO - Amaryllis spread of q
         good = m <= b
         ok &= good
         print("  (%-6s) max|FUSS - PATO| %.4g %s at %g s %s  spread %.4g (at %g s %s)  %s" % (

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static check of the MPI tag table (plan 14 S5, D4): every point-to-point call in src/ (MPI_SEND, MPI_RECV,
+"""Static check of the MPI tag table: every point-to-point call in src/ (MPI_SEND, MPI_RECV,
 MPI_ISEND, MPI_IRECV, MPI_SEND_INIT, MPI_RECV_INIT) must carry, as its tag, a named constant TAG_* -- directly, or
 through a local variable / dummy argument whose every assignment / actual argument is one; no arithmetic (no rank,
 no block number). Every TAG_* constant declared with `parameter` must have one value, the values must be distinct,

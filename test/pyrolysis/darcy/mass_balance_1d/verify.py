@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate 4.1(b) of plan 07: the steady gas mass balance on a 1-D line.
+"""The steady gas mass balance on a 1-D line.
 
 Face 1 sealed, face 2 open at p_w, a constant gas production pi in every cell: at steady state the
 mass flux through the face at x is pi x whatever T(x) is (dm/dx = pi). The case runs 2 s
@@ -12,11 +12,11 @@ open face Gamma_w = (Gamma_N + Gamma(p_w, T_N))/2, flux -Gamma_w (p_w - p_N)/(dx
 
 Checks:
   (i)   max_f |mdot_f - pi x_f| / (pi L) <= TOL_FLUX  (b1: 1e-9, round-off of the exact line solve;
-        b2: 1e-6 = N tol, the residual bound of plan 07 section 4.1 (b))
+        b2: 1e-6 = N tol, the residual bound of the case)
   (ii)  the open-face flux from the energy budget's M_gas_out over the last write interval,
         |rate / A - pi L| / (pi L) <= TOL_FLUX
   (iii) energy identity of the budget at every row: |E(t) - E(0) + Q_out - Q_src| <= 1e-10 max(|E0|, |Q_out|)
-        (the stage-1 E^n rule of plan 07 section 3.5: a wrong base state drifts by eps dp per step)
+        (the stage-1 E^n rule: a wrong base state drifts by eps dp per step)
   (iv)  darcy.txt: every step converged (resid <= tol of the case) with exactly 1 sweep (1-D tridiag)
 
 Usage: verify.py [case_dir]   Exit 0 on PASS, 1 on FAIL. FUSS_GATE_SELFTEST=1 sets every tolerance

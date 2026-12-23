@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """edit_pato_case.py <case-dir> <tacot-noeps-dir>
 
-Plan 06 section 4.5 edits (1)-(3) on a copy of PATO's
+Edits (1)-(3) on a copy of PATO's
 AblationTestCase_2.x_chemistryOff.  Reproducible and idempotent;
 Python 3.6, standard library only.
 

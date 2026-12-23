@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Receding-surface conduction on a translating mesh  (plan 05, gate 5.3).
+Receding-surface conduction on a translating mesh.
 
 WHAT IS MEASURED, AND WHY IT IS PREDICTED RATHER THAN OBSERVED
 --------------------------------------------------------------
@@ -19,7 +19,7 @@ Pe = v dx / alpha. So the DISCRETE decay length is known in closed form:
     d_num / d  =  Pe / ln(1 + Pe)  =  1 + Pe/2 - Pe^2/12 + ...
 
 That is the tolerance "derived from the discretisation order, not chosen to
-pass" that the plan asks for -- it is computed before any run, and it says the
+pass" -- it is computed before any run, and it says the
 error must be FIRST order in dx.
 
 Two checks are reported because they fail for different reasons:
@@ -35,7 +35,7 @@ Two checks are reported because they fail for different reasons:
     biases of its own -- the discrete unknown is a cell average rather than a
     point value, and t_base below uses the continuum decay length where the
     discrete one belongs. The tolerance is on the deviation, not on its order.
-  * POINTWISE ERROR against the analytic profile. This is what the plan names,
+  * POINTWISE ERROR against the analytic profile. This is the headline check,
     and it is what a user would notice, but it mixes the interior order with
     both boundary closures, so its predicted size is only approximate:
     perturbing the exponential by eps = d_num/d - 1 gives
@@ -43,13 +43,13 @@ Two checks are reported because they fail for different reasons:
 
 WHY FIRST ORDER AND NOT SECOND
 ------------------------------
-The plan's exit criterion says "second-order spatial convergence". That was
+An earlier exit criterion said "second-order spatial convergence". That was
 written before the remap existed. Donor-cell upwinding on the swept volume is
-first order by construction, and gate 5.1 already shows the geometry itself is
+first order by construction, and the free-stream case already shows the geometry itself is
 exact to round-off, so the order measured here is the remap's and nothing
 else's. Recovering second order needs a limited (MUSCL-type) reconstruction of
 the enthalpy on the swept face; that is deliberately NOT done in Phase 1,
-because a limiter interacts with the conservation statement gate 5.4 pins down
+because a limiter interacts with the conservation statement the energy-conservation case pins down
 and belongs in its own change.
 
 The exact solution is compared as a CELL AVERAGE, not a centre point value.
@@ -175,7 +175,7 @@ def analyse(nx):
 def main():
     print()
     print("=" * 74)
-    print(" RECEDING-SURFACE CONDUCTION ON A TRANSLATING MESH   (gate 5.3)")
+    print(" RECEDING-SURFACE CONDUCTION ON A TRANSLATING MESH")
     print("=" * 74)
     print("  alpha            %.6e m2/s" % ALPHA)
     print("  recession rate   %.6e m/s" % VEL)

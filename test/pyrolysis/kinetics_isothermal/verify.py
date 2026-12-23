@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate 4.2 of plan 06: isothermal kinetics against the closed-form propagator.
+"""Isothermal kinetics against the closed-form propagator.
 
 A 4-cell slab held at T0 by BC 302 on both i-faces, started at T0, with the
 `--isothermal` test tables (cp, h, k constant; h and the gas h_pg the same
@@ -58,7 +58,7 @@ def read_tec(path):
 
 
 def read_pyrolysis_dat(path):
-    """pyrolysis.dat (plan 06 section 3.2 grammar): one material, its phases and reactions."""
+    """pyrolysis.dat: one material, its phases and reactions."""
     kv = {}
     for line in open(path):
         line = line.split("//", 1)[0].strip()

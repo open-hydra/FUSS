@@ -154,7 +154,7 @@ ENDIF(CMAKE_Fortran_FLAGS_RELEASE AND CMAKE_Fortran_FLAGS_TESTING AND CMAKE_Fort
 
 # Don't add underscores in symbols for C-compatability. Not with MPI: the MPI Fortran
 # library exports the underscored names (Intel MPI's libmpifort: mpi_init_, pmpi_init_),
-# and its gfortran modules were compiled with them (plan 11, 2026-10-15; plan 14 D6).
+# and its gfortran modules were compiled with them.
 # With gfortran the MPI sentinels in COMMON blocks (MPI_IN_PLACE, MPI_BOTTOM, MPI_STATUS_IGNORE,
 # MPI_STATUSES_IGNORE, MPI_ERRCODES_IGNORE, MPI_ARGV_NULL, MPI_ARGVS_NULL) are not recognised while this
 # flag is set: the MPI library exports the blocks with an underscore (mpipriv1_), FUSS refers to them

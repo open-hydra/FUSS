@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate the receding conjugate case (plan 08 section 2.3, R5; stage B).
+Generate the receding conjugate case.
 
 The geometry of ../../numerics-features/conjugate_two_layer: two blocks along x, 20 + 5 cells over 0.1 + 0.1 m
 (dx2/dx1 = 4), 4 cells in y over 0.02 m, layerA (k 50) and layerB (k 5), legacy properties.dat, no pyrolysis.
@@ -10,7 +10,7 @@ the oracle does not depend on the hot-end condition; no pyrolysis material, so t
 [FUSS-MeshMotion] law = nodeshift, [FUSS-Ablation] sdot-override = 1e-5 m/s. Block 1 compresses toward the
 block interface (its pinned face 2); block 2 does not move.
 
-The base runs steady with IRS, which a moving mesh refuses, so: time-accurate, no IRS, vnn 0.25 (0.5 before plan 14 S7), 200 steps, a solution
+The base runs steady with IRS, which a moving mesh refuses, so: time-accurate, no IRS, vnn 0.25 (an earlier version used 0.5), 200 steps, a solution
 output every 50 steps. dump-interface-flux = true writes, at every output, the flux each 101 face put into the
 residual (OUTPUT/interface-flux.txt): the two sides of a face must cancel to round-off when bc%Mg (the neighbour's
 metric, rebuilt after every move) is current -- verify.py. The red control (run_physics_gates.sh) sets the TEST ONLY
@@ -26,12 +26,12 @@ BASE = os.path.abspath(os.path.join(HERE, "..", "..", "numerics-features", "conj
 DONOR_SH = os.path.abspath(os.path.join(HERE, "..", "freestream", "FUSS.sh"))
 SDOT = 1.0e-5
 LINE2 = "     0.0, 300.0, none, env_r5.dat"
-ENV = ["// t p_w rhoeUeCH0 h_r q_rad chem hconv T_edge   (SI; plan 08 section 2.1)",
+ENV = ["// t p_w rhoeUeCH0 h_r q_rad chem hconv T_edge   (SI)",
        "0.0 101325.0 0.0 0.0 0.0 0.0 1000.0 1000.0",
        "1000000.0 101325.0 0.0 0.0 0.0 0.0 1000.0 1000.0"]
 
 INI = """; =============================================================================
-;  Receding conjugate two-layer slab  (plan 08 section 2.3 R5, stage B)
+;  Receding conjugate two-layer slab
 ;
 ;  The conjugate_two_layer geometry (dx2/dx1 4 across the block interface, k 50 and 5) with
 ;  block 1's hot end an ablating wall BC 306 in kinematic mode that recedes at the TEST ONLY

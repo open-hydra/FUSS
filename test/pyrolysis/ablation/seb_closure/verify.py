@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan 08 gate 3.2: the surface energy balance of BC 306 closes, and its blowing correction sits at the Picard's
+"""The surface energy balance of BC 306 closes, and its blowing correction sits at the Picard's
 closed-form fixed point.
 
 The case is the ATC 2.1 setup (atc2x306 of test/pyrolysis/tools/make_case.py, static mesh, no-char, lambda 0.5) with

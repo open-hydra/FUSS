@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Gate 4.3 of plan 07: orthotropic permeability on a 2-D square.
+"""Orthotropic permeability on a 2-D square.
 
 K = R diag(K1, K2) R^T with R the 45-degree rotation in x-y, p_w on every face from the field
 p^2 = p0^2 + a x. Because Gamma is proportional to p, the steady equation is div(K grad p^2) = 0
 and the p^2-linear field is its exact solution; the cell velocity is u = -(K/(mu eps)) grad p, so
 |u_y| / |u_x| = K_yx / K_xx in every cell. The red control (K diagonal, --control) must give u_y = 0 to the
-solver tolerance: max |u_y| / max |u_x| <= TOL_RATIO. Plan 07 asked for exactly 0; that is unattainable here --
+solver tolerance: max |u_y| / max |u_x| <= TOL_RATIO. Exactly 0 is unattainable here --
 the y-faces are Dirichlet with x-dependent p_w and the damped Jacobi iterates pass through y-dependent states, so
 the converged field keeps a round-off y-variation (measured 3e-13 relative, 2026-10-08).
 
 Checks (OUTPUT/field.tec, OUTPUT/darcy.txt):
-  (a) max_cells | |u_y| / |u_x| - K_yx/K_xx | <= TOL_RATIO (1e-10, plan 07 section 4.3; --control: max |u_y| / max |u_x|)
+  (a) max_cells | |u_y| / |u_x| - K_yx/K_xx | <= TOL_RATIO (1e-10; --control: max |u_y| / max |u_x|)
   (b) max |p - exact| / p0 printed; gated at TOL_P (1e-9: the discrete field is exact to the sweep tolerance)
   (c) stationarity: the last step's dp_last <= TOL_STAT (1e-10, as in sealed_profile) and the run reached its
-      step cap exactly (since plan 14 S9 the cap is the stop; it is the row of the former residual stop)
+      step cap exactly (the cap is the stop; it is the row of the former residual stop)
   (d) max |T - T0| <= 1e-6 K
 
 Usage: verify.py [case_dir] [--control]   Exit 0 on PASS, 1 on FAIL. FUSS_GATE_SELFTEST=1 makes every
@@ -70,7 +70,7 @@ def main():
     drows = dt.read_darcy(os.path.join(case, "OUTPUT", "darcy.txt"))
     cap = int(dt.ini_value(case, "iter-threshold"))
     check("(c) last dp_last / p-ref", drows[-1][5], tol_stat)
-    check("(c) |steps - cap|, the run reached its cap (the stop since plan 14 S9)", float(abs(len(drows) - cap)), tol0)
+    check("(c) |steps - cap|, the run reached its cap", float(abs(len(drows) - cap)), tol0)
     check("(d) max |T - T0| (K)", max(abs(v - T0) for v in T), tol_t)
     print("  info: steps %d, sweeps max %d median %d, |u_x| range %.3e..%.3e m/s"
           % (len(drows), max(r[3] for r in drows), sorted(r[3] for r in drows)[len(drows) // 2],

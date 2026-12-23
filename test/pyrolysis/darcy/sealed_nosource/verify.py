@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Gate 4.1(a) of plan 07: a sealed, source-free slab keeps its pressure.
+"""A sealed, source-free slab keeps its pressure.
 
 Every face impermeable, no gas production, uniform T: the pressure equation has the solution
 p = p-init exactly, every face flux is zero and the solver must not move anything. The run ends
-at its first material step (iter-threshold = 1 since plan 14 S9): nothing moves, so the convergence residual
+at its first material step (iter-threshold = 1): nothing moves, so the convergence residual
 (the T, chi and p increments) is exactly zero -- one step is the whole test.
 
 Checks (OUTPUT/field.tec of the last step, OUTPUT/darcy.txt):

@@ -1,7 +1,7 @@
 #!/bin/bash
 #===============================================================================
 #         FILE: test/moving-mesh/receding/run.sh
-#  DESCRIPTION: Run the whole grid sequence for gate 5.3 and report the order.
+#  DESCRIPTION: Run the whole grid sequence for the moving-mesh convergence gate and report the order.
 #               The two finest grids are the slow part; N320 is ~20 minutes.
 #===============================================================================
 set -u

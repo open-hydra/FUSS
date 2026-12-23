@@ -1,4 +1,4 @@
-# PATO oracle runs for ATC 2.2 (plan 08 §3.3, 2026-10-13, sprop2)
+# PATO oracle runs for ATC 2.2 (2026-10-13, sprop2)
 
 Each run is a copy of `$PATO_DIR/tutorials/1D/AblationTestCase_2.x` (PATO 3.1, OpenFOAM 7), edited by
 `../../edit_pato_atc2x.py`, then `./Allrun`. Each directory holds the run's `edits.diff` against the tutorial, as
