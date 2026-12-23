@@ -420,6 +420,22 @@ contains
       domain%local_bf_idx(next(b,f)) = i
       next(b,f) = next(b,f) + 1
     end do
+
+    ! The null faces (type 0, domain%nul) of the blocks of this rank, in file order: the ghost fills mirror their cells
+    n = 0
+    do i = 1, domain%n_nul
+      if (is_local_block(domain%nul(i)%b)) n = n + 1
+    end do
+    domain%n_local_nul = n
+    if (allocated(domain%local_nul_idx)) deallocate(domain%local_nul_idx)
+    allocate(domain%local_nul_idx(n))
+    n = 0
+    do i = 1, domain%n_nul
+      if (is_local_block(domain%nul(i)%b)) then
+        n = n + 1
+        domain%local_nul_idx(n) = i
+      end if
+    end do
   end subroutine build_local_bc_index
 
 

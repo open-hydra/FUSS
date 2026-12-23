@@ -99,6 +99,14 @@ contains
       end select
     enddo
 
+    ! The null faces of the local blocks (domain%nul, type 0): the mirror of the case default above
+    !$omp do schedule (dynamic) private(ii, i)
+    do ii = 1, domain % n_local_nul
+      i = domain % local_nul_idx(ii)
+      call Ghost_Symmetry ( domain % nul(i) % i, domain % nul(i) % j, domain % nul(i) % k, domain % nul(i) % f, &
+                            domain % blk(domain % nul(i) % b) )
+    enddo
+
     ! MPI: wait for T receives to complete; wait for chimera donor cells and
     ! unpack them into the kept-alive T arrays of remote donor blocks. What is
     ! timed here is the communication the local BC work did not hide, plus the
@@ -264,17 +272,16 @@ contains
 #endif
           error stop 1
         case default
-          do g = 1, gc
-            select case (Fm)
-              case(1); domain % blk(Bm) % chi(:,Im-g,Jm,Km) = domain % blk(Bm) % chi(:,Im+g-1,Jm,Km)
-              case(2); domain % blk(Bm) % chi(:,Im+g,Jm,Km) = domain % blk(Bm) % chi(:,Im-g+1,Jm,Km)
-              case(3); domain % blk(Bm) % chi(:,Im,Jm-g,Km) = domain % blk(Bm) % chi(:,Im,Jm+g-1,Km)
-              case(4); domain % blk(Bm) % chi(:,Im,Jm+g,Km) = domain % blk(Bm) % chi(:,Im,Jm-g+1,Km)
-              case(5); domain % blk(Bm) % chi(:,Im,Jm,Km-g) = domain % blk(Bm) % chi(:,Im,Jm,Km+g-1)
-              case(6); domain % blk(Bm) % chi(:,Im,Jm,Km+g) = domain % blk(Bm) % chi(:,Im,Jm,Km-g+1)
-            end select
-          enddo
+          call Mirror_Chi ( Im, Jm, Km, Fm, domain % blk(Bm) )
       end select
+    enddo
+
+    ! The null faces of the local blocks (domain%nul, type 0): the mirror of the case default above
+    !$omp do schedule (dynamic) private(ii, i)
+    do ii = 1, domain % n_local_nul
+      i = domain % local_nul_idx(ii)
+      call Mirror_Chi ( domain % nul(i) % i, domain % nul(i) % j, domain % nul(i) % k, domain % nul(i) % f, &
+                        domain % blk(domain % nul(i) % b) )
     enddo
 
 #ifdef USE_MPI
@@ -306,6 +313,29 @@ contains
 #endif
 
   end subroutine Fill_Ghost_chi
+
+
+  !> The ghost chi of face Fm of cell (Im, Jm, Km): the mirror of the cells inside the face, gc layers (a face that
+  !> is not a connection or a chimera face, Fill_Ghost_chi).
+  subroutine Mirror_Chi ( Im, Jm, Km, Fm, blk )
+    implicit none
+    integer, intent(in) :: Im, Jm, Km, Fm
+    type(FUSS_block_type), intent(inout) :: blk
+    ! Local
+    integer :: g
+
+    do g = 1, gc
+      select case (Fm)
+        case(1); blk % chi(:,Im-g,Jm,Km) = blk % chi(:,Im+g-1,Jm,Km)
+        case(2); blk % chi(:,Im+g,Jm,Km) = blk % chi(:,Im-g+1,Jm,Km)
+        case(3); blk % chi(:,Im,Jm-g,Km) = blk % chi(:,Im,Jm+g-1,Km)
+        case(4); blk % chi(:,Im,Jm+g,Km) = blk % chi(:,Im,Jm-g+1,Km)
+        case(5); blk % chi(:,Im,Jm,Km-g) = blk % chi(:,Im,Jm,Km+g-1)
+        case(6); blk % chi(:,Im,Jm,Km+g) = blk % chi(:,Im,Jm,Km-g+1)
+      end select
+    enddo
+
+  end subroutine Mirror_Chi
 
 
   subroutine Ghost_Connection ( Im, Jm, Km, Fm, blkm, Is, Js, Ks, Fs, blks, Tg, matIDg )

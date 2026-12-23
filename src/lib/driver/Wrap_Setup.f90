@@ -916,7 +916,8 @@ contains
         do i = 1, domain%nbound
           if ( domain%bc(i)%type == 102 .or. domain%bc(i)%type == 104 ) then
             write(*,'(A)') ' [ERROR] Darcy: a chimera (102, 104) face has no pressure condition under gas-closure = type2.'
-            write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', i, ' is of type ', domain%bc(i)%type, ' on face ', domain%bc(i)%f
+            write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', domain%bc(i)%rec, &
+              ' is of type ', domain%bc(i)%type, ' on face ', domain%bc(i)%f
             bad = .true.
             exit
           endif
@@ -962,18 +963,19 @@ contains
               ! a periodic face (201) is read as a 101 with per /= 0 (IO_BC, upstream 477e50b)
               write(*,'(A)') ' [ERROR] pyrolysis: gas-closure = type1 does not take a periodic face (201): FUSS reads it '// &
                 'as a block connection (101), and the outflow line integral does not cross block faces.'
-              write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', i, ' is a periodic face (201) on face ', &
+              write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', domain%bc(i)%rec, ' is a periodic face (201) on face ', &
                 domain%bc(i)%f, ' of block ', domain%bc(i)%b
             else
               write(*,'(A)') ' [ERROR] pyrolysis: gas-closure = type1 is single-block (its outflow line integral does not '// &
                 'cross block faces); use type2 for a multi-block mesh.'
-              write(*,'(A,I0,A,I0)') '         bc.txt record ', i, ' is a block connection (101) on face ', domain%bc(i)%f
+              write(*,'(A,I0,A,I0)') '         bc.txt record ', domain%bc(i)%rec, &
+                ' is a block connection (101) on face ', domain%bc(i)%f
             endif
             bad = .true.
             exit
           case (102, 104)
             write(*,'(A)') ' [ERROR] pyrolysis: chimera faces (102, 104) are refused (a 101 face needs gas-closure = type2).'
-            write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', i, ' is of type ', domain%bc(i)%type, &
+            write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', domain%bc(i)%rec, ' is of type ', domain%bc(i)%type, &
               ' on face ', domain%bc(i)%f
             bad = .true.
             exit
@@ -1062,7 +1064,7 @@ contains
         associate ( bc => domain%bc(i) )
           ! the type-1 line integral carries the gas to the outflow face only
           if ( fo > 0 .and. ( bc%b /= 1 .or. bc%f /= fo ) ) then
-            write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', i, ': under gas-closure = type1 a ', bc%type, &
+            write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': under gas-closure = type1 a ', bc%type, &
               ' face must be the outflow face (outflow-direction): the gas it blows is the line integral that ends there.'
             bad = .true.
           endif
@@ -1070,7 +1072,7 @@ contains
           ! its exchange values have no table here (hydra, or Setup_Ablation's coupled-env-file)
           if ( bc%type == 307 ) then
             if ( .not. obj_pyrolysis%enabled ) then
-              write(*,'(A,I0,A)') ' [ERROR] bc.txt record ', i, ': a coupled ablating wall (307) runs with the '// &
+              write(*,'(A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': a coupled ablating wall (307) runs with the '// &
                 'chemistry on, which needs [FUSS-Pyrolysis] (its gas and its B'' table).'
               bad = .true.
             endif
@@ -1093,24 +1095,26 @@ contains
             v(2:8) = bc%env%var(:,r)
             if ( v(2) <= 0.0d0 .or. v(3) < 0.0d0 .or. v(7) < 0.0d0 .or. v(6) < 0.0d0 .or. v(6) > 1.0d0 &
                  .or. v(8) <= 0.0d0 ) then
-              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', i, ': env row ', r, &
+              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': env row ', r, &
                 ' needs p_w > 0, rhoeUeCH0 >= 0, hconv >= 0, 0 <= chem <= 1 and T_edge > 0'
               bad = .true.
             endif
             if ( v(6) > 0.0d0 .and. .not. obj_pyrolysis%enabled ) then
-              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', i, ': env row ', r, ' has chem > 0, but a 306 face '// &
+              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, &
+                ': env row ', r, ' has chem > 0, but a 306 face '// &
                 'without [FUSS-Pyrolysis] (kinematic mode) has no pyrolysis gas and no B'' table: every row needs chem = 0.'
               bad = .true.
             endif
             if ( v(6) > 0.0d0 .and. bc%ibprime == 0 ) then
-              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', i, ': env row ', r, &
+              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': env row ', r, &
                 ' has chem > 0 and the face has no B'' table (none).'
               bad = .true.
             endif
             if ( m > 0 .and. obj_darcy%enabled ) then
               associate ( mt => obj_pyrolysis%mat(m) )
                 if ( v(2) < mt%p_lev(1) .or. v(2) > mt%p_lev(mt%Np) ) then
-                  write(*,'(A,I0,A,I0,A,ES12.4,A,ES12.4,A,ES12.4,A)') ' [ERROR] bc.txt record ', i, ': env row ', r, &
+                  write(*,'(A,I0,A,I0,A,ES12.4,A,ES12.4,A,ES12.4,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, &
+                    ': env row ', r, &
                     ' p_w = ', v(2), ' Pa lies outside the gas table of the face''s material [', mt%p_lev(1), ', ', &
                     mt%p_lev(mt%Np), '] Pa'
                   bad = .true.
@@ -1179,7 +1183,7 @@ contains
         select case ( domain%bc(i)%type )
           case ( 103, 104, 307 )
             write(*,'(A,I0,A,I0,A,I0,A)') ' [ERROR] block ', b, ' recedes (law = nodeshift) and owns a coupled face ', &
-              domain%bc(i)%type, ' (bc.txt record ', i, '): the coupled solver''s mesh does not move.'
+              domain%bc(i)%type, ' (bc.txt record ', domain%bc(i)%rec, '): the coupled solver''s mesh does not move.'
             bad = .true.
             exit
         end select
@@ -1327,7 +1331,7 @@ contains
       write(*,'(A)') ' Domain'
       write(*,'(A,T35,I0)') '   Blocks', simulation%domain(1)%nb
       write(*,'(A,T35,I0)') '   Cells', total_cells
-      write(*,'(A,T35,I0)') '   Boundary faces', simulation%domain(1)%nbound
+      write(*,'(A,T35,I0)') '   Boundary faces', simulation%domain(1)%nbound + simulation%domain(1)%n_nul
       ! Mesh type as Check_Mesh_Type takes it from the nodes of every block (delthe = 0: plane;
       ! FUSS has no type 200, so a 3-D mesh has no angle) and the largest time-step skew factor of the cells (1 unless 3-D
       ! cells are skewed in all pairs)

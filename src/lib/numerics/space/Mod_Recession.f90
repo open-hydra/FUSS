@@ -169,7 +169,7 @@ contains
 #endif
           if ( early .or. .not. ( domain%bc(i)%env_now(1) > 0.0d0 ) ) then
             if ( at_setup ) cycle
-            write(*,'(A,I0,A)') ' [ERROR] coupled ablating wall (307), bc.txt record ', i, &
+            write(*,'(A,I0,A)') ' [ERROR] coupled ablating wall (307), bc.txt record ', domain%bc(i)%rec, &
               ': no exchange values (p_w = 0) at this step.'
             if ( early ) then
               write(*,'(A,ES24.16,A,ES24.16,A)') '         t = ', t, &
@@ -312,7 +312,7 @@ contains
       ' carries the tr-bdf2 exchange history of the 307 faces: time-scheme = backward-euler does not read it'
     do i = 1, domain%nbound
       if ( ( domain%bc(i)%type == 306 .or. domain%bc(i)%type == 307 ) .and. .not. seen(i) ) then
-        write(*,'(A,I0,A)') ' [ERROR] '//trim(file)//': no row for the 306 face of bc.txt record ', i, &
+        write(*,'(A,I0,A)') ' [ERROR] '//trim(file)//': no row for the 306 face of bc.txt record ', domain%bc(i)%rec, &
           ' (written by a run with another bc.txt?)'
         call mpi_stop_all ( 'ablating wall set-up error (see above)' )
       endif
@@ -447,7 +447,7 @@ contains
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 307 .or. env_face(i)%nrow > 0 ) cycle
       write(*,'(A,I0,A,5(1X,I0),A)') ' [ERROR] coupled-env-file '//trim(file)//': no "// face" block for the 307 face '// &
-        'of bc.txt record ', i, ' ("// face', domain%bc(i)%b, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, &
+        'of bc.txt record ', domain%bc(i)%rec, ' ("// face', domain%bc(i)%b, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, &
         domain%bc(i)%f, '"); with face blocks every 307 face needs exactly one'
       call mpi_stop_all ( 'ablating wall set-up error (see above)' )
     enddo
@@ -1197,7 +1197,7 @@ contains
               ' no longer share a node of their 101 face'
             write(*,'(A,3ES24.16)') '         block side: ', xa(:,pa(q))
             write(*,'(A,3ES24.16)') '         other side: ', xb(:,pb(q))
-            write(*,'(A,4(I0,A))')  '         bc.txt record ', i, ', cell (', bc%i, ',', bc%j, ',', bc%k, ')'
+            write(*,'(A,4(I0,A))')  '         bc.txt record ', domain%bc(i)%rec, ', cell (', bc%i, ',', bc%j, ',', bc%k, ')'
             call fuss_abort ( 1 )
           endif
         enddo
@@ -1335,7 +1335,8 @@ contains
           endif
         enddo
         if ( dmin > tolg ) then                                ! the pair, not the 306 patch
-          write(*,'(A,I0,A,3ES14.6,A)') ' [ERROR] law = nodeshift: bc.txt record ', i, ': the receding surface node (', &
+          write(*,'(A,I0,A,3ES14.6,A)') ' [ERROR] law = nodeshift: bc.txt record ', domain%bc(i)%rec, &
+            ': the receding surface node (', &
             xa(:,q), ') lies on a periodic face (201)'
           write(*,'(A,ES10.3,A,ES10.3,A)') '         and no corner of the other face of its record has its image there '// &
             '(nearest ', dmin, ' m, tolerance ', tolg, ' m = MISFIT_MAX of the pair''s half cell): the corner nodes of '// &
@@ -1344,7 +1345,8 @@ contains
         endif
         c = Surface_Node_At ( xb(:,pmin) )
         if ( c == 0 ) then
-          write(*,'(A,I0,A,3ES14.6,A)') ' [ERROR] law = nodeshift: bc.txt record ', i, ': the receding surface node (', &
+          write(*,'(A,I0,A,3ES14.6,A)') ' [ERROR] law = nodeshift: bc.txt record ', domain%bc(i)%rec, &
+            ': the receding surface node (', &
             xa(:,q), ') lies on a periodic face (201)'
           write(*,'(A,ES10.3,A,ES10.3,A)') '         and its image on the other face of the pair (', dmin, &
             ' m away, tolerance ', tolg, ' m) is no node of a 306 face: the 306 patch '// &

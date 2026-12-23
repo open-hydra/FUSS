@@ -32,6 +32,7 @@ folder.
 | `numerics-features/time_convergence/simdir` | Parallel timing study | smoke run; `plot.py` |
 | `numerics-features/vnn_stability` | Stability limit of the time step | `run.sh` |
 | `numerics-features/patch_test`, `connection_split` | Linear-field exactness; a mesh split into blocks | `run_*.sh` |
+| `numerics-features/null_wall_face` | Null faces on wall faces: a block with a wall and a null face on each of its six faces; the wall file holds 0 at each null face's cell | `run_null_face.sh` |
 | `numerics-features/mirror` | Left-handed blocks: four decks and their mirror images give the same outputs but the sign of the mirrored coordinate and of the gas velocity's component along it | `run_mirror.sh` |
 | `numerics-features/periodic_sector` | Periodic faces (BC 201): one sector of a helical annular wall, as two blocks and as one block periodic with itself, against the full ring of `101` connections, both face metrics, a wrong pairing stopped at set-up | `run_sector.sh` |
 | `verification/convergence-order` | Observed order of accuracy on non-smooth meshes; FAS against single grid | `run.sh` |
@@ -61,14 +62,14 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 `build/test/runs/`, with one thread, so the source tree is never written.
 
 ```bash
-ctest --test-dir build -L fast                        # 28 tests (29 with TecIO), about a minute
-ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 45 tests
+ctest --test-dir build -L fast                        # 29 tests (30 with TecIO), about a minute
+ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 46 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
 ctest --test-dir build -R Qvol -V                     # one test, with its output
 ```
 
-A build without MPI and TecIO registers the 45 tests of the pull-request check (28 `fast`,
+A build without MPI and TecIO registers the 46 tests of the pull-request check (29 `fast`,
 16 `validation`, 15 `smoke`; a test can carry several labels), the 2 full verification cases and
 the [gate scripts](#gate-scripts) (`ctest --test-dir build -N -L gate` lists them).
 
@@ -78,7 +79,7 @@ The labels are those of MOSE, plus `smoke`:
 
 | Label | Tests |
 |---|---|
-| `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `PeriodicSector`, `VnnStability`; the unit programs; the input tests without MPI |
+| `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `NullWallFace`, `PeriodicSector`, `VnnStability`; the unit programs; the input tests without MPI |
 | `validation` | the 10 verification cases (with `convective_Plate`, about two minutes), `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `PatchTest`, `PeriodicSector`, `MirrorLeftHanded` |
 | `verification` | `ConvergenceOrder` (6 cores) and `MultigridSolution`, and every `gate` test; on request only |
 | `gate` | the [gate scripts](#gate-scripts): one test per physics gate, one per other script; all also labelled `verification`, which keeps them out of the pull-request check |
@@ -97,6 +98,13 @@ the discretisation), `implementation` (inputs, stops, restart, parallel runs) or
 - **`Skewed3D`**: the time step of every cell matches a replica of the formula and its skew factor.
 - **`MetricChecks`, `ThinBlocks`**: the set-up checks stop where they must, with exit code 1 and the
   block named; the valid thin blocks run.
+- **`NullWallFace`**: a block of 2×2×2 cells with a wall on each of its six faces and a null face on one
+  cell of each (`null_face.py`), run with glibc's fill of new blocks on and its per-thread cache off
+  (`MALLOC_PERTURB_=165`, `GLIBC_TUNABLES=glibc.malloc.tcache_count=0`): on each face the null face's
+  cell holds `Tw = qw = 0` in `wall.tec` and the three other cells their wall's temperature, and no
+  value is the fill or NaN. Blocks of 32 and 64 B (a face's wall values here are 64 B), each allocated,
+  zeroed, freed and allocated again under the same settings, must come filled, else the test is
+  *Not Run*: the check is glibc's.
 - **`MPIBitIdentity`**: 1×4, 2×1, 4×1 and 2×2 (ranks × threads) write the files of 1×1, on a box of
   four blocks and a chimera pair, steady with IRS and time-accurate.
 - **`MPIThreadFunnel`**: a probe library preloaded into the solver counts the MPI calls made by any

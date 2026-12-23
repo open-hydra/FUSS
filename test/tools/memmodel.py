@@ -26,10 +26,10 @@ of binary + MPI, with glibc's allocator set as the gate runs it (MALLOC_MMAP_THR
     preset) does so at ccon and c101 of Mod_Darcy.f90, which the code writes at the 101 records only, and at
     arrays the model does not count (below 64 KiB, the time loop's, the 306 records'): the calloc calls of its
     binary. The model counts the pages of those two, the records in bc order. Every other zero fill it counts
-    (Allocate_Block, Field_Allocate's source = 0, the Darcy work arrays) is malloc and memset in that build,
-    written whole; a build that does not merge the two statements writes ccon and c101 whole too: on the type-2
-    case up to 2.5 MiB more in the baseline state, 1.2 MiB in the two states after it, none from
-    compact-null-faces on (derived from this model).
+    (Allocate_Block, Field_Allocate's source = 0, the Darcy work arrays, root's wall values) is malloc and memset in
+    that build, written whole; a build that does not merge the two statements writes ccon and c101 whole too:
+    on the type-2 case up to 2.5 MiB more in the baseline state, 1.2 MiB in the two states after it, none
+    from compact-null-faces on (derived from this model).
     A block of 64 to 192 KiB is mapped, or carved from the heap's top, which glibc keeps up to
     M_TOP_PAD (128 KiB) above the trim threshold (both seen in traced runs): it is counted in bytes, and the gate's
     page term allows 4 KiB for each (--gate's last column). A smaller block is a heap chunk, its freed space reused
@@ -68,7 +68,7 @@ its commit and names them on its code-state line, STATE+ITEM+... (--bounds and -
   --states      the states, in order, one line
   --files       the bytes of the gate's case files (INPUT/ic.tec, INPUT/bc.txt), one line per case
   CASE ...      the peaks of the named cases at N = 1, 4, 8, in every state, and the phase of each"""
-import sys, math, os, re
+import sys, math, os, copy, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import types_layout as TL
 
@@ -77,6 +77,13 @@ TYPES = TL.load(os.path.join(HERE, "..", "..", "src", "lib", "base"))
 _memo = {}
 def tsize(n): return TL.type_size(n, TYPES, _memo)[0]
 BC = tsize("fuss_bc_type")          # the boundary record (derived from the declarations: 1320 B)
+def _without(typ, comp, of):        # the size of type `of` with component `comp` of type `typ` left out
+    T2 = copy.deepcopy(TYPES); T2[typ]["comps"] = [c for c in T2[typ]["comps"] if c["name"] != comp]
+    return TL.type_size(of, T2, {})[0]
+# compact-null-faces: the record's number in bc.txt (bc_type's rec) is in every stored record; before compact-null-faces
+# the record without it. rec fills a 4-byte gap of the record (after the nine integers of a connection): REC_ORD = 0 B
+BC0 = _without("bc_type", "rec", "fuss_bc_type") if any(c["name"] == "rec" for c in TYPES["bc_type"]["comps"]) else BC
+REC_ORD = BC - BC0
 TR_REC = tsize("fuss_bc_tr_type")   # a row of the tr-bdf2 per-face table bctr, allocated under that option only (304 B)
 TENS = tsize("fuss_tensor_3d_type") # 72
 VEC = tsize("fuss_vector_3d_type")  # 24
@@ -88,8 +95,7 @@ if not all(t in MORPH_TYPES for t in ("morph_vec3_t", "morph_tens3_t", "morph_fa
     raise SystemExit("memmodel.py: no MORPH types in %s/src/lib/base (the library checked out?)" % MORPH_TREE)
 MVEC, MTENS, MFACE = (TL.type_size(t, MORPH_TYPES, {})[0]    # 24, 72, 32
                       for t in ("morph_vec3_t", "morph_tens3_t", "morph_face_t"))
-NULL_REC = 20                       # compact-null-faces: a null face stored as (b, i, j, k, f) integers
-REC_ORD = 4  # compact-null-faces: the record's ordinal in bc.txt, an integer added to every stored record
+NULL_REC = tsize("bc_null_type") if "bc_null_type" in TYPES else 20  # compact-null-faces: a null face, (b, i, j, k, f): 20 B
 STATES = ("baseline", "local-frees", "partition-first", "compact-null-faces", "blockwise-writes")
 # the items of each state, in the order of the commits that bring them; a tree between two states holds the items of
 # the next one up to its own commit and names them on its code-state line: STATE+ITEM+...
@@ -352,7 +358,7 @@ def replay(case, N, rank, state, detail=False):
         # 3. Setup_BC (IO_BC.f90: Allocate_BC bc(nbound); chig per record under pyrolysis)
         H.phase = "bc"
         items_of(state)                                                  # refuses a state the model does not know
-        A(("bc",), (BC + (REC_ORD if has(state, "null-faces-apart") else 0)) * nstored, cls="ALL")
+        A(("bc",), (BC0 + (REC_ORD if has(state, "null-faces-apart") else 0)) * nstored, cls="ALL")
         if tr: A(("bc.tr",), TR_REC * nstored, cls="ALL")  # bctr, under the tr-bdf2 option only (no gate case sets it)
         if has(state, "null-faces-apart"):
             A(("nul",), NULL_REC * nnull, cls="ALL")
@@ -372,6 +378,8 @@ def replay(case, N, rank, state, detail=False):
     # 4. partition, schedules (small), build_local_bc_index (Mod_GhostExchange.f90)
     H.phase = "partition"
     A(("local_bc_idx",), 4 * n_local); A(("local_bf_idx",), 4 * n_local)
+    if has(state, "null-faces-apart"):   # local_nul_idx: the null faces of the rank's blocks, indices into nul
+        A(("local_nul_idx",), 4 * sum(n for (b, _, n, t) in allrec if b in local and t == 0))
     # 5. Darcy_Setup_Blocks (Mod_Darcy.f90: gconn(nbound) and, from local-frees on, the 101 ordinal c101(nbound) of
     #    Setup_Groups; ccon(nbound), from local-frees on ccon(n101); wk of local blocks, wk(bs)%g remote)
     H.phase = "darcy"
@@ -438,8 +446,8 @@ def replay(case, N, rank, state, detail=False):
         A(("IOfield.vars2", B["b"]), 8 * onvar * c["C"], touch=False)
     # Initialize_Wall_File (IO_Wall.f90), root only (Wrap_Setup.f90): per face of a block that carries a wall record
     # (viscous_flag), whatever its records, its nodes (3 reals each) and the wall values of the face's cells (Onwall
-    # each), kept for the run; root writes the values whole at each wall output
-    # (every record of the face has its position), and every bound is the same with them counted there
+    # each), kept for the run; the values are zeroed at their allocation (a cell of a null face has no record and
+    # keeps 0), malloc and memset in the gate's build: written whole
     if is_root:
         for B in blocks:
             ni, nj, nk = B["dim"]

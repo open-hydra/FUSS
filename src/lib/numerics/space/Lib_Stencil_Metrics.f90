@@ -135,9 +135,13 @@ contains
       enddo ; enddo ; enddo
     enddo
 
-    ! 2. Ghost cells of the faces that are not between blocks, every block
+    ! 2. Ghost cells of the faces that are not between blocks, every block; then the null faces (domain%nul, type 0)
     do r = 1, domain % nbound
       if ( domain % bc(r) % type /= 101 ) call Ghost_Position ( domain, xc, r )
+    enddo
+    do r = 1, domain % n_nul
+      call Ghost_Position_At ( domain, xc, domain % nul(r) % b, domain % nul(r) % i, domain % nul(r) % j, &
+                               domain % nul(r) % k, domain % nul(r) % f, 0 )
     enddo
 
     ! 3. Ghost cells of the faces between blocks: the centre of the source cell (computed in 1, not a ghost)
@@ -225,22 +229,34 @@ contains
   !> Position of the first ghost cell of boundary record r (not a face between blocks).
   subroutine Ghost_Position ( domain, xc, r )
     use FUSS_Advanced_Types_m
-    use FUSS_Parameters_m, only: guide
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
     type(centres_t), intent(inout) :: xc(:)
     integer, intent(in) :: r
+
+    call Ghost_Position_At ( domain, xc, domain % bc(r) % b, domain % bc(r) % i, domain % bc(r) % j, domain % bc(r) % k, &
+                             domain % bc(r) % f, domain % bc(r) % type )
+
+  end subroutine Ghost_Position
+
+
+  !> Position of the first ghost cell of face Fm of cell (Im, Jm, Km) of block b, for a face of type btype (a record,
+  !> or a null face: 0).
+  subroutine Ghost_Position_At ( domain, xc, b, Im, Jm, Km, Fm, btype )
+    use FUSS_Advanced_Types_m
+    use FUSS_Parameters_m, only: guide
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    type(centres_t), intent(inout) :: xc(:)
+    integer, intent(in) :: b, Im, Jm, Km, Fm, btype
     ! Local
-    integer :: b, Im, Jm, Km, Fm, Ig, Jg, Kg
+    integer :: Ig, Jg, Kg
     real(R8) :: x1(3), xf(3), nf(3)
 
-    b  = domain % bc(r) % b
-    Im = domain % bc(r) % i ; Jm = domain % bc(r) % j ; Km = domain % bc(r) % k
-    Fm = domain % bc(r) % f
     Ig = Im - guide(Fm,1) ; Jg = Jm - guide(Fm,2) ; Kg = Km - guide(Fm,3)
     x1 = xc(b) % x(:,Im,Jm,Km)
 
-    select case ( domain % bc(r) % type )
+    select case ( btype )
 
       case (0, 300)                             ! adiabatic (copy of the cell, mirror ghost): mirror image across the face
         call Face_Centre_Normal ( domain % blk(b) % node, Im, Jm, Km, Fm, xf, nf )
@@ -255,7 +271,7 @@ contains
 
     end select
 
-  end subroutine Ghost_Position
+  end subroutine Ghost_Position_At
 
 
   !> Position of the first ghost cell of a face between blocks (101): the centre of the source cell; of a periodic face

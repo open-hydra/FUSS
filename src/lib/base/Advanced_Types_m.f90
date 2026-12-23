@@ -50,6 +50,7 @@ module FUSS_Advanced_Types_m
     integer                    :: i, j, k, b, f                             ! ijk coordinates, block and face in which the boundary element is located
     integer                    :: type                                      ! BC type (1,9)
     integer                    :: bs, is, js, ks, fs, d11, d12, d21, d22    ! BC 1 (connection) specifications
+    integer                    :: rec = 0                                   ! the record's number in bc.txt (its messages)
     type(FUSS_tensor_3D_type)  :: Mg(2)                                     ! Ghost cell metric tensor
     type(FUSS_vector_3D_type)  :: dlg(2)                                    ! Ghost cell average cell length
     ! The reals default to 0: a stencil or a flux that no branch filled reads 0,
@@ -174,6 +175,13 @@ module FUSS_Advanced_Types_m
     integer  :: nwh = 0
   end type FUSS_bc_tr_type
 
+  !> A null face (type 0 in bc.txt: a face of a direction a 2-D mesh does not resolve) kept apart from the records:
+  !> its block, cell and face. Its ghost cells are the mirror of the cell (the case default of the ghost fills,
+  !> Ghost_Position), which reads nothing else
+  type :: bc_null_type
+    integer :: b = 0, i = 0, j = 0, k = 0, f = 0
+  end type bc_null_type
+
   !> A pair of periodic faces (201): face f of block b takes as ghost cells the cells of face fs of block bs, moved by
   !> the rigid motion x -> R x + t that takes face fs onto face f (and the cells inside face fs onto the ghost cells
   !> of face f). Fitted by Setup_Periodic to the centres of the faces of the records and to the points half a cell
@@ -199,6 +207,8 @@ module FUSS_Advanced_Types_m
     integer, dimension(:,:), allocatable             :: n_bf             ! Number of bc elements per faces per block
     type(FUSS_block_type), dimension(:), allocatable :: blk              ! Allocatable block type
     type(FUSS_bc_type),    dimension(:), allocatable :: bc               ! Allocatable bc object
+    integer                                          :: n_nul = 0        ! the null faces of bc.txt (type 0), kept apart
+    type(bc_null_type),    dimension(:), allocatable :: nul              ! from bc: block, cell and face of each
     type(FUSS_bc_tr_type), dimension(:), allocatable :: bctr             ! the tr-bdf2 step only: per bc record
     type(periodic_pair_type), dimension(:), allocatable :: per           ! Pairs of periodic faces (201), Setup_Periodic
     ! MPI local BC indices (built by build_local_bc_index)
@@ -206,6 +216,8 @@ module FUSS_Advanced_Types_m
     integer, dimension(:), allocatable               :: local_bc_idx
     integer                                          :: n_local_bs = 0
     integer, dimension(:), allocatable               :: local_bs_idx
+    integer                                          :: n_local_nul = 0  ! the null faces of the blocks of this rank
+    integer, dimension(:), allocatable               :: local_nul_idx    ! (indices of nul)
     ! The same local BC indices grouped by block and face, for BC_Fluxes: the records of face f
     ! of block b are local_bf_idx(local_bf_first(b,f) : local_bf_first(b,f) + local_bf_count(b,f) - 1)
     integer, dimension(:,:), allocatable             :: local_bf_first

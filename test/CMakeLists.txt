@@ -84,6 +84,10 @@ fuss_register(ChimeraEdge 300 "fast;validation;numerics"
 # connection (one flux per face)
 fuss_add_folder_script(PatchTest       numerics-features/patch_test       run_patch.sh 300 "fast;validation;numerics")
 fuss_add_folder_script(ConnectionSplit numerics-features/connection_split run_split.sh 300 "fast;numerics")
+# Null faces on the six wall faces of a block, run with glibc's fill of new blocks on and its per-thread cache off: the
+# cell of each null face holds 0 in the wall file, not a value left unwritten (Not Run where the allocator does not fill)
+fuss_add_folder_script(NullWallFace    numerics-features/null_wall_face   run_null_face.sh 300 "fast;implementation")
+set_tests_properties(NullWallFace PROPERTIES SKIP_RETURN_CODE 77)
 # Periodic faces (201): one sector of a helical annular wall, as two blocks and as one block periodic with itself, against
 # the full ring of 101 connections (both metrics, to round-off), symmetric sides as the control, a wrong pairing stopped
 fuss_add_folder_script(PeriodicSector  numerics-features/periodic_sector  run_sector.sh 300 "fast;validation;numerics")

@@ -47,6 +47,8 @@ contains
 
     allocate(IOwall(lv)%block(1:count(obj_io_bc%viscous_flag)))
 
+    ! The values of a patch are zero until root writes the values of its records (Extract_Properties_From_BC): a cell of
+    ! the face that holds no record (a null face of bc.txt, kept apart from the records) is never written and stays 0
     bb = 0
     do b = 1, domain % nb; do f = 1, 6
       if (obj_io_bc%viscous_flag( b , f )) then
@@ -56,6 +58,7 @@ contains
         case(1)
           allocate(IOwall(lv)%block(bb)%mesh(1:3,0:0,0:domain%blk(b)%dim(2),0:domain%blk(b)%dim(3)))
           allocate(IOwall(lv)%block(bb)%vars(1:obj_io%Onwall,1,1:domain%blk(b)%dim(2),1:domain%blk(b)%dim(3)))
+          IOwall(lv)%block(bb)%vars = 0d0
           do k = 0, domain%blk(b)%dim(3); do j = 0, domain%blk(b)%dim(2)
               IOwall(lv) % block(bb) % mesh(1,0,j,k) = domain % blk(b) % node(0,j,k) % c(1)
               IOwall(lv) % block(bb) % mesh(2,0,j,k) = domain % blk(b) % node(0,j,k) % c(2)
@@ -69,30 +72,35 @@ contains
         case(2)
           allocate(IOwall(lv)%block(bb)%mesh(1:3,0:0,0:domain%blk(b)%dim(2),0:domain%blk(b)%dim(3)))
           allocate(IOwall(lv)%block(bb)%vars(1:obj_io%Onwall,1,1:domain%blk(b)%dim(2),1:domain%blk(b)%dim(3)))
+          IOwall(lv)%block(bb)%vars = 0d0
           do k = 0, domain%blk(b)%dim(3); do j = 0, domain%blk(b)%dim(2)
               IOwall(lv) % block(bb) % mesh(:,0,j,k) = domain % blk(b) % node(domain%blk(b)%dim(1),j,k) % c
           enddo; enddo
         case(3)
           allocate(IOwall(lv)%block(bb)%mesh(1:3,0:domain%blk(b)%dim(1),0:0,0:domain%blk(b)%dim(3)))
           allocate(IOwall(lv)%block(bb)%vars(1:obj_io%Onwall,1:domain%blk(b)%dim(1),1,1:domain%blk(b)%dim(3)))
+          IOwall(lv)%block(bb)%vars = 0d0
           do k = 0, domain%blk(b)%dim(3); do i = 0, domain%blk(b)%dim(1)
               IOwall(lv) % block(bb) % mesh(:,i,0,k) = domain % blk(b) % node(i,0,k) % c
           enddo; enddo
         case(4)
           allocate(IOwall(lv)%block(bb)%mesh(1:3,0:domain%blk(b)%dim(1),0:0,0:domain%blk(b)%dim(3)))
           allocate(IOwall(lv)%block(bb)%vars(1:obj_io%Onwall,1:domain%blk(b)%dim(1),1,1:domain%blk(b)%dim(3)))
+          IOwall(lv)%block(bb)%vars = 0d0
           do k = 0, domain%blk(b)%dim(3); do i = 0, domain%blk(b)%dim(1)
               IOwall(lv) % block(bb) % mesh(:,i,0,k) = domain % blk(b) % node(i,domain%blk(b)%dim(2),k) % c
           enddo; enddo
         case(5)
           allocate(IOwall(lv)%block(bb)%mesh(1:3,0:domain%blk(b)%dim(1),0:domain%blk(b)%dim(2),0:0))
           allocate(IOwall(lv)%block(bb)%vars(1:obj_io%Onwall,1:domain%blk(b)%dim(1),1:domain%blk(b)%dim(2),1))
+          IOwall(lv)%block(bb)%vars = 0d0
           do j = 0, domain%blk(b)%dim(2); do i = 0, domain%blk(b)%dim(1)
               IOwall(lv) % block(bb) % mesh(:,i,j,0) = domain % blk(b) % node(i,j,0) % c
           enddo; enddo
         case(6)
           allocate(IOwall(lv)%block(bb)%mesh(1:3,0:domain%blk(b)%dim(1),0:domain%blk(b)%dim(2),0:0))
           allocate(IOwall(lv)%block(bb)%vars(1:obj_io%Onwall,1:domain%blk(b)%dim(1),1:domain%blk(b)%dim(2),1))
+          IOwall(lv)%block(bb)%vars = 0d0
           do j = 0, domain%blk(b)%dim(2); do i = 0, domain%blk(b)%dim(1)
               IOwall(lv) % block(bb) % mesh(:,i,j,0) = domain % blk(b) % node(i,j,domain%blk(b)%dim(3)) % c
           enddo; enddo

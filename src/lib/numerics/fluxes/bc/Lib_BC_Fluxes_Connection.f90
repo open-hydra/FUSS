@@ -269,22 +269,24 @@ contains
         end if
       end if
       if ( p == 0 ) then
-        write(msg,'(A,I0,A)') 'Connection record ', i, ': no connection record at the cell and face it points at'
+        write(msg,'(A,I0,A)') 'Connection record ', domain % bc(i)%rec, ': no connection record at the cell and face it points at'
         call mpi_abort_all ( trim(msg) )
       end if
       if ( p == i ) then
-        write(msg,'(A,I0,A)') 'Connection record ', i, ' points at its own cell and face'
+        write(msg,'(A,I0,A)') 'Connection record ', domain % bc(i)%rec, ' points at its own cell and face'
         call mpi_abort_all ( trim(msg) )
       end if
       if ( domain % bc(p) % type /= 101 .or. domain % bc(p) % bs /= domain % bc(i) % b .or. &
            domain % bc(p) % fs /= domain % bc(i) % f .or. domain % bc(p) % is /= domain % bc(i) % i .or. &
            domain % bc(p) % js /= domain % bc(i) % j .or. domain % bc(p) % ks /= domain % bc(i) % k ) then
-        write(msg,'(A,I0,A,I0,A)') 'Connection records ', i, ' and ', p, ' do not point at each other'
+        write(msg,'(A,I0,A,I0,A)') 'Connection records ', domain % bc(i)%rec, &
+          ' and ', domain % bc(p)%rec, ' do not point at each other'
         call mpi_abort_all ( trim(msg) )
       end if
       ! A periodic face (201) is periodic from both sides: its partner record is a 201 too
       if ( ( domain % bc(i) % per /= 0 ) .neqv. ( domain % bc(p) % per /= 0 ) ) then
-        write(msg,'(A,I0,A,I0,A)') 'Connection records ', i, ' and ', p, ': one is periodic (201), the other is not (101)'
+        write(msg,'(A,I0,A,I0,A)') 'Connection records ', domain % bc(i)%rec, &
+          ' and ', domain % bc(p)%rec, ': one is periodic (201), the other is not (101)'
         call mpi_abort_all ( trim(msg) )
       end if
       domain % bc(i) % partner = p

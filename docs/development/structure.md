@@ -283,10 +283,11 @@ classDiagram
     class FUSS_domain_type {
         +time, dtglobal : real64
         +iter, itermax, mg_level : integer
-        +nb, nbound : integer
+        +nb, nbound, n_nul : integer
         +n_bf(:,:) : integer
         +blk(:) FUSS_block_type
         +bc(:) FUSS_bc_type
+        +nul(:) bc_null_type
         +bctr(:) FUSS_bc_tr_type
         +per(:) periodic_pair_type
     }
@@ -299,8 +300,11 @@ classDiagram
         +chi, chiO, dchi, rho_s, k_s, cp_s, mdot_pg : real64
         +p_pg, p_pgO, eta_prev, eta_st, eta_stO, u_pg, T_prev : real64
     }
+    class bc_null_type {
+        +b, i, j, k, f : integer
+    }
     class FUSS_bc_type {
-        +b, i, j, k, f, type : integer
+        +b, i, j, k, f, type, rec : integer
         +bs, is, js, ks, fs, d11..d22 : integer
         +per : integer
         +Tg, matIDg, Mg
@@ -318,10 +322,14 @@ classDiagram
     FUSS_simulation_type "1" --> "levels" FUSS_domain_type : domain
     FUSS_domain_type "1" --> "nb" FUSS_block_type : blk
     FUSS_domain_type "1" --> "nbound" FUSS_bc_type : bc
+    FUSS_domain_type "1" --> "n_nul" bc_null_type : nul
     FUSS_domain_type "1" --> "pairs" periodic_pair_type : per
 ```
 
-`domain(m)` is multigrid level `m` (1 = finest). `bc(:)` has one entry per boundary cell face, in the order of `bc.txt`.
+`domain(m)` is multigrid level `m` (1 = finest). `bc(:)` has one entry per boundary cell face of `bc.txt` but its null
+faces (type 0), in the order of `bc.txt`, and `bc(i)%rec` is the entry's record number in the file (the messages give
+it); `nul(:)` holds the null faces, block, cell and face each, in file order (their ghost cells mirror the cell, and
+nothing else reads them). `n_bf(b, f)` counts the entries of `bc(:)` on face `f` of block `b`.
 
 | Array | Bounds | Content |
 |-------|--------|---------|

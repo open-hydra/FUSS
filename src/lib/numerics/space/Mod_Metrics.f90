@@ -127,6 +127,7 @@ contains
   !> are read only by its rank, and the sign check of Compute_Metric_Tensor reads the metric of the first cell, which only
   !> that rank computed (MORPH's loop in Setup_Metrics skips the other blocks).
   subroutine Setup_BC_Metrics ( domain, refresh )
+    use FUSS_Base_Types_m, only: FUSS_tensor_3D_type, FUSS_vector_3D_type
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
     use FUSS_Lib_Metrics, only: BC_Connect_Metrics, BC_Symmetry_Metrics, BC_Extrapolate_Metrics, Stop_On_Bad_Metric
@@ -136,8 +137,11 @@ contains
     logical, intent(in), optional :: refresh
     ! Local
     logical :: is_refresh
-    integer :: i, g
+    integer :: i, g, ii
     integer :: Bm, Im, Jm, Km, Fm, Bs, Is, Js, Ks, Fs, d11s, d12s, d21s, d22s
+    type(FUSS_tensor_3D_type) :: Mgn(2)      ! the ghost metric of a null face: no record holds it, nobody reads it
+    type(FUSS_vector_3D_type) :: dlgn(2)
+    real(R8)                  :: volgn(2)
 
     is_refresh = .false.
     if ( present(refresh) ) is_refresh = refresh
@@ -191,6 +195,15 @@ contains
                                         domain % bc(i) % Mg, domain % bc(i) % dlg, domain % bc(i) % volg, Bm, &
                                         chimera = ( domain % bc(i) % type == 102 ) )
       end select
+    enddo
+    !$omp end do
+    ! The null faces of the local blocks (domain%nul, type 0): the block's ghost cells as the case default above
+    !$omp do schedule (dynamic) private(ii, i, Bm, Mgn, dlgn, volgn)
+    do ii = 1, domain % n_local_nul
+      i  = domain % local_nul_idx(ii)
+      Bm = domain % nul(i) % b
+      call BC_Extrapolate_Metrics ( domain % nul(i) % i, domain % nul(i) % j, domain % nul(i) % k, domain % nul(i) % f, &
+                                    domain % blk(Bm), Mgn, dlgn, volgn, Bm, chimera = .false. )
     enddo
     !$omp end do
     ! The further layers of the symmetry faces copy the cells g - 1 behind the face, which in a direction with fewer
@@ -454,7 +467,7 @@ contains
       if ( n >= gc .or. seen(b,f) ) cycle
       seen(b,f) = .true.
       write(*,'(A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A)') ' [ERROR] Mesh'//trim(lev)//': block ', b, ', face ', f, &
-        ' (connection record ', r, '): block ', bs, ' across it has ', n, ' cell(s) across its face ', fs, &
+        ' (connection record ', domain % bc(r)%rec, '): block ', bs, ' across it has ', n, ' cell(s) across its face ', fs, &
         ', fewer than the ', gc, ' that the ghost cells of a connection need'
       bad = .true.
     enddo

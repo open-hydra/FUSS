@@ -106,7 +106,7 @@ contains
     detail = ''
     if ( iw > 0 ) then
       g = domain%bc(iw)%per
-      write(detail,'(A,5(I0,A),ES10.3,A,ES10.3,A,ES10.3,A)') ' [ERROR] periodic faces (201): bc.txt record ', iw, &
+      write(detail,'(A,5(I0,A),ES10.3,A,ES10.3,A,ES10.3,A)') ' [ERROR] periodic faces (201): bc.txt record ', domain%bc(iw)%rec, &
         ', block ', domain%bc(iw)%b, ' face ', domain%bc(iw)%f, ' <- block ', domain%bc(iw)%bs, ' face ', &
         domain%bc(iw)%fs, ': after the mesh motion (law = '//trim(obj_mesh_motion%law)//') the faces lie ', &
         worst * domain%per(g)%hmin, ' m from images by the motion of the set-up (set-up misfit ', domain%per(g)%misfit, &
