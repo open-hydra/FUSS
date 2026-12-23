@@ -481,6 +481,42 @@ contains
   end subroutine Read_vtk_tec
 
 
+  !> One grid level on several ranks, rank 0 alone reads the files (Read_vtk_tec): it gives every rank what every rank
+  !> uses of the read, the name of the file, its time and, on a restart, what the solution says about its run. The
+  !> blocks (dimensions, nodes, values) follow in Setup_Block_Geometry and Setup_Data_Structure. Collective, after
+  !> Check_IC (a read that failed stops every rank first).
+  subroutine Share_Read_IC ( IOfield )
+    use FUSS_Config_Types_m, only: obj_io
+    use FUSS_Mod_MPI, only: mpi_is_root, mpi_bcast_chars, mpi_bcast_real, mpi_bcast_logical, mpi_bcast_integer
+    use Lib_ORION_data
+    use IR_Precision, only: R8P
+    implicit none
+    type(ORION_data), intent(inout) :: IOfield
+    ! Local
+    character(len=:), allocatable :: name
+    real(R8P) :: t
+
+    if ( mpi_is_root ) name = trim(obj_io%nameinit)
+    call mpi_bcast_chars ( name )
+    obj_io%nameinit = name
+    call mpi_bcast_real ( obj_io%IOtime )
+    t = IOfield%solutiontime
+    call mpi_bcast_real ( t )
+    IOfield%solutiontime = t
+    call mpi_bcast_logical ( obj_io%restart%time_found )
+    call mpi_bcast_logical ( obj_io%restart%steady )
+    call mpi_bcast_logical ( obj_io%restart%found )
+    call mpi_bcast_logical ( obj_io%restart%res_found )
+    call mpi_bcast_integer ( obj_io%restart%cycle )
+    call mpi_bcast_integer ( obj_io%restart%iteration )
+    call mpi_bcast_integer ( obj_io%restart%output_number )
+    call mpi_bcast_integer ( obj_io%restart%grid_level )
+    call mpi_bcast_real ( obj_io%restart%last_output_time )
+    call mpi_bcast_real ( obj_io%restart%res_reference )
+
+  end subroutine Share_Read_IC
+
+
   !> Entry of the first block file listed by a .vtm (its file attribute without '.vts'), '' when the .vtm cannot be read
   !> or lists none.
   function Vtm_First_Entry ( vtmfile ) result(block)
@@ -594,6 +630,7 @@ contains
     ! Reallocate IOfield vars if the number of variables read into the backup file is different from the solution one
     ! The reallocation is performed after reading the ICs and before the first solution is written!
     do m = 1, obj_multigrid%MGL
+      if ( Size(IOfield(m)%block) == 0 ) cycle   ! a rank other than 0 when rank 0 alone read the files
       if ( obj_io%Onvar /= Size(IOfield(m)%block(1)%vars,1) ) then
         do b = 1, Size ( IOfield(m)%block )
           IOfield(m)%block(b)%name = 'Block'//trim(str(.true.,b))

@@ -36,13 +36,18 @@ module FUSS_Mod_MPI
   public :: mpi_allreduce_norm2
   public :: mpi_bcast_logical, mpi_bcast_integer, mpi_bcast_real, mpi_bcast_chars
   public :: mpi_gather_block_columns
-  public :: mpi_allreduce_max_r8_array, mpi_bcast_real_array
+  public :: mpi_allreduce_max_r8_array, mpi_bcast_real_array, mpi_bcast_integer_array
+  public :: mpi_send_to_rank, mpi_recv_from_root, message_count
   public :: mpi_gather_block_segments, mpi_allgather_block_segments
 
   !> Tags of the block gathers below (the table is in Mod_GhostExchange): one
   !> message per block, posted in increasing block order on both sides, so one tag per gather
   !> matches the k-th receive from a rank with the k-th block that rank sends.
   integer, parameter :: TAG_BLOCK_GATHER = 15, TAG_SEGMENT_GATHER = 16
+  !> Tag of the values root sends to one rank at set-up (the initial field, block by block): root sends them in
+  !> increasing block order and each rank receives them in that order, so the k-th receive of a rank takes the k-th
+  !> message root sends it.
+  integer, parameter :: TAG_IC_SCATTER = 17
   public :: mpi_abort_all, mpi_stop_all, mpi_stop_if_any, mpi_stop_first, stop_from_thread
   public :: check_mpi_error
   public :: fuss_abort, fuss_abort_in_thread, fuss_abort_check
@@ -744,6 +749,73 @@ contains
   end subroutine mpi_bcast_real_array
 
 
+  !> Broadcast an array of integers from root (rank 0) to all ranks.
+  subroutine mpi_bcast_integer_array(arr, n)
+    integer, intent(in)    :: n
+    integer, intent(inout) :: arr(n)
+#ifdef USE_MPI
+    integer :: ierr
+    if (mpi_size_ <= 1) return
+    call MPI_BCAST(arr, n, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+    call check_mpi_error(ierr)
+#endif
+  end subroutine mpi_bcast_integer_array
+
+
+  !> The count of one message of block b, the product of factors (counts, each >= 0), as the default integer that an MPI
+  !> call takes: multiplied in 64 bits, factor by factor, so that no product wraps. A count above huge(0) = 2**31 - 1, or
+  !> one with a negative factor, stops the run (fuss_abort, exit code 1) with what and b in the message: a wrapped count
+  !> would send another number of values than the receiver waits for. A zero factor gives 0 whatever the others are.
+  integer function message_count(factors, what, b)
+    use iso_fortran_env, only: int64
+    integer, intent(in)          :: factors(:)
+    character(len=*), intent(in) :: what
+    integer, intent(in)          :: b
+    integer(int64) :: p
+    integer        :: i
+
+    message_count = 0
+    if ( any( factors == 0 ) ) return
+    p = 1_int64
+    do i = 1, size(factors)
+      ! |p| <= 2**31 - 1 and |factor| <= 2**31 before this product: it holds in 64 bits
+      p = p * int( factors(i), int64 )
+      if ( p < 0_int64 .or. p > int( huge(message_count), int64 ) ) then
+        write(*,'(A,A,A,I0,A,I0,A)') ' [ERROR] ', what, ' of block ', b, ': the count of one MPI message is ', &
+          huge(message_count), ' values at most, and this one is larger (or has a negative factor)'
+        call fuss_abort(1)
+      endif
+    enddo
+    message_count = int( p )
+  end function message_count
+
+
+  !> n values of root to rank dest (blocking; tag TAG_IC_SCATTER): the receive is mpi_recv_from_root on dest. Outside
+  !> any parallel region.
+  subroutine mpi_send_to_rank(vals, n, dest)
+    integer, intent(in)  :: n, dest
+    real(R8), intent(in) :: vals(n)
+#ifdef USE_MPI
+    integer :: ierr
+    call MPI_SEND(vals, n, MPI_DOUBLE_PRECISION, dest, TAG_IC_SCATTER, MPI_COMM_WORLD, ierr)
+    call check_mpi_error(ierr)
+#endif
+  end subroutine mpi_send_to_rank
+
+
+  !> n values from root (blocking; tag TAG_IC_SCATTER), the k-th message root sends this rank with mpi_send_to_rank.
+  !> Outside any parallel region.
+  subroutine mpi_recv_from_root(vals, n)
+    integer, intent(in)     :: n
+    real(R8), intent(inout) :: vals(n)
+#ifdef USE_MPI
+    integer :: ierr
+    call MPI_RECV(vals, n, MPI_DOUBLE_PRECISION, 0, TAG_IC_SCATTER, MPI_COMM_WORLD, MPI_STATUS_IGNORE, ierr)
+    call check_mpi_error(ierr)
+#endif
+  end subroutine mpi_recv_from_root
+
+
   !> Broadcast a real(R8) value from root (rank 0) to all ranks.
   subroutine mpi_bcast_real(val)
     real(R8), intent(inout) :: val
@@ -900,8 +972,8 @@ contains
   !> process, which can then give an exit code (MPI-4.1, section 11.2.2).
   !> Precondition: every rank must reach this call on the same error, from the same data (files that every rank reads at
   !> set-up, the outcome of a broadcast), outside the parallel regions of OpenMP. A decision that can differ between ranks,
-  !> such as one on the initial condition, which each rank reads itself (Check_IC in Wrap_Setup), must be reduced first
-  !> (mpi_stop_if_any); else the ranks that do not stop wait in their next collective call and the run hangs.
+  !> such as one on the initial condition when each rank reads it itself (multigrid; Check_IC in Wrap_Setup), must be
+  !> reduced first (mpi_stop_if_any); else the ranks that do not stop wait in their next collective call and the run hangs.
   subroutine mpi_stop_all(message)
     character(len=*), intent(in) :: message
 #ifdef USE_MPI
@@ -918,8 +990,8 @@ contains
     error stop 1
   end subroutine mpi_stop_all
 
-  !> Stop of the ranks on an error that only some of them can find (the initial condition or the restart solution that
-  !> each rank reads, a file that a rank opens for its blocks): every rank calls this routine, found true on the ranks
+  !> Stop of the ranks on an error that only some of them can find (the initial condition or the restart solution when
+  !> each rank reads it, a file that a rank opens for its blocks): every rank calls this routine, found true on the ranks
   !> that found the error. The largest of the flag decides; the lowest rank that found the error writes detail (with its
   !> rank when the run has more than one), then every rank stops together with mpi_stop_all(message). Without an error it
   !> returns after one MPI_ALLREDUCE. Not for OpenMP regions.

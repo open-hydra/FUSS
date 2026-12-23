@@ -297,18 +297,40 @@ def replay(case, N, rank, state, detail=False):
         A(("IOfield.mesh", B["b"]), 24 * c["Nn"]); A(("IOfield.vars", B["b"]), 8 * (3 + nchi + ndar) * c["C"])
     for B in reads:
         H.free(("IOinit.mesh", B["b"])); H.free(("IOinit.vars", B["b"]))
-    if has(state, "root-reads-field") and not is_root:
-        # partition-first: the owner receives its blocks' vars (a block-sized buffer each, copied into the block arrays,
-        # freed)
-        pass
+    nv = 3 + nchi + ndar                                            # the variables of IOfield (Read_vtk_tec)
+    rx = has(state, "root-reads-field") and N > 1 and not is_root  # partition-first: root alone reads, the others receive
 
-    # 2. Setup_Data_Structure (Mod_Allocate_Data.f90: Allocate_Block for every block on every rank, arrays zeroed)
-    H.phase = "data"
-    for B in blocks:
-        b = B["b"]; c = counts(B["dim"]); full = (not has(state, "partition-before-arrays")) or (b in local)
-        A(("node", b), VEC * c["Nn"], cls="ALL")
-        if not full:
-            continue
+    def geometry():
+        # partition-first: Setup_Block_Geometry (Mod_Allocate_Data.f90), before the boundary conditions: every block's
+        # nodes on every rank; a rank other than root lands each block's nodes from root's broadcast in a block-sized
+        # buffer
+        H.phase = "geometry"
+        for B in blocks:
+            c = counts(B["dim"])
+            A(("node", B["b"]), VEC * c["Nn"], cls="ALL")
+            if rx:
+                A(("meshbuf", B["b"]), 24 * c["Nn"]); H.free(("meshbuf", B["b"]))
+
+    def data():
+        # 2. Setup_Data_Structure (Mod_Allocate_Data.f90): before partition-first Allocate_Block for every block on
+        # every rank (nodes included), arrays zeroed; from partition-first on, after the partition, block by block:
+        # Allocate_Block for a local block, for a remote one what the rank reads of it (Allocate_Remote_Block: gam_pg
+        # over the bounding box of the source cells of the local 101 records, connection_source_boxes); a rank other
+        # than root receives a local block's values from root in a block-sized buffer (IOfield%block(b)%vars), freed
+        # after the copy
+        H.phase = "data"
+        for B in blocks:
+            b = B["b"]; c = counts(B["dim"]); full = (not has(state, "partition-before-arrays")) or (b in local)
+            if not has(state, "partition-before-arrays"): A(("node", b), VEC * c["Nn"], cls="ALL")
+            if not full:
+                if has(state, "partition-before-arrays") and darcy and b in rnb:
+                    A(("gam_pg.box", b), 8 * 9 * source_box(B, local))
+                continue
+            if rx: A(("rx", b), 8 * nv * c["C"])
+            arrays(B, b, c)
+            if rx: H.free(("rx", b))
+
+    def arrays(B, b, c):
         A(("M", b), TENS * c["G"]); A(("dl", b), VEC * c["G"]); A(("vol", b), 8 * c["G"])
         for d in (1, 2, 3):
             A(("dir%d" % d, b), FMET * c["F%d" % d], touch=False)   # written by MORPH's copy-back on local blocks only
@@ -325,27 +347,28 @@ def replay(case, N, rank, state, detail=False):
             A(("u_pg", b), 8 * 3 * c["C"]); A(("gam_pg", b), 8 * 9 * c["C"])
             if tr:  # Allocate_Block: the managed rows of the tr-bdf2 option
                 for v in ("p_prev", "eta_st_prev", "dt_prev"): A((v, b), 8 * c["C"])
-    if has(state, "partition-before-arrays"):
-        # partition-first's keep mask: a remote neighbour's gam_pg over the bounding box of the source cells of the
-        # local 101 records (connection_source_boxes)
-        for b in rnb:
-            if darcy:
-                B = [x for x in blocks if x["b"] == b][0]
-                A(("gam_pg.box", b), 8 * 9 * source_box(B, local))
-    # Check_IC_Values, Check_State: no allocation
 
-    # 3. Setup_BC (IO_BC.f90: Allocate_BC bc(nbound); chig per record under pyrolysis)
-    H.phase = "bc"
-    items_of(state)                                                  # refuses a state the model does not know
-    A(("bc",), (BC + (REC_ORD if has(state, "null-faces-apart") else 0)) * nstored, cls="ALL")
-    if tr: A(("bc.tr",), TR_REC * nstored, cls="ALL")  # bctr, under the tr-bdf2 option only (no gate case sets it)
-    if has(state, "null-faces-apart"):
-        A(("nul",), NULL_REC * nnull, cls="ALL")
-    readbuf("bc", sizes["bc"]); H.free(("readbuf", "bc"))   # Read_BCfile, after Allocate_BC
-    if pyro:
-        nchig = (n101 if has(state, "chi-on-connections") else nstored)
-        H.nalloc += nchig
-        A(("chig",), CHIG_TOTAL(nchig), cls="ALL")
+    def bc():
+        # 3. Setup_BC (IO_BC.f90: Allocate_BC bc(nbound); chig per record under pyrolysis)
+        H.phase = "bc"
+        items_of(state)                                                  # refuses a state the model does not know
+        A(("bc",), (BC + (REC_ORD if has(state, "null-faces-apart") else 0)) * nstored, cls="ALL")
+        if tr: A(("bc.tr",), TR_REC * nstored, cls="ALL")  # bctr, under the tr-bdf2 option only (no gate case sets it)
+        if has(state, "null-faces-apart"):
+            A(("nul",), NULL_REC * nnull, cls="ALL")
+        readbuf("bc", sizes["bc"]); H.free(("readbuf", "bc"))   # Read_BCfile, after Allocate_BC
+        if pyro:
+            nchig = (n101 if has(state, "chi-on-connections") else nstored)
+            H.nalloc += nchig
+            A(("chig",), CHIG_TOTAL(nchig), cls="ALL")
+
+    # the order of the set-up: before partition-first the arrays of every block, then the boundary conditions; from
+    # partition-first on the nodes, the boundary conditions and the partition, then the arrays (Wrap_Setup.f90).
+    # Check_IC_Values, Check_State: no allocation
+    if has(state, "partition-before-arrays"):
+        geometry(); bc(); data()
+    else:
+        data(); bc()
     # 4. partition, schedules (small), build_local_bc_index (Mod_GhostExchange.f90)
     H.phase = "partition"
     A(("local_bc_idx",), 4 * n_local); A(("local_bf_idx",), 4 * n_local)

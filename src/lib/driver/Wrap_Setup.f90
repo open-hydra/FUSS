@@ -14,8 +14,9 @@ contains
     use FUSS_Read_Ini,             only: Read_Inifile
     use FUSS_Load_Table,           only: Load_Table
     use FUSS_Assign_Setup,         only: Assign_Setup
-    use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution
-    use FUSS_Mod_Allocate_Data,    only: Setup_Block_Geometry, Setup_Data_Structure, deallocate_remote_computation_data
+    use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution, Share_Read_IC
+    use FUSS_Mod_Allocate_Data,    only: Setup_Block_Geometry, Setup_Data_Structure, deallocate_remote_computation_data, &
+                                         Root_Reads_IC
     use FUSS_Mod_Multigrid,        only: Setup_Multigrid, Restriction
     use FUSS_IO_BC,                only: Setup_BC
     use FUSS_Mod_Metrics,          only: Setup_Metrics
@@ -87,14 +88,21 @@ contains
     ! Assign setup
     call Assign_Setup ()
 
-    ! Read file for initial solution.
-    call Read_IC ( simulation%IOfield(1) )
+    ! Read file for initial solution. One grid level on several ranks: rank 0 alone reads the files and gives the other
+    ! ranks what they use of them (Share_Read_IC; the blocks in Setup_Block_Geometry and Setup_Data_Structure); with
+    ! multigrid every rank reads them
+    if ( Root_Reads_IC() .and. .not. mpi_is_root ) then
+      allocate ( simulation%IOfield(1)%block(0) )
+    else
+      call Read_IC ( simulation%IOfield(1) )
+    endif
     ! The ranks decide together on an error of the read (Check_IC)
-    call Check_IC ()
+    call Check_IC ( Root_Reads_IC() )
+    if ( Root_Reads_IC() ) call Share_Read_IC ( simulation%IOfield(1) )
     ! A restart goes on from the time of the solution it reads: the physical time of a time-accurate solution, minus the
     ! global iteration count of a steady one. A solution that holds no time (a vtk file without TIME, a Tecplot ASCII
-    ! file without SOLUTIONTIME) cannot tell where to go on: stop. Each rank reads the solution itself (with one folder
-    ! per rank, its own file), so the ranks decide together: the first rank that found no time writes the message
+    ! file without SOLUTIONTIME) cannot tell where to go on: stop. The ranks decide together (every rank holds the
+    ! verdict of rank 0's read, or of its own with multigrid): the first rank that found no time writes the message
     call mpi_stop_if_any ( .not. obj_sim_param%newrun .and. .not. obj_io%restart%time_found, &
       'restart from a solution without a time (see above)', &
       ' [ERROR] Restart from '//trim(obj_io%nameinit)//': the solution holds no time (vtk TIME, Tecplot SOLUTIONTIME), '// &
@@ -394,24 +402,35 @@ contains
 
 
     !> An error of the read of the initial condition (Read_IC, the reader writes it in obj_io%error_message) stops the
-    !> run. Every rank reads the file, and a rank can fail to read what rank 0 reads: the ranks take the decision
-    !> together (the largest of a flag); rank 0 writes the line of the set-up summary with the verdict of all ranks, the
-    !> first rank that found an error writes it (with its rank when the run has more than one), and every rank stops
-    !> with mpi_stop_all, exit code 1.
-    subroutine Check_IC ()
-      use FUSS_Mod_MPI, only: mpi_rank_, mpi_allreduce_max_r8, mpi_allreduce_min_r8, mpi_size_
+    !> run. When rank 0 alone read the file (root_only), its verdict is every rank's and it writes the error as a run on
+    !> one rank writes it. Otherwise every rank reads the file, and a rank can fail to read what rank 0 reads: the ranks
+    !> take the decision together (the largest of a flag), the first rank that found an error writes it (with its rank
+    !> when the run has more than one). Rank 0 writes the line of the set-up summary with the verdict, and every rank
+    !> stops with mpi_stop_all, exit code 1.
+    subroutine Check_IC ( root_only )
+      use FUSS_Mod_MPI, only: mpi_rank_, mpi_allreduce_max_r8, mpi_allreduce_min_r8, mpi_size_, mpi_bcast_real
       implicit none
+      logical, intent(in) :: root_only
       real(R8) :: flag, flag_all, first
 
       flag = 0.0_R8
       if ( index(obj_io%error_message,'ERROR') > 0 ) flag = 1.0_R8
-      call mpi_allreduce_max_r8 ( flag, flag_all )
+      if ( root_only ) then
+        flag_all = flag
+        call mpi_bcast_real ( flag_all )
+      else
+        call mpi_allreduce_max_r8 ( flag, flag_all )
+      endif
       if ( mpi_is_root ) then
         if ( flag_all > 0.0_R8 ) then
           write(*,'(A,T35,A)') '   Initial conditions', 'FAIL'
         else
           write(*,'(A,T35,A)') '   Initial conditions', 'OK'
         endif
+      endif
+      if ( flag_all > 0.0_R8 .and. root_only ) then
+        if ( mpi_is_root ) write(*,'(4X,A)') trim(obj_io%error_message)
+        call mpi_stop_all ( 'initial condition error (see above)' )
       endif
       if ( flag_all > 0.0_R8 ) then
         call mpi_allreduce_min_r8 ( merge(real(mpi_rank_, R8), huge(1.0_R8), flag > 0.0_R8), first )

@@ -5,51 +5,93 @@ module FUSS_Mod_Allocate_Data
   implicit none
   private
   public :: Setup_Block_Geometry, Setup_Data_Structure, Allocate_Block, deallocate_remote_computation_data
+  public :: Root_Reads_IC
 
 contains
 
+  !> Does rank 0 alone read the initial field (one grid level on several ranks)? It then gives every rank the
+  !> dimensions and the nodes of every block (Setup_Block_Geometry) and each rank the values of the blocks it holds
+  !> (Setup_Data_Structure). With multigrid every rank reads the files: the coarse levels are built from every fine
+  !> block on every rank.
+  logical function Root_Reads_IC ()
+    use FUSS_Config_Types_m, only: obj_multigrid
+    use FUSS_Mod_MPI,        only: mpi_size_
+    implicit none
+    Root_Reads_IC = ( obj_multigrid%MGL == 1 .and. mpi_size_ > 1 )
+  end function Root_Reads_IC
+
+
   !> The blocks and their nodes, on every rank, from the initial field: before the boundary conditions and the
   !> partition, which read the dimensions and the nodes only (one grid level; with multigrid Setup_Data_Structure
-  !> builds them with the other arrays, before the partition).
+  !> builds them with the other arrays, before the partition). When rank 0 alone read the field (Root_Reads_IC), it
+  !> broadcasts the number of blocks, their dimensions and, block by block, their nodes.
   subroutine Setup_Block_Geometry ( domain, IOfield )
     use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: mpi_is_root, mpi_bcast_integer, mpi_bcast_integer_array, mpi_bcast_real_array, message_count
     use Lib_ORION_data
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
-    type(ORION_data), intent(in)          :: IOfield
+    type(ORION_data), intent(inout)       :: IOfield
     ! Local
-    integer :: b, d
+    integer :: b, d, nb, n
+    logical :: share, have
+    integer, allocatable  :: dims(:,:)
+    real(R8), allocatable :: mesh(:,:,:,:)
 
-    call Allocate_Blocks ( domain, IOfield )
-    do b = 1, domain%nb
-      allocate( domain%blk(b)%node( 0:domain%blk(b)%dim(1), 0:domain%blk(b)%dim(2), 0:domain%blk(b)%dim(3) ) )
-      domain%blk(b)%node = FUSS_vector_3D_type( [0.0_R8, 0.0_R8, 0.0_R8] )
-      do d = 1, 3
-        domain%blk(b)%node(0:IOfield%block(b)%Ni,0:IOfield%block(b)%Nj,0:IOfield%block(b)%Nk)%c(d) &
-        = IOfield%block(b)%mesh(d,0:,0:,0:)
+    share = Root_Reads_IC()
+    have  = mpi_is_root .or. .not. share
+    nb = 0
+    if ( have ) nb = size ( IOfield%block )
+    if ( share ) call mpi_bcast_integer ( nb )
+    allocate ( dims(3, nb) )
+    dims = 0
+    if ( have ) then
+      do b = 1, nb
+        dims(:,b) = [ IOfield%block(b)%Ni, IOfield%block(b)%Nj, IOfield%block(b)%Nk ]
       enddo
+    endif
+    if ( share .and. nb > 0 ) call mpi_bcast_integer_array ( dims, 3 * nb )
+    call Allocate_Blocks ( domain, dims )
+    do b = 1, domain%nb
+      allocate( domain%blk(b)%node( 0:dims(1,b), 0:dims(2,b), 0:dims(3,b) ) )
+      domain%blk(b)%node = FUSS_vector_3D_type( [0.0_R8, 0.0_R8, 0.0_R8] )
+      n = 0
+      if ( share ) n = message_count ( [3, dims(:,b) + 1], 'the nodes', b )
+      if ( have ) then
+        if ( share ) call mpi_bcast_real_array ( IOfield%block(b)%mesh, n )
+        do d = 1, 3
+          domain%blk(b)%node(0:dims(1,b),0:dims(2,b),0:dims(3,b))%c(d) = IOfield%block(b)%mesh(d,0:,0:,0:)
+        enddo
+      else
+        ! the nodes of block b from rank 0, through a block-sized buffer
+        allocate ( mesh(3, 0:dims(1,b), 0:dims(2,b), 0:dims(3,b)) )
+        call mpi_bcast_real_array ( mesh, n )
+        do d = 1, 3
+          domain%blk(b)%node(0:dims(1,b),0:dims(2,b),0:dims(3,b))%c(d) = mesh(d,0:,0:,0:)
+        enddo
+        deallocate ( mesh )
+      endif
     enddo
 
   end subroutine Setup_Block_Geometry
 
 
-  !> domain%blk(1:nb) and the ijk dimensions of each block (domain is the FUSS-alias of IOfield).
-  subroutine Allocate_Blocks ( domain, IOfield )
+  !> domain%blk(1:nb) and the ijk dimensions of each block, dims(:, b) (Ni, Nj, Nk of the initial field).
+  subroutine Allocate_Blocks ( domain, dims )
     use FUSS_Advanced_Types_m
-    use Lib_ORION_data
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
-    type(ORION_data), intent(in)          :: IOfield
+    integer, intent(in)                   :: dims(:,:)
     ! Local
     integer :: b, nblocks
 
-    nblocks = size ( IOfield%block )
+    nblocks = size ( dims, 2 )
     allocate( domain%blk( 1:nblocks ) )
     domain%nb = nblocks
     do b = 1, nblocks
-      domain%blk(b)%dim(1) = IOfield%block(b)%Ni
-      domain%blk(b)%dim(2) = IOfield%block(b)%Nj
-      domain%blk(b)%dim(3) = IOfield%block(b)%Nk
+      domain%blk(b)%dim(1) = dims(1,b)
+      domain%blk(b)%dim(2) = dims(2,b)
+      domain%blk(b)%dim(3) = dims(3,b)
     enddo
 
   end subroutine Allocate_Blocks
@@ -65,7 +107,8 @@ contains
     use FUSS_Global_m
     use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Init_Cells
     use FUSS_Mod_Darcy,      only: Darcy_Init_Cells
-    use FUSS_Mod_MPI,        only: is_local_block
+    use FUSS_Mod_MPI,        only: is_local_block, mpi_is_root, mpi_size_, block_owner, mpi_bcast_integer, &
+                                   mpi_send_to_rank, mpi_recv_from_root, message_count
     use FUSS_Mod_GhostExchange, only: connection_source_boxes
     use Lib_ORION_data
     
@@ -73,18 +116,44 @@ contains
     type(FUSS_domain_type), intent(inout) :: domain
     type(ORION_data), intent(inout)       :: IOfield
     ! Local
-    integer :: b, d, r, nblocks
-    logical :: nodes_read
-    logical, allocatable :: keep_T(:), keep_gam(:), keep_dir(:)
+    integer :: b, d, r, nblocks, nv
+    logical :: nodes_read, share
+    logical, allocatable :: keep_T(:), keep_gam(:), keep_dir(:), donor_of(:,:)
     integer, allocatable :: blo(:,:), bhi(:,:)
    
     nodes_read = allocated ( domain%blk )
-    if ( .not. nodes_read ) call Allocate_Blocks ( domain, IOfield )
+    if ( .not. nodes_read ) call Allocate_Blocks ( domain, &
+      reshape( [( IOfield%block(b)%Ni, IOfield%block(b)%Nj, IOfield%block(b)%Nk, b = 1, size(IOfield%block) )], &
+               [3, size(IOfield%block)] ) )
     nblocks = domain%nb
     if ( any( [( .not. is_local_block(b), b = 1, nblocks )] ) ) then
       call Remote_Keep_Masks ( domain, keep_T, keep_gam, keep_dir )
       allocate( blo(3, nblocks), bhi(3, nblocks) )
       call connection_source_boxes ( domain, blo, bhi )
+    endif
+
+    ! Rank 0 alone read the field (Root_Reads_IC): it sends each block's values to the block's rank, and T and matID
+    ! of a chimera donor to each rank that keeps them (Donor_Mask), block by block in increasing order; a rank
+    ! receives them into IOfield%block(b)%vars, which the copies below read and which is freed after them
+    share = nodes_read .and. Root_Reads_IC()
+    nv = 0
+    if ( share ) then
+      if ( mpi_is_root .and. nblocks > 0 ) nv = size ( IOfield%block(1)%vars, 1 )
+      call mpi_bcast_integer ( nv )
+      if ( mpi_is_root ) then
+        allocate ( donor_of(nblocks, mpi_size_ - 1) )
+        do r = 1, mpi_size_ - 1
+          call Donor_Mask ( domain, r, donor_of(:,r) )
+        enddo
+      else
+        if ( allocated(IOfield%block) ) deallocate ( IOfield%block )
+        allocate ( IOfield%block(nblocks) )
+        do b = 1, nblocks
+          IOfield%block(b)%Ni = domain%blk(b)%dim(1)
+          IOfield%block(b)%Nj = domain%blk(b)%dim(2)
+          IOfield%block(b)%Nk = domain%blk(b)%dim(3)
+        enddo
+      endif
     endif
     
     ! IOfield holds T, matID and qvol in every block, and the pyrolysis and Darcy slots when enabled (Read_vtk_tec
@@ -92,8 +161,11 @@ contains
 
     do b = 1, nblocks
 
+      if ( share ) call Scatter_Values ( b )
+
       if ( .not. is_local_block(b) ) then
         call Allocate_Remote_Block ( domain, b, keep_T(b), keep_gam(b), keep_dir(b), blo(:,b), bhi(:,b), IOfield )
+        if ( share ) call Free_Values ( b )
         cycle
       endif
 
@@ -144,8 +216,14 @@ contains
           = IOfield%block(b)%vars(10+obj_pyrolysis%nsub, 1:,1:,1:)
         endif
       endif
+      if ( share ) call Free_Values ( b )
 
     enddo
+    ! a rank other than 0 holds no block of IOfield (Setup_Output_Solution, the writers: rank 0's)
+    if ( share .and. .not. mpi_is_root ) then
+      deallocate ( IOfield%block )
+      allocate ( IOfield%block(0) )
+    endif
     domain%time = obj_io%IOtime
 
     ! Darcy state of the initial field: the equation-of-
@@ -155,6 +233,46 @@ contains
     ! Property caches from (T, chi), the initial-condition range check and the
     ! field-list round-trip self-check.
     if ( obj_pyrolysis%enabled ) call Pyrolysis_Init_Cells ( domain )
+
+  contains
+
+    !> Block b's values from rank 0: rank 0 sends the block's variables to its rank and T, matID to each rank that keeps
+    !> them as a chimera donor; that rank receives them into IOfield%block(b)%vars (nv or 2 variables)
+    subroutine Scatter_Values ( b )
+      integer, intent(in) :: b
+      integer :: ni, nj, nk, q
+      real(R8), allocatable :: tm(:,:,:,:)
+
+      ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2) ; nk = domain%blk(b)%dim(3)
+      ! the counts from the factors (message_count): a product of default integers wraps for a block of about 1.6e8 cells
+      if ( mpi_is_root ) then
+        do q = 1, mpi_size_ - 1
+          if ( block_owner(b) == q ) then
+            call mpi_send_to_rank ( IOfield%block(b)%vars, message_count( [nv, ni, nj, nk], 'the initial field', b ), q )
+          else if ( donor_of(b, q) ) then
+            if ( .not. allocated(tm) ) then
+              allocate ( tm(2, ni, nj, nk) )
+              tm = IOfield%block(b)%vars(1:2, 1:ni, 1:nj, 1:nk)
+            endif
+            call mpi_send_to_rank ( tm, message_count( [2, ni, nj, nk], 'the initial field', b ), q )
+          endif
+        enddo
+      else if ( is_local_block(b) ) then
+        allocate ( IOfield%block(b)%vars(nv, ni, nj, nk) )
+        call mpi_recv_from_root ( IOfield%block(b)%vars, message_count( [nv, ni, nj, nk], 'the initial field', b ) )
+      else if ( keep_T(b) ) then
+        allocate ( IOfield%block(b)%vars(2, ni, nj, nk) )
+        call mpi_recv_from_root ( IOfield%block(b)%vars, message_count( [2, ni, nj, nk], 'the initial field', b ) )
+      endif
+
+    end subroutine Scatter_Values
+
+    !> The received values of block b, once copied (a rank other than 0)
+    subroutine Free_Values ( b )
+      integer, intent(in) :: b
+      if ( mpi_is_root ) return
+      if ( allocated(IOfield%block(b)%vars) ) deallocate ( IOfield%block(b)%vars )
+    end subroutine Free_Values
 
   end subroutine Setup_Data_Structure
 
@@ -381,11 +499,11 @@ contains
   subroutine Remote_Keep_Masks ( domain, needs_remote_T, needs_remote_gam, needs_remote_dir )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_mesh_motion
-    use FUSS_Mod_MPI, only: is_local_block
+    use FUSS_Mod_MPI, only: is_local_block, mpi_rank_
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
     logical, allocatable, intent(out) :: needs_remote_T(:), needs_remote_gam(:), needs_remote_dir(:)
-    integer :: b, i, c
+    integer :: i
 
     ! Build mask of remote blocks whose T and matID (and dir) must be kept:
     !  - chimera (102): remote donors of a receiver block this rank owns.
@@ -393,19 +511,7 @@ contains
     !    matID (static, as loaded from the initial condition).
     !    Not 104: its donors are cells of the other solver.
     allocate(needs_remote_T(domain%nb))
-    needs_remote_T = .false.
-    do i = 1, domain%nbound
-      select case (domain%bc(i)%type)
-        case (102) ! chimera: only donors of a receiver this rank owns
-          if (allocated(domain%bc(i)%donorID) .and. is_local_block(domain%bc(i)%b)) then
-            do c = 1, size(domain%bc(i)%donorID, 1)
-              b = domain%bc(i)%donorID(c, 1)
-              if (b < 1 .or. b > domain%nb) cycle
-              if (.not. is_local_block(b)) needs_remote_T(b) = .true.
-            end do
-          end if
-      end select
-    end do
+    call Donor_Mask ( domain, mpi_rank_, needs_remote_T )
 
     ! Under the Darcy closure, the remote source block of a connection
     ! into a block this rank owns keeps its gam_pg over the bounding box of the source
@@ -431,6 +537,42 @@ contains
     end if
 
   end subroutine Remote_Keep_Masks
+
+
+  !> The chimera donors of rank r that are blocks of another rank: the donor blocks of the receiver records (102) of
+  !> r's blocks (Remote_Keep_Masks, r = this rank). The records and the owners are the same on every rank, so every rank
+  !> computes the same mask for a given r: rank 0 sends each rank the donors it keeps (Setup_Data_Structure).
+  subroutine Donor_Mask ( domain, r, mask )
+    use FUSS_Advanced_Types_m
+    use FUSS_Mod_MPI, only: block_owner
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    integer, intent(in)                :: r
+    logical, intent(out)               :: mask(:)
+    integer :: b, i, c
+
+    mask = .false.
+    do i = 1, domain%nbound
+      if (domain%bc(i)%type /= 102) cycle
+      if (.not. allocated(domain%bc(i)%donorID)) cycle
+      if (.not. Owns(domain%bc(i)%b)) cycle
+      do c = 1, size(domain%bc(i)%donorID, 1)
+        b = domain%bc(i)%donorID(c, 1)
+        if (b < 1 .or. b > domain%nb) cycle
+        if (.not. Owns(b)) mask(b) = .true.
+      end do
+    end do
+
+  contains
+
+    !> Is block x rank r's (every block is, before the partition: is_local_block for r)
+    logical function Owns ( x )
+      integer, intent(in) :: x
+      Owns = .true.
+      if (allocated(block_owner)) Owns = ( block_owner(x) == r )
+    end function Owns
+
+  end subroutine Donor_Mask
 
 
   !> The face metrics of a 306 owner of another rank under nodeshift: per direction, the bounding box of its 306 faces,

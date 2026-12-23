@@ -1,9 +1,9 @@
 #!/bin/bash
 # MPIExitCodes: with two ranks every error stop ends the run with exit code 1, the STOP line of both ranks where the
 # decision is collective, and no hang. The errors: an input error found by rank 0 (broadcast), a bc.txt error (every
-# rank reads it), an initial-condition read error on rank 1 only (MPMD: its folder has no ic.tec), a value that is not
-# finite in a block of rank 1 (written as a run on one rank writes it), the reading of input.ini during the run with
-# ini-error = stop, a thin block next to a connection.
+# rank reads it), an initial condition that cannot be read (rank 0 alone reads it: its verdict, written as a run on one
+# rank writes it), a value that is not finite in a block of rank 1 (written as a run on one rank writes it), the reading
+# of input.ini during the run with ini-error = stop, a thin block next to a connection.
 #   usage: mpi-exit-codes.sh <FUSS binary> <work folder>
 BIN=$(readlink -f "$1"); WORK=$(readlink -m "$2"); source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -16,7 +16,6 @@ both() {  # both <name> <dir> <regex> [solutions-ok]: exit 1 from mpirun, the re
   elif [[ ${4:-} != solutions-ok ]] && ls "$w"/OUTPUT/field* > /dev/null 2>&1; then case_result "$n" 1 "a solution was written"
   else case_result "$n" 0 "exit 1, '$re', STOP of both ranks"; fi
 }
-mpmd() { ( timeout 120 mpirun -n 1 -wdir "$1" "$BIN" : -n 1 -wdir "$2" "$BIN" > "$1/run.log" 2>&1; echo $? > "$1/exit.code" ); }
 
 base control; run "$WORK/control" 2; expect_ok control "$WORK/control"
 
@@ -26,9 +25,10 @@ base input; setkey "$WORK/input" vnn -1 FUSS-Numerics; run "$WORK/input" 2; both
 # 2. a bc.txt line that cannot be read: every rank reads the file
 base bc; sed -i '1s/302/303/; 2s/.*/ 750.0, 0.0,/' "$WORK/bc/INPUT/bc.txt"; run "$WORK/bc" 2; both bc bc 'bc.txt line 2 \(record 1, type 303\).*short'
 
-# 3. the initial condition of rank 1 cannot be read (MPMD: no ic.tec in its folder): the ranks decide together
-base ic-a; cp -a "$WORK/ic-a" "$WORK/ic-b"; rm "$WORK/ic-b/INPUT/ic.tec"; mpmd "$WORK/ic-a" "$WORK/ic-b"
-both ic-read ic-a 'reading input file.*\(rank 1\)'
+# 3. the initial condition cannot be read (no ic.tec): rank 0 alone reads it, every rank stops on its verdict, and the
+# error is written as a run on one rank writes it (no rank)
+base ic-a; rm "$WORK/ic-a/INPUT/ic.tec"; run "$WORK/ic-a" 2
+both ic-read ic-a 'reading input file INPUT/ic\.tec$'
 
 # 4. a cell of block 2 (rank 1's) is not finite: rank 1 finds it in its blocks and writes it as a run on one rank does
 # (the block, the cell, no rank)

@@ -73,7 +73,7 @@ jobs:
         run: cmake --build build --parallel $(nproc)
 
       - name: Run tests
-        # The PR tier: the 44 tests of a build without MPI and TecIO (27 fast, 16 validation, 15 smoke), that is all but
+        # The PR tier: the 45 tests of a build without MPI and TecIO (28 fast, 16 validation, 15 smoke), that is all but
         # those labelled verification: the full forms of the verification cases (ConvergenceOrder and MultigridSolution,
         # about a minute on 6 cores) and the gate scripts (label gate), run on request. FUSS has no needs-cantera and
         # needs-sundials. The longest test is ConvectivePlate

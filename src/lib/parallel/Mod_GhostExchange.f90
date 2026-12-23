@@ -138,7 +138,8 @@ module FUSS_Mod_GhostExchange
   ! per block in increasing block order on both sides; exchange_node_planes posts its
   ! transfers in the order of a list every rank builds alike: so one tag per exchange
   ! matches the k-th receive from a rank with the k-th message that rank sends. Mod_MPI
-  ! holds TAG_BLOCK_GATHER = 15 and TAG_SEGMENT_GATHER = 16 (its block gathers; Mod_MPI
+  ! holds TAG_BLOCK_GATHER = 15 and TAG_SEGMENT_GATHER = 16 (its block gathers) and
+  ! TAG_IC_SCATTER = 17 (the initial field from root to the ranks at set-up; Mod_MPI
   ! comes first in the dependency order). Every value is distinct and below 7001 (hydra-MF's
   ! own tags, 7001-7008, share MPI_COMM_WORLD).
   integer, parameter :: TAG_CHI = 7, TAG_P_PG = 8, TAG_PG = 9
