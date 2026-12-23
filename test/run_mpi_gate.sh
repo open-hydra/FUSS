@@ -119,7 +119,9 @@ fi
 
 for spec in "${CASES[@]}"; do
   IFS=: read -r case_rel n check <<< "$spec"
-  src="$ROOT/$case_rel"; name=$(echo "$case_rel" | tr '/' '_')
+  # a case generated outside the tree (run_memory_gate.sh) comes with its absolute path
+  case $case_rel in /*) src=$case_rel ;; *) src="$ROOT/$case_rel" ;; esac
+  name=$(echo "$case_rel" | tr '/' '_')
   lab=$case_rel
   [ "${check:-}" = trbdf2 ] && { name="${name}_trbdf2_n$n"; lab="$case_rel (tr-bdf2)"; }
   for r in 1 "$n"; do

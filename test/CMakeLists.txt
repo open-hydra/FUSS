@@ -169,6 +169,15 @@ fuss_register(SharedStep 120 "fast;numerics;unit"
               bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
               ${CMAKE_CURRENT_SOURCE_DIR}/transient/oscillating_Rod ${_WORK}/SharedStep)
 
+# Sizes of the memory model's types (TypeSizes): storage_size of every derived type whose size test/tools/memmodel.py
+# takes from test/tools/types_layout.py, compiled with the tests (unit/type_sizes.f90), against the parser's sizes of the
+# same sources (this tree's src/lib/base and MORPH_PATH's); every type the model sizes must be among them
+add_fortran_executable(type_sizes unit/type_sizes.f90)
+target_link_libraries(type_sizes PRIVATE MORPHL)
+add_test(NAME TypeSizes COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_type_sizes.py $<TARGET_FILE:type_sizes>
+         --fuss ${CMAKE_SOURCE_DIR}/src/lib/base --morph ${MORPH_PATH}/src/lib/base --model ${CMAKE_CURRENT_SOURCE_DIR}/tools/memmodel.py)
+set_tests_properties(TypeSizes PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
+
 # ===========================================================================
 #  Smoke runs of the cases without a verifier
 # ===========================================================================
@@ -354,7 +363,7 @@ set_tests_properties(Gate_Determinism PROPERTIES PROCESSORS ${FUSS_GATE_THREADS}
 
 # MPI gates (mpi-gate, not needs-mpi: CI's MPI job runs Open MPI, these launch Intel MPI's $I_MPI_ROOT/bin/mpirun and
 # skip without it). The forms and rank counts of the records: run_mpi_gate.sh (up to 4 ranks), the restart of the
-# 4-block receding slab on 4 ranks, the guard demos on 2, the runtime input on 4
+# 4-block receding slab on 4 ranks, the guard demos on 2, the runtime input on 4, the memory gate on 1 and 8
 if (USE_MPI)
   fuss_add_gate(Gate_MPI 900 "gate;mpi-gate;verification"
                 ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_mpi_gate.sh -b $<TARGET_FILE:${solver}>
@@ -368,6 +377,12 @@ if (USE_MPI)
   fuss_add_gate(Gate_RuntimeIniMPI 6000 "gate;mpi-gate;verification"
                 ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_runtime_ini_gate.sh -b $<TARGET_FILE:${solver}>
                 -w ${_GATES}/Gate_RuntimeIniMPI -m 4)
+  # the peak memory of every rank against the array model (test/tools/memmodel.py, test/memory-bounds.txt):
+  # three generated cases and their floor twins at 1 and 8 ranks, then their 8-rank outputs against the 1-rank ones
+  fuss_add_gate(Gate_Memory 1800 "gate;mpi-gate;verification"
+                ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_memory_gate.sh -b $<TARGET_FILE:${solver}>
+                -w ${_GATES}/Gate_Memory -M ${MORPH_PATH})
+  set_tests_properties(Gate_Memory PROPERTIES PROCESSORS 8)
   set_tests_properties(Gate_MPI Gate_RestartMPI Gate_RuntimeIniMPI PROPERTIES PROCESSORS 4)
   set_tests_properties(Gate_GuardDemosMPI PROPERTIES PROCESSORS 2)
 endif()
