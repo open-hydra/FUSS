@@ -17,11 +17,12 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 sys.path.insert(0, os.path.join(ROOT, 'test', 'numerics-features', 'patch_test'))
 sys.path.insert(0, os.path.join(ROOT, 'test', 'numerics-features', 'periodic_sector'))
 from fusstec import read_tec  # noqa: E402
-from make_sector import NS, NX, NT, NR, NTA, DTH, R1, cart  # noqa: E402
+from make_sector import NS, NX, NT, NR, NTA, DTH, R1  # noqa: E402
+import generate  # noqa: E402
 
-# the sense in which sector s of the ring is turned from sector 0 about x, from the generator itself (plan 14 S9d
-# D-S9d-6 mirrors upstream's mesh, z -> -z: a right-handed block, sector s at -s DTH; upstream's at +s DTH)
-SENSE = 1.0 if cart((0.0, 1.0, 0.0), 1)[2] > 0.0 else -1.0
+# the sense in which sector s of the ring is turned from sector 0 about x, from the generator itself: its decks are
+# make_sector's mesh mirrored in z (right-handed blocks, sector s at -s DTH; make_sector's own at +s DTH)
+SENSE = 1.0 if generate.cart((0.0, 1.0, 0.0), 1)[2] > 0.0 else -1.0
 
 
 def cells(zones, var):

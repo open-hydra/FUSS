@@ -101,7 +101,7 @@ Each type-1 case runs on the ladder `vnn`, `vnn`/2, `vnn`/4 (0.25, 0.125, 0.0625
 
 (order: on the finest pair.) Both refine at second order in $\mathrm dt$, the RK3 stages freezing the
 kinetics/energy split within a stage. The spatial non-uniformity stays at round-off: at most
-$2.4\times10^{-12}$ K (`adiabatic0d`) and exactly 0 (`heated0d`).
+$3.5\times10^{-13}$ K (`adiabatic0d`) and exactly 0 (`heated0d`).
 
 $T$ and $\chi_r$ of `adiabatic0d/T1000` and `heated0d` at each case's own `vnn` (markers) against the
 type-1 oracle (lines).
@@ -114,7 +114,7 @@ and `adiabatic0d_type2` on `vnn`/4, `vnn`/8, `vnn`/16 (0.0625, 0.03125, 0.015625
 | Case | max $\lvert T-T_{\rm or2}\rvert$ [K] | order | max $\lvert\chi-\chi_{\rm or2}\rvert$ | order |
 |---|---|---:|---|---:|
 | `darcy/adiabatic0d_type2` | $8.5622\times10^{-3}$, $2.4896\times10^{-3}$, $6.1842\times10^{-4}$ | 2.009 | $4.351\times10^{-5}$, $1.144\times10^{-5}$, $2.914\times10^{-6}$ | 1.973 |
-| `darcy/heated0d_type2` | $7.4875\times10^{-4}$, $1.9209\times10^{-4}$, $3.9729\times10^{-5}$ | 2.273 | $9.281\times10^{-6}$, $2.386\times10^{-6}$, $5.750\times10^{-7}$ | 2.053 |
+| `darcy/heated0d_type2` | $7.4875\times10^{-4}$, $1.9210\times10^{-4}$, $3.9729\times10^{-5}$ | 2.274 | $9.281\times10^{-6}$, $2.387\times10^{-6}$, $5.750\times10^{-7}$ | 2.053 |
 
 The adiabatic ladder starts at `vnn`/4 because on the first two halvings from the case's `vnn` = 0.25 the
 temperature error does not yet fall ($1.6575\times10^{-2}$, $1.9851\times10^{-2}$, $8.5622\times10^{-3}$ K at

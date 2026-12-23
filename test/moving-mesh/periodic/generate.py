@@ -29,13 +29,34 @@ aniso demos and writes only the openseam base with this script):
   openseam    receding, sector1, the last theta column of the inner wall a 301: the receding patch is not closed
               across the periodic seam (stops at set-up)
 """
+import importlib.util
 import os
 import shutil
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
-sys.path.insert(0, os.path.join(ROOT, 'test', 'numerics-features', 'periodic_sector'))
-import make_sector as ms  # noqa: E402
+SECTOR = os.path.join(ROOT, 'test', 'numerics-features', 'periodic_sector')
+sys.path.insert(0, SECTOR)
+
+# make_sector, loaded as a private instance of the script (not registered in sys.modules): the cart replaced below is
+# this instance's only, and an import of make_sector anywhere else, in this process too, keeps make_sector's own mesh.
+_spec = importlib.util.spec_from_file_location('generate_make_sector', os.path.join(SECTOR, 'make_sector.py'))
+ms = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ms)
+
+# These decks are the mirror image in z of make_sector's mesh: they are numbered right-handed, as they were when their
+# committed outputs and the gates that compare them were made. make_sector numbers the sector left-handed, as the static
+# sector case runs it. Every deck below (sectors, rings and the symmetry control) is written through ms.cart.
+cart_left = ms.cart
+
+
+def cart(p, sector):
+    """make_sector's cart with z negated: the decks' numbering (compare.py takes the ring's turn from it)"""
+    x, y, z = cart_left(p, sector)
+    return (x, y, -z)
+
+
+ms.cart = cart
 
 PYRO_SRC = os.path.join(ROOT, 'test', 'pyrolysis', 'ablation', 'smoothing', 'w5_2blk', 'INPUT')
 PYRO_FILES = ('pyrolysis.dat', 'virgin.dat', 'char.dat', 'gas.dat', 'properties.dat', 'phase.txt')

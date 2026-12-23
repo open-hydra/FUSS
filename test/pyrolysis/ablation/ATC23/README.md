@@ -68,7 +68,7 @@ the codes agree to 3.3 K at N400.
 against 0.331 mm): first order suffices, as on 2.2.
 
 The verify also checks:
-- (bal-m) the mass holds to 1.7e-14 (bound 1e-12, a floor);
+- (bal-m) the mass holds to 1.3e-14 (bound 1e-12, a floor);
 - (bal-e) the energy holds to 6.6e-11, against the run's own round-off bound N_steps × N_cells × ε (4.7e-8);
 - (seb) §3.2 on all 2398 rows: |F|/max term ≤ 1.0e-8, |β − ζ/(e^ζ − 1)| ≤ 6.3e-10.
 

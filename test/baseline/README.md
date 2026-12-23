@@ -508,3 +508,25 @@ every case here starts from its initial condition.
   and `prescribed` (3 each), `receding` and `receding1` (5 each), `test/pyrolysis/darcy/periodic_static` and
   `periodic_static1` (5 each) and `test/pyrolysis/ablation/periodic_receding` (7). `-m 1 -k` (FUSS-mpi at one rank)
   writes the same 2066 rows. Record: `plan-bucket/records/2026-11-20-plan14-S9d/`.
+- **2026-12-23, `lib/MORPH` at `39b2167`: the cell volumes, the swept volumes and one orientation sign per block from
+  the library. 2076 rows.** 1423 rows changed in 82 of the 83 cases, 653 identical, none added or removed; no case's
+  input changed.
+  - **Why:** the library now computes a cell's volume with the expression of FUSS's own metric routine (the integral of
+    det J, on the nodes taken relative to the cell's first node) and the volume a face sweeps about the cell's old
+    first node, and it gives every block an orientation sign, so that a block numbered left-handed runs instead of
+    being refused. The sector tests (`numerics-features/periodic_sector`) build upstream's left-handed sector mesh
+    again; they write no row here.
+  - **How large:** on each case's own scale (the largest magnitude a quantity reaches over the case's field files; the
+    `chi_*` fractions on the scale 1), the largest move is 3.3e-9 (`eta_st` in `darcy/adiabatic0d_type2`), then 2.3e-9
+    (`mdot_pg`, the same case); 21 cases move some quantity by more than 1e-13 of its scale. One case is left aside:
+    in `ablation/remap_uniform` the gas flux is zero but for round-off (its largest value 4.6e-13 m/s), and its
+    1.5e-13 m/s change is round-off on round-off.
+  - **Round-off, measured:** moving one interior mesh node by one unit in the last place of one coordinate, with a
+    binary built before this change, moves the same quantities by as much. Three such draws in each of nine cases, 27
+    in all, five of which moved nothing above 1e-13; in the eight cases compared, this change's largest move is 0.41 to
+    1.14 times the case's largest draw, while two draws of one case differ by up to a factor 3.8. The numbers quoted
+    in the V&V pages and the cases' READMEs that moved are round-off of the quantity each is computed from: at most
+    5.8e-11 of its scale (the reaction progress behind the 0-D kinetics table), 1.0e-11 for the temperatures, 1.2e-13
+    for the pressures.
+  - **How measured:** `run_regression.sh -p 1` on a fresh preset build, compared with the previous record row by row;
+    `-m 1 -k` (FUSS-mpi at one rank) writes the same 2076 rows.

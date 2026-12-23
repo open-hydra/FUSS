@@ -43,7 +43,7 @@ Averages over $30\le t\le300$ s:
 |---|---:|---:|
 | front error (mass-based) | 15.01 % | 7.36 % |
 | $L_2$ temperature error (char + preheat, $x\le3X$) | 27.48 K | 15.09 K |
-| gas-mass ledger $\lvert\text{out}+\text{stored}-\text{stored}(0)-\text{lost}\rvert/\text{lost}$ | $-1.10\times10^{-14}$ | $+1.05\times10^{-14}$ |
+| gas-mass ledger $\lvert\text{out}+\text{stored}-\text{stored}(0)-\text{lost}\rvert/\text{lost}$ | $-1.71\times10^{-14}$ | $+2.10\times10^{-14}$ |
 | $\langle p^2-p_s^2\rangle$ at 1.1 mm, relative to exact | — | $-6.63\,\%$ |
 
 Orders on N100/N200: front error 1.028, $L_2$ temperature error 0.864. The quasi-steady run (`qs_N100`,

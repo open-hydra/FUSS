@@ -93,7 +93,7 @@ front then is 0.131 mm wide (the front cells span 0.065–0.188 mm over the run)
 reconstruction is added (N100: 0.188 mm against 0.265 mm). On 2.3 the same holds (`../ATC23/README.md`).
 
 The verify also checks:
-- (bal-m) the type-2 mass M_s + M_g + M_gas_out + M_abl + G_abl of `energy-budget.txt` holds to 1.6e-14 (bound 1e-12, a floor);
+- (bal-m) the type-2 mass M_s + M_g + M_gas_out + M_abl + G_abl of `energy-budget.txt` holds to 1.2e-14 (bound 1e-12, a floor);
 - (bal-e) the energy E_tot + E_abl + Q_out − Q_src holds to 1.36e-10, against the run's own round-off bound
   N_steps × N_cells × ε = 250810 × 400 × 2^-52 = 2.23e-8. This drift is per-step round-off: it grows as t^0.5 and grows
   when the step shrinks;
