@@ -29,7 +29,7 @@ module FUSS_Mod_Pyrolysis
   implicit none
   private
   public :: Pyrolysis_Assign_Setup, Pyrolysis_Init_Cells, Pyrolysis_Stage, Write_Energy_Budget, Pyrolysis_Residual
-  public :: Pyrolysis_Budget_Rewind
+  public :: Pyrolysis_Budget_Rewind, Pyrolysis_Budget_Keep, Pyrolysis_Budget_Restore
   public :: Convert_T_To, Convert_T_From, Convert_Chi_To, Convert_Chi_From   ! the pyrolysis remap
 
   ! Energy-budget accumulators: Q_out = int sum_cells R dt (net
@@ -48,6 +48,10 @@ module FUSS_Mod_Pyrolysis
   ! transverse indices and the block; built at the first stage (the BC file is
   ! read after Pyrolysis_Init_Cells).
   integer, allocatable, save :: exit_bc(:,:,:)
+  ! The budget of an open stage that a coupler evaluates more than once (Mod_Explicit Stage_Keep / Stage_Restore):
+  ! bud and bud_n as they were before its first evaluation, and whether they existed then
+  real(R8), allocatable, save :: bud_keep(:,:), bud_n_keep(:,:)
+  logical,  save :: bud_kept = .false.
 
 contains
 
@@ -528,6 +532,31 @@ contains
     if ( allocated(bud) ) bud = bud_n
     !$omp end single
   end subroutine Pyrolysis_Budget_Rewind
+
+
+  !> The budget before the first evaluation of an open stage (serial; Mod_Explicit Stage_Keep): the
+  !> stage's fold (Budget_Fold) must happen once, from these values, whatever the number of evaluations
+  subroutine Pyrolysis_Budget_Keep ()
+    implicit none
+    bud_kept = allocated(bud)
+    if ( bud_kept ) then
+      bud_keep = bud
+      bud_n_keep = bud_n
+    endif
+  end subroutine Pyrolysis_Budget_Keep
+
+
+  !> The budget back to what Pyrolysis_Budget_Keep kept (serial), before a retry of the open stage; unallocated if it
+  !> was then (the run's first stage: the next fold allocates it at 0)
+  subroutine Pyrolysis_Budget_Restore ()
+    implicit none
+    if ( bud_kept ) then
+      bud = bud_keep
+      bud_n = bud_n_keep
+    elseif ( allocated(bud) ) then
+      deallocate ( bud, bud_n )
+    endif
+  end subroutine Pyrolysis_Budget_Restore
 
 
   !> Convergence-residual contribution of the reaction state: per block, the sum over

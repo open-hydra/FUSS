@@ -58,3 +58,12 @@ face holds that stage's wall temperature (`bc%Tw_prev`) and heat flux (`bc%qw_la
 (`bc%mdot_pg`) is the step's under `gas-closure = type2`, and under `type1` the line integral of the stage is
 `blk%mdot_pg` of the face's cell. `hook` is checked at compile time, as `my_hook`: a subroutine of one argument,
 `type(FUSS_domain_type), intent(inout) :: domain` (`external_function_if`, module `FUSS_Hook_Interface_m`).
+
+A coupler that iterates its exchange within a stage evaluates the stage more than once before the update:
+`Shared_Step_Stage_Open(domain, i_rk, hook)` takes the stage's residual (the exchange values of the stage, ghost cells,
+fluxes, boundary fluxes, the pyrolysis stage, `hook`) without the update, `Shared_Step_Stage_Retry(domain, i_rk, hook)`
+evaluates the same stage again for the exchange values written since, from the state the stage started from (the
+surface energy balances' start, their clamp counts, the energy budget), any number of times, and
+`Shared_Step_Stage_Update(domain, i_rk)` takes the update from the last evaluation. `Open` + `Update` is
+`Shared_Step_Stage`; after retries the stage is what `Open` alone makes of the last values, bit for bit (test
+`SharedStepRetry`). Calls out of this order stop the run. `hook` runs at every evaluation.

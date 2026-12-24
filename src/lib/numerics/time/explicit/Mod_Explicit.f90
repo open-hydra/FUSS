@@ -6,12 +6,25 @@ module FUSS_Mod_Explicit
   private
   public :: Explicit_Step, Evaluate_Residual
   public :: Shared_Step_Begin, Shared_Step_Stage, Shared_Step_End
+  public :: Shared_Step_Stage_Open, Shared_Step_Stage_Retry, Shared_Step_Stage_Update
 
   !> Stage times t_n + c dt of euler, RK2 (Heun) and SSP RK3
   real(R8), parameter :: c_stage(3,3) = reshape([0d0, 0d0, 0d0, 0d0, 1d0, 0d0, 0d0, 1d0, 0.5d0], [3,3], order=[2,1])
 
   !> The time at the start of the step a coupler drives stage by stage (Shared_Step_*)
   real(R8) :: shared_t0 = 0._R8
+
+  !> A stage a coupler evaluates more than once before its update (Shared_Step_Stage_Open, _Retry, _Update): the stage
+  !> that is open (0: none), and what its residual reads and changes besides R and the cells' stage
+  !> fields, kept by Stage_Keep before the first evaluation and put back by Stage_Restore before every retry
+  type :: stage_keep_blk_t
+    real(R8), allocatable :: mdot_pg(:,:,:)          ! type 1: the line integrals of the stage before (the SEB reads them)
+  end type stage_keep_blk_t
+  integer :: open_stage = 0
+  real(R8), allocatable :: keep_bc(:,:)                ! (3, nbound): Tw_prev, beta, Bpg_lag of the rank's 306/307 records
+  integer,  allocatable :: keep_clamp(:,:)             ! (4, nbound): their B' table clamp counts
+  type(stage_keep_blk_t), allocatable :: keep_blk(:)
+  real(R8) :: keep_capped = 0._R8                      ! wall_newton_capped (304/305 Newton solves at their cap)
 
 contains
 
@@ -338,16 +351,35 @@ contains
   end subroutine Step_Prepare
 
 
-  !> Stage i_rk, in the parallel region: the stage time, ghost cells, fluxes, boundary fluxes (the surface energy balance
-  !> of 306/307), the pyrolysis stage, the hook, the FAS forcing of a coarse level, the update
+  !> Stage i_rk, in the parallel region: its residual (Step_Stage_Residual), then the update
   subroutine Step_Stage ( domain, level, i_rk, t_n, advance, External_Function )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Mod_Newstate,   only: RK_Newstate
+    use FUSS_Hook_Interface_m, only: external_function_if
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer,  intent(in) :: level, i_rk
+    real(R8), intent(in) :: t_n
+    logical,  intent(in) :: advance
+    procedure(external_function_if) :: External_Function
+
+      call Step_Stage_Residual ( domain, level, i_rk, t_n, advance, External_Function )
+
+      call RK_Newstate ( domain(level), i_rk )             ! State update
+
+  end subroutine Step_Stage
+
+
+  !> The residual of stage i_rk, in the parallel region: the stage time, ghost cells, fluxes, boundary fluxes (the
+  !> surface energy balance of 306/307), the pyrolysis stage, the hook, the FAS forcing of a coarse level
+  subroutine Step_Stage_Residual ( domain, level, i_rk, t_n, advance, External_Function )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m
     use FUSS_Lib_Ghost,      only: Fill_Ghost_Cell, Fill_Ghost_chi
     use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Stage
     use FUSS_Mod_Fluxes,     only: Fluxes
     use FUSS_Mod_BC_Fluxes,  only: BC_Fluxes
-    use FUSS_Mod_Newstate,   only: RK_Newstate
     use FUSS_Hook_Interface_m, only: external_function_if
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
@@ -371,9 +403,7 @@ contains
 
       if (domain(level) % fas_forcing) call Add_FAS_Forcing ( domain(level) )   ! FAS coarse level
 
-      call RK_Newstate ( domain(level), i_rk )             ! State update
-
-  end subroutine Step_Stage
+  end subroutine Step_Stage_Residual
 
 
   !> After the stages, in the parallel region: the gas-mass closure of a type-2 step
@@ -418,6 +448,8 @@ contains
     integer  :: level
     real(R8) :: t_np1
 
+    if ( open_stage /= 0 ) call mpi_stop_all('Shared_Step_Begin: a stage is open: Shared_Step_Stage_Update closes '// &
+                                             'it before the next step')
     ! A step of physical time: its stages run at t0 + c dt and its clock advances, which Explicit_Step does only for a
     ! time-accurate run (its local time steps of a steady run are not a coupler's step)
     if ( .not. ( obj_sim_param%HYDRA_time_accurate .or. obj_time_scheme%time_accurate ) ) &
@@ -457,6 +489,7 @@ contains
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m
     use FUSS_Mod_Recession, only: Ablation_Stage_Env
+    use FUSS_Mod_MPI,       only: mpi_stop_all
     use FUSS_Hook_Interface_m, only: external_function_if
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
@@ -464,6 +497,8 @@ contains
     procedure(external_function_if) :: External_Function
     integer :: level
 
+    if ( open_stage /= 0 ) call mpi_stop_all('Shared_Step_Stage: a stage is open: Shared_Step_Stage_Update closes '// &
+                                             'it before the next stage')
     level = obj_multigrid%MG_level
     call Ablation_Stage_Env ( domain(level) )
 
@@ -476,15 +511,173 @@ contains
   end subroutine Shared_Step_Stage
 
 
+  !> Stage i_rk of the step, its residual only: the state the residual reads and changes besides R and
+  !> the cells' stage fields is kept (Stage_Keep), the coupled ablating walls (307) take the exchange values of the stage
+  !> (Ablation_Stage_Env), then Step_Stage's residual at the stage time (Step_Stage_Residual), not the update. Then
+  !> Shared_Step_Stage_Retry 0 .. K times, and Shared_Step_Stage_Update; Open + Update is Shared_Step_Stage.
+  subroutine Shared_Step_Stage_Open ( domain, i_rk, External_Function )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Mod_Recession, only: Ablation_Stage_Env
+    use FUSS_Mod_MPI,       only: mpi_stop_all
+    use FUSS_Hook_Interface_m, only: external_function_if
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer, intent(in) :: i_rk
+    procedure(external_function_if) :: External_Function
+    integer :: level
+
+    if ( open_stage /= 0 ) call mpi_stop_all('Shared_Step_Stage_Open: a stage is open: Shared_Step_Stage_Update closes '// &
+                                             'it before the next stage opens')
+    level = obj_multigrid%MG_level
+    call Stage_Keep ( domain(level) )
+    open_stage = i_rk
+    call Ablation_Stage_Env ( domain(level) )
+
+    !$omp parallel
+    call Step_Stage_Residual ( domain, level, i_rk, shared_t0, .true., External_Function )
+    !$omp end parallel
+    ! a fatal error that a worker thread recorded in the region
+    call fuss_abort_check ()
+
+  end subroutine Shared_Step_Stage_Open
+
+
+  !> The open stage i_rk evaluated again for the exchange values the coupler has written since (env_now of the 307
+  !> faces): the kept state put back (Stage_Restore), then as Shared_Step_Stage_Open. The stage then is what
+  !> Shared_Step_Stage_Open would have made of these values. The hook runs at every evaluation: a hook with an effect
+  !> must undo it before a retry (hydra's has none).
+  subroutine Shared_Step_Stage_Retry ( domain, i_rk, External_Function )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Mod_Recession, only: Ablation_Stage_Env
+    use FUSS_Mod_MPI,       only: mpi_stop_all
+    use FUSS_Hook_Interface_m, only: external_function_if
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer, intent(in) :: i_rk
+    procedure(external_function_if) :: External_Function
+    integer :: level
+
+    if ( open_stage /= i_rk ) call mpi_stop_all('Shared_Step_Stage_Retry: this stage is not open: '// &
+                                                'Shared_Step_Stage_Open first, then Retry, then Shared_Step_Stage_Update')
+    level = obj_multigrid%MG_level
+    call Stage_Restore ( domain(level) )
+    call Ablation_Stage_Env ( domain(level) )
+
+    !$omp parallel
+    call Step_Stage_Residual ( domain, level, i_rk, shared_t0, .true., External_Function )
+    !$omp end parallel
+    ! a fatal error that a worker thread recorded in the region
+    call fuss_abort_check ()
+
+  end subroutine Shared_Step_Stage_Retry
+
+
+  !> The update of the open stage i_rk from its last evaluation; the stage is closed
+  subroutine Shared_Step_Stage_Update ( domain, i_rk )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Mod_Newstate,  only: RK_Newstate
+    use FUSS_Mod_MPI,       only: mpi_stop_all
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer, intent(in) :: i_rk
+    integer :: level
+
+    if ( open_stage /= i_rk ) call mpi_stop_all('Shared_Step_Stage_Update: this stage is not open: '// &
+                                                'Shared_Step_Stage_Open first, then Retry, then Shared_Step_Stage_Update')
+    level = obj_multigrid%MG_level
+
+    !$omp parallel
+    call RK_Newstate ( domain(level), i_rk )
+    !$omp end parallel
+    ! a fatal error that a worker thread recorded in the region
+    call fuss_abort_check ()
+    open_stage = 0
+
+  end subroutine Shared_Step_Stage_Update
+
+
+  !> Before the first evaluation of an open stage (serial, this rank's records and blocks): what a stage's residual
+  !> reads that the same residual changes, besides R and the cells' stage fields (dchi, the ghosts), which it rewrites
+  !> whole: the SEB's start (Tw_prev, which the ghost fill of a 306/307 face also reads, beta, Bpg_lag) and B' clamp
+  !> counts of every 306/307 record, the type-1 line integrals the SEB reads (blk%mdot_pg), the energy budget
+  !> (Pyrolysis_Budget_Keep), the 304/305 Newton cap count
+  subroutine Stage_Keep ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m,     only: obj_pyrolysis
+    use FUSS_Mod_MPI,            only: is_local_block
+    use FUSS_Mod_Pyrolysis,      only: Pyrolysis_Budget_Keep
+    use FUSS_Lib_BC_Fluxes_Wall, only: wall_newton_capped
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    integer :: i, b
+
+    if ( .not. allocated(keep_bc) ) allocate ( keep_bc(3, domain%nbound), keep_clamp(4, domain%nbound) )
+    do i = 1, domain%nbound
+      if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
+      if ( .not. is_local_block( domain%bc(i)%b ) ) cycle
+      keep_bc(:,i)    = [ domain%bc(i)%Tw_prev, domain%bc(i)%beta, domain%bc(i)%Bpg_lag ]
+      keep_clamp(:,i) = domain%bc(i)%nclamp
+    enddo
+    if ( obj_pyrolysis%enabled ) then
+      if ( .not. allocated(keep_blk) ) allocate ( keep_blk(domain%nb) )
+      do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) cycle
+        if ( allocated(domain%blk(b)%mdot_pg) ) keep_blk(b)%mdot_pg = domain%blk(b)%mdot_pg
+      enddo
+      call Pyrolysis_Budget_Keep ()
+    endif
+    keep_capped = wall_newton_capped
+
+  end subroutine Stage_Keep
+
+
+  !> Before a retry of the open stage (serial): what Stage_Keep kept, back in place
+  subroutine Stage_Restore ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m,     only: obj_pyrolysis
+    use FUSS_Mod_MPI,            only: is_local_block
+    use FUSS_Mod_Pyrolysis,      only: Pyrolysis_Budget_Restore
+    use FUSS_Lib_BC_Fluxes_Wall, only: wall_newton_capped
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer :: i, b
+
+    do i = 1, domain%nbound
+      if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
+      if ( .not. is_local_block( domain%bc(i)%b ) ) cycle
+      domain%bc(i)%Tw_prev = keep_bc(1,i)
+      domain%bc(i)%beta    = keep_bc(2,i)
+      domain%bc(i)%Bpg_lag = keep_bc(3,i)
+      domain%bc(i)%nclamp  = keep_clamp(:,i)
+    enddo
+    if ( obj_pyrolysis%enabled ) then
+      do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) cycle
+        if ( allocated(domain%blk(b)%mdot_pg) .and. allocated(keep_blk(b)%mdot_pg) ) &
+          domain%blk(b)%mdot_pg = keep_blk(b)%mdot_pg
+      enddo
+      call Pyrolysis_Budget_Restore ()
+    endif
+    wall_newton_capped = keep_capped
+
+  end subroutine Stage_Restore
+
+
   !> The end of the step: the gas-mass closure of a type-2 step (Step_Close), the time t0 + dtglobal, then the residual
   !> monitor and the controls of Explicit_Step
   subroutine Shared_Step_End ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m
+    use FUSS_Mod_MPI,       only: mpi_stop_all
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
     integer :: level
 
+    if ( open_stage /= 0 ) call mpi_stop_all('Shared_Step_End: a stage is open: Shared_Step_Stage_Update closes '// &
+                                             'it before the step ends')
     level = obj_multigrid%MG_level
     !$omp parallel
     call Step_Close ( domain, level )
