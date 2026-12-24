@@ -16,6 +16,9 @@ module FUSS_Lib_BC_Fluxes_Wall
   !> Wall_Temperature calls): those solves are not the run's, so they are neither counted nor reported, and the count
   !> does not depend on the output cadence. Set and reset in serial code only.
   logical, public :: wall_newton_quiet = .false.
+  !> The warning of the first capped solve of this rank is printed: a flag of its own, which a retried stage of the
+  !> shared step leaves alone (it puts wall_newton_capped back to its value before the stage, not this)
+  logical :: wall_newton_warned = .false.
 
 contains
 
@@ -91,16 +94,19 @@ contains
     call Wall_Newton ( T, G, C, q, h, es, Tref, Tw, q_in, converged )
 
     ! Not converged in the 50 steps: the last iterate is used, as upstream (an earlier
-    ! version's stop was retired). Every such solve is counted; the first one of the rank prints one line
-    ! (this routine runs in OpenMP threads: the count and the line are one critical section; no MPI here).
+    ! version's stop was retired). Every such solve is counted; the first one of the rank prints one line, once in
+    ! the run (wall_newton_warned, which a retried stage does not put back) (this routine runs in OpenMP threads: the
+    ! count, the flag and the line are one critical section; no MPI here).
     if ( .not. converged .and. .not. wall_newton_quiet ) then
       !$omp critical (wall_newton_cap)
       wall_newton_capped = wall_newton_capped + 1d0
-      if ( wall_newton_capped == 1d0 ) &
+      if ( .not. wall_newton_warned ) then
+        wall_newton_warned = .true.
         write(*,'(A,I0,A,I0,A,3(1X,I0),A,I0,A,ES12.4,A,ES12.4,A)') ' [WARNING] wall BC ', bc % type, &
           ': the wall temperature did not converge in 50 Newton steps (block ', bc % b, ', cell', Im, Jm, Km, &
           ', face ', Fm, ', T_wall ', Tw, ' K, residual ', q_in - G*(Tw - T) - C, &
           ' W/m2): the last iterate is used; the count is printed at the end of the run'
+      endif
       !$omp end critical (wall_newton_cap)
     endif
 

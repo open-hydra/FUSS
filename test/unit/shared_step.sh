@@ -94,6 +94,15 @@ clamps() {  # clamps <seb.txt> <leg>: the leg's B' pressure lookup clamped (colu
   else bad "not vacuous: $2 (no pressure clamp count above 0 in $1)"; fi
 }
 
+warned_once() {  # warned_once <leg> <wall type>: each run of the leg printed the capped-Newton warning exactly once
+  local r k
+  for r in explicit shared; do
+    k=$(grep -c "\[WARNING\] wall BC $2: the wall temperature did not converge" "$work/$1/$r/run.log" 2>/dev/null)
+    if [[ $k = 1 ]]; then ok "$1 $r: the capped-Newton warning printed once"
+    else bad "$1 $r: the capped-Newton warning printed ${k:-0} times, not once"; fi
+  done
+}
+
 twins() {  # twins <backward-euler leg> <tr-bdf2 leg>: the key took effect (the explicit runs' states differ on a rank)
   local f g n=0 d=0 miss=0
   for f in "$work/$1/explicit"/state*.bin; do
@@ -215,6 +224,13 @@ case $which in
       "1.0e6 3.0e5 0.1 2.0e6 0.0 1.0 0.0 300.0" > "$c/INPUT/env_demo.dat"
     leg retry-306-clamp "$c" RK3 4 1
     clamps "$work/retry-306-clamp/explicit/OUTPUT/seb.txt" retry-306-clamp
+    # a radiating wall (304, T_ref = 1e6 K) whose Newton solve reaches its cap at every evaluation, as the guard demo of
+    # the capped solve: the cap count, in the state record, a retry puts back; its warning is printed once per run
+    c="$work/retry-304-cap-src"; copy_case "$T/steady-state/radiative_Rod" "$c"
+    awk 'r { print "    0.980000E+00,    0.100000E+07,"; r = 0; next } { print } NF == 6 && $5 == 2 && $6 == 304 { r = 1 }' \
+      "$T/steady-state/radiative_Rod/INPUT/bc.txt" > "$c/INPUT/bc.txt"
+    leg retry-304-cap "$c" RK3 3 1 FUSS-Numerics:time-accurate=true FUSS-Numerics:vnn=5e-13
+    warned_once retry-304-cap 304
     shared_args=(--retries=1 --perturb)
     leg retry1-307 pyrolysis/ablation/coupled307/run307 RK2 4 1
     # no leg retries at changed values with type-1 pyrolysis (the tree has no 307 deck of that closure; its restore is

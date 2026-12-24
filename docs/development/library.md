@@ -48,8 +48,9 @@ call Shared_Step_End(domain)
 The three calls take the same step as `Explicit_Step`, bit for bit: each stage runs `Explicit_Step`'s own stage routine,
 so every model of the solid takes the same code. The tests `SharedStep` (the oscillating rod, in the primitive variables)
 and `SharedStepFeatures` (pyrolysis of both gas closures, a restart, the ablating walls `306` and `307`) run each path in
-its own process and compare the state after every step and every output file; no test runs this path with chimera
-connections, coupled faces (`103`, `104`) or implicit residual smoothing. They act on one
+its own process and compare the state after every step and every output file; `SharedStepRetry` adds a radiating wall
+solved in the primitive variables with implicit residual smoothing. No test runs this path with chimera connections
+(`102`) or with faces coupled to the fluid solver (`103`, `104`). They act on one
 grid level, the one being computed, and take a step of physical time: `Shared_Step_Begin` stops a run that is neither
 time-accurate nor under a time-accurate coupler.
 

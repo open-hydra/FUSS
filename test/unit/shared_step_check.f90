@@ -11,6 +11,7 @@
 !>                                      (--freeze-stages: every stage takes the values of the step's first; the red)
 !> explicit and shared write after every step the same record to state.bin (state.r<rank>.bin with more than one rank):
 !> the step, the time, the iteration, TODO, the residual, the external function's calls (the stage time and the sum of T),
+!> the count of the rank's 304/305 wall solves that reached their Newton cap,
 !> per block of the rank T and the pyrolysis and Darcy fields it holds, the node coordinates under mesh motion, per bc
 !> record of the rank the wall state; with pyrolysis the energy budget, with an ablating wall the seb and state files, are
 !> written to OUTPUT/ after every step. explicit also checks the stage times t0 + c dt (c = 0; 0, 1; 0, 1, 1/2) and the
@@ -71,6 +72,7 @@ program shared_step_check
   use FUSS_Mod_MPI,          only: mpi_init_env, mpi_finalize_env, mpi_rank_, mpi_size_, is_local_block, &
                                    mpi_allreduce_max_r8, mpi_allreduce_sum_r8
   use FUSS_Mod_GhostExchange, only: gather_T_to_root
+  use FUSS_Lib_BC_Fluxes_Wall, only: wall_newton_capped
   use shared_step_record
   !$ use omp_lib,            only: omp_get_max_threads
   implicit none
@@ -430,7 +432,7 @@ contains
     integer, intent(in) :: istep
     integer :: b, i, j, kk, m
     associate ( d => simulation%domain(1) )
-      write(ust) istep, d % time, d % iter, obj_sim_param%TODO, obj_sim_param%residuotot, nrec
+      write(ust) istep, d % time, d % iter, obj_sim_param%TODO, obj_sim_param%residuotot, nrec, wall_newton_capped
       m = min(nrec, MAXREC)
       if (m > 0) write(ust) rec_time(1:m), rec_sum(1:m)
       do b = 1, d % nb
