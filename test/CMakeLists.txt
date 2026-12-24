@@ -95,6 +95,10 @@ fuss_add_folder_script(PeriodicSector  numerics-features/periodic_sector  run_se
 # the deck's law mirrored with it) give the same output files but the sign of that axis's coordinates and of the gas
 # velocity's component along it
 fuss_add_folder_script(MirrorLeftHanded numerics-features/mirror       run_mirror.sh 600 "validation;numerics")
+# Opposite-handed blocks: seven decks cut into two blocks, and the same cuts with block 2's index running the other way
+# along i, j or k (the two blocks numbered with opposite hands), give the same outputs under the inverse renumbering,
+# within bounds measured from the solver's own round-off (numerics-features/mirror/README.md)
+fuss_add_folder_script(OppositeHanded   numerics-features/mirror       run_reversed.sh 600 "validation;numerics")
 
 # Stability limit of the time step (vnn 0.5 for euler, 0.628 for RK3, with the skew factor on rhombohedral cells): a noisy
 # constant field on Cartesian and skewed 16^3 boxes stays bounded for 500 iterations just under the limits and stops just over
@@ -232,6 +236,11 @@ if (USE_MPI)
                 bash ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/mirror/run_mirror.sh
                 ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/mirror ${_WORK}/MirrorLeftHandedMPI $<TARGET_FILE:${solver}> --mpi 2)
   set_tests_properties(MirrorLeftHandedMPI PROPERTIES PROCESSORS 2)
+  # the seven decks of OppositeHanded and their reversed cuts on two ranks, each rank owning a block
+  fuss_register(OppositeHandedMPI 600 "needs-mpi;implementation"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/mirror/run_reversed.sh
+                ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/mirror ${_WORK}/OppositeHandedMPI $<TARGET_FILE:${solver}> --mpi 2)
+  set_tests_properties(OppositeHandedMPI PROPERTIES PROCESSORS 2)
 
   # The same output bits on 1x1, 1x4, 2x1, 4x1 and 2x2 (ranks x threads) on a box of 4 blocks and a chimera pair
   fuss_add_mpi_script(MPIBitIdentity       mpi/bit-identity/run.sh        900 "needs-mpi;implementation")

@@ -116,7 +116,7 @@ FUSS/
 │   │   └── variable_cp_Plate/        #   Temperature-dependent heat capacity
 │   ├── numerics-features/            # Numerical feature checks
 │   │   ├── chimera/                  #   Chimera (overset) blocks
-│   │   ├── mirror/                   #   Left-handed blocks: decks and their mirror images
+│   │   ├── mirror/                   #   Left- and opposite-handed blocks: mirror images, reversed cuts
 │   │   ├── periodic_sector/          #   Periodic faces (BC 201)
 │   │   ├── residual_convergence/     #   Convergence strategy comparison
 │   │   └── time_convergence/         #   Parallel scaling performance

@@ -33,7 +33,7 @@ folder.
 | `numerics-features/vnn_stability` | Stability limit of the time step | `run.sh` |
 | `numerics-features/patch_test`, `connection_split` | Linear-field exactness; a mesh split into blocks | `run_*.sh` |
 | `numerics-features/null_wall_face` | Null faces on wall faces: a block with a wall and a null face on each of its six faces; the wall file holds 0 at each null face's cell | `run_null_face.sh` |
-| `numerics-features/mirror` | Left-handed blocks: four decks and their mirror images give the same outputs but the sign of the mirrored coordinate and of the gas velocity's component along it | `run_mirror.sh` |
+| `numerics-features/mirror` | Left-handed blocks: four decks and their mirror images give the same outputs but the sign of the mirrored coordinate and of the gas velocity's component along it. Opposite-handed blocks: seven decks cut into two blocks, and the same cuts with block 2's index running the other way, give the same outputs under the renumbering, within bounds measured from the solver's round-off ([README](../../test/numerics-features/mirror/README.md)) | `run_mirror.sh`, `run_reversed.sh` |
 | `numerics-features/periodic_sector` | Periodic faces (BC 201): one sector of a helical annular wall, as two blocks and as one block periodic with itself, against the full ring of `101` connections, both face metrics, a wrong pairing stopped at set-up | `run_sector.sh` |
 | `verification/convergence-order` | Observed order of accuracy on non-smooth meshes; FAS against single grid | `run.sh` |
 | `mesh-checks` | Set-up checks: thin blocks, wedges, folded cells, turned ghost layers | `run.sh`, `thin-blocks.sh` |
@@ -63,14 +63,14 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 
 ```bash
 ctest --test-dir build -L fast                        # 30 tests (31 with TecIO), about a minute
-ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 47 tests
+ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 48 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
 ctest --test-dir build -R Qvol -V                     # one test, with its output
 ```
 
-A build without MPI and TecIO registers the 47 tests of the pull-request check (30 `fast`,
-16 `validation`, 15 `smoke`; a test can carry several labels), the 2 full verification cases and
+A build without MPI and TecIO registers the 48 tests of the pull-request check (30 `fast`,
+17 `validation`, 15 `smoke`; a test can carry several labels), the 2 full verification cases and
 the [gate scripts](#gate-scripts) (`ctest --test-dir build -N -L gate` lists them).
 
 ### Labels
@@ -80,7 +80,7 @@ The labels are those of MOSE, plus `smoke`:
 | Label | Tests |
 |---|---|
 | `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `NullWallFace`, `PeriodicSector`, `VnnStability`; the unit programs; the input tests without MPI |
-| `validation` | the 10 verification cases (with `convective_Plate`, about two minutes), `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `PatchTest`, `PeriodicSector`, `MirrorLeftHanded` |
+| `validation` | the 10 verification cases (with `convective_Plate`, about two minutes), `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `PatchTest`, `PeriodicSector`, `MirrorLeftHanded`, `OppositeHanded` |
 | `verification` | `ConvergenceOrder` (6 cores) and `MultigridSolution`, and every `gate` test; on request only |
 | `gate` | the [gate scripts](#gate-scripts): one test per physics gate, one per other script; all also labelled `verification`, which keeps them out of the pull-request check |
 | `mpi-gate` | with `USE_MPI`: the gate scripts on N ranks through Intel MPI's launcher (`$I_MPI_ROOT/bin/mpirun`); *Not Run* without `I_MPI_ROOT` |
@@ -130,6 +130,7 @@ The tests of `test/input-io/` run scripts on copies of the cases. Each prints on
 | `MPITrbdf2Fallback` | `needs-mpi` | the fallback of `time-scheme = tr-bdf2` to backward Euler, decided per set of blocks joined by 101 faces (three blocks, two joined; a wall-pressure drop makes the joined pair fall back on the first step): 1 rank against 2 and 3 ranks with the pair split across the ranks, byte for byte, `darcy.txt` included |
 | `MPIDecompositionMap` | `needs-mpi` | reordered blocks on 2 and 4 ranks write the files of the serial run; a map for 3 ranks stops a 2-rank run |
 | `MirrorLeftHandedMPI` | `needs-mpi` | the two periodic decks of `MirrorLeftHanded` (two blocks each) and their mirror images on 2 ranks, each rank owning a block (the partition report of every run): the same outputs but the sign of the mirrored coordinate and of the gas velocity's component along it |
+| `OppositeHandedMPI` | `needs-mpi` | the seven decks of `OppositeHanded` and their reversed cuts on 2 ranks, each rank owning a block: the same outputs under the renumbering, within the bounds of the serial test, and the same planted defects refused |
 
 ---
 
