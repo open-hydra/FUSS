@@ -88,6 +88,12 @@ compare() {  # compare <name> <explicit dir> <shared dir>
   [[ $diffs -eq 0 ]] && ok "$name: state after every step and OUTPUT/ byte-identical ($(ls "$e"/state*.bin | wc -l) state file(s), $(ls "$e/OUTPUT" | wc -l) output files)"
 }
 
+clamps() {  # clamps <seb.txt> <leg>: the leg's B' pressure lookup clamped (column 18 of seb.txt: its clamp count)
+  if [[ -f $1 ]] && awk '!/^#/ && $18 + 0 > 0 { n++ } END { exit !(n > 0) }' "$1"; then
+    ok "not vacuous: $2 (its B' pressure lookup clamped)"
+  else bad "not vacuous: $2 (no pressure clamp count above 0 in $1)"; fi
+}
+
 twins() {  # twins <backward-euler leg> <tr-bdf2 leg>: the key took effect (the explicit runs' states differ on a rank)
   local f g n=0 d=0 miss=0
   for f in "$work/$1/explicit"/state*.bin; do
@@ -202,6 +208,13 @@ case $which in
     leg retry-307 pyrolysis/ablation/coupled307/run307 RK3 4 1
     leg retry-307-trbdf2 pyrolysis/ablation/coupled307/run307 RK3 4 1 FUSS-Darcy:time-scheme=tr-bdf2
     twins retry-307 retry-307-trbdf2
+    # a static 306 wall whose B' pressure lookup clamps at every evaluation (p_w 3.0e5 Pa, above the table's pressures,
+    # as the guard demo of the clamped lookup): the clamp counts a retry puts back
+    c="$work/retry-306-clamp-src"; copy_case "$T/pyrolysis/ablation/demo_base_pyro" "$c"
+    printf '%s\n' "// t p_w rhoeUeCH0 h_r q_rad chem hconv T_edge" "0.0 3.0e5 0.1 2.0e6 0.0 1.0 0.0 300.0" \
+      "1.0e6 3.0e5 0.1 2.0e6 0.0 1.0 0.0 300.0" > "$c/INPUT/env_demo.dat"
+    leg retry-306-clamp "$c" RK3 4 1
+    clamps "$work/retry-306-clamp/explicit/OUTPUT/seb.txt" retry-306-clamp
     shared_args=(--retries=1 --perturb)
     leg retry1-307 pyrolysis/ablation/coupled307/run307 RK2 4 1
     # no leg retries at changed values with type-1 pyrolysis (the tree has no 307 deck of that closure; its restore is
