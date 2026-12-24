@@ -247,14 +247,16 @@ contains
 
     do b = 1, domain%nb
       if ( .not. is_local_block(b) ) cycle
-      associate ( blk => domain%blk(b) )
+      ! The block is named in full, domain%blk(b), inside the worksharing constructs below and not through an
+      ! ASSOCIATE name: ifx (2023.1, 2024.1.0) with OpenMP takes an associate name established outside an orphaned
+      ! construct to designate an undefined object inside it (OpenMP predetermines such a name shared).
 
       ! PHASE 1a -- the pre-remap vector of every cell
       !$omp do collapse(3) schedule(static) private(i,j,k)
-      do k = 1, blk%dim(3)
-      do j = 1, blk%dim(2)
-      do i = 1, blk%dim(1)
-        call State_To_Q ( blk, i, j, k, qo(1:nq,i,j,k) )
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        call State_To_Q ( domain%blk(b), i, j, k, qo(1:nq,i,j,k) )
       enddo ; enddo ; enddo
       !$omp end do
 
@@ -262,24 +264,24 @@ contains
       !$omp single
       do ib = 1, domain%nbound
         if ( domain%bc(ib)%type /= 306 .or. domain%bc(ib)%b /= b ) cycle
-        call Wall_Q ( blk, domain%bc(ib), ib, qwall(1:nq,ord306(ib)) )
+        call Wall_Q ( domain%blk(b), domain%bc(ib), ib, qwall(1:nq,ord306(ib)) )
       enddo
       !$omp end single
 
       ! PHASE 1b -- the donor-cell sums of the moved cells
       !$omp do collapse(3) schedule(static) private(i,j,k,f,ii,jj,kk,acc,qup,dV,vnew,vold,interior,ib)
-      do k = 1, blk%dim(3)
-      do j = 1, blk%dim(2)
-      do i = 1, blk%dim(1)
-        vnew = blk%vol(i,j,k)
-        vold = blk%vol_old(i,j,k)
-        moved(i,j,k) = any( blk%dV_swept(1:6,i,j,k) /= 0.0d0 ) .or. ( vnew /= vold )
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
+        vnew = domain%blk(b)%vol(i,j,k)
+        vold = domain%blk(b)%vol_old(i,j,k)
+        moved(i,j,k) = any( domain%blk(b)%dV_swept(1:6,i,j,k) /= 0.0d0 ) .or. ( vnew /= vold )
         if ( .not. moved(i,j,k) ) cycle
         acc(1:nq) = qo(1:nq,i,j,k) * vold
         do f = 1, 6
-          dV = blk%dV_swept(f,i,j,k)
+          dV = domain%blk(b)%dV_swept(f,i,j,k)
           if ( dV == 0.0d0 ) cycle
-          call Face_Neighbour ( blk%dim, i, j, k, f, ii, jj, kk, interior )
+          call Face_Neighbour ( domain%blk(b)%dim, i, j, k, f, ii, jj, kk, interior )
           ib = 0
           if ( dV > 0.0d0 .and. interior ) then
             qup(1:nq) = qo(1:nq,ii,jj,kk)
@@ -303,33 +305,32 @@ contains
 
       ! PHASE 2 -- recovery of the moved cells, in the fixed order
       !$omp do collapse(3) schedule(static) private(i,j,k,m,tau,eps_pg)
-      do k = 1, blk%dim(3)
-      do j = 1, blk%dim(2)
-      do i = 1, blk%dim(1)
+      do k = 1, domain%blk(b)%dim(3)
+      do j = 1, domain%blk(b)%dim(2)
+      do i = 1, domain%blk(b)%dim(1)
         if ( .not. moved(i,j,k) ) cycle
-        call Convert_Chi_From ( blk, i, j, k, qn(QM:nqm,i,j,k) )
+        call Convert_Chi_From ( domain%blk(b), i, j, k, qn(QM:nqm,i,j,k) )
         if ( type2 ) then
-          blk%p_pg(i,j,k)     = qn(QP,i,j,k)
-          blk%eta_prev(i,j,k) = qn(QEP,i,j,k)
-          blk%T_prev(i,j,k)   = qn(QTP,i,j,k)
+          domain%blk(b)%p_pg(i,j,k)     = qn(QP,i,j,k)
+          domain%blk(b)%eta_prev(i,j,k) = qn(QEP,i,j,k)
+          domain%blk(b)%T_prev(i,j,k)   = qn(QTP,i,j,k)
           if ( trh ) then
-            blk%p_prev(i,j,k)      = qn(QPP,i,j,k)
-            blk%eta_st_prev(i,j,k) = qn(QESP,i,j,k)
+            domain%blk(b)%p_prev(i,j,k)      = qn(QPP,i,j,k)
+            domain%blk(b)%eta_st_prev(i,j,k) = qn(QESP,i,j,k)
           endif
           if ( qs ) then
-            blk%eta_st(i,j,k) = blk%eta_prev(i,j,k) + qn(QG,i,j,k) / qn(QP,i,j,k)
+            domain%blk(b)%eta_st(i,j,k) = domain%blk(b)%eta_prev(i,j,k) + qn(QG,i,j,k) / qn(QP,i,j,k)
           else
-            blk%eta_st(i,j,k) = qn(QG,i,j,k) / qn(QP,i,j,k)
+            domain%blk(b)%eta_st(i,j,k) = qn(QG,i,j,k) / qn(QP,i,j,k)
           endif
         endif
-        call Convert_T_From ( blk, i, j, k, qn(QE:QE,i,j,k) )
-        m = nint( blk%matID(i,j,k) )
-        call Solid_State ( m, blk%T(i,j,k), blk%chi(:,i,j,k), blk%rho_s(i,j,k), blk%cp_s(i,j,k), &
-                           blk%k_s(i,j,k), tau, eps_pg )
+        call Convert_T_From ( domain%blk(b), i, j, k, qn(QE:QE,i,j,k) )
+        m = nint( domain%blk(b)%matID(i,j,k) )
+        call Solid_State ( m, domain%blk(b)%T(i,j,k), domain%blk(b)%chi(:,i,j,k), domain%blk(b)%rho_s(i,j,k), &
+                           domain%blk(b)%cp_s(i,j,k), domain%blk(b)%k_s(i,j,k), tau, eps_pg )
       enddo ; enddo ; enddo
       !$omp end do
 
-      end associate
     enddo
 
   contains
