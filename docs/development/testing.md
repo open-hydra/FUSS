@@ -38,7 +38,7 @@ folder.
 | `verification/convergence-order` | Observed order of accuracy on non-smooth meshes; FAS against single grid | `run.sh` |
 | `mesh-checks` | Set-up checks: thin blocks, wedges, folded cells, turned ghost layers | `run.sh`, `thin-blocks.sh` |
 | `input-io` | Input errors, runtime input, restart, decomposition maps | scripts |
-| `unit/*` | Cell volume, rounding order, table reader, the step a coupler drives stage by stage (each path in its own process, against `Explicit_Step`: `SharedStep` on the oscillating rod, `SharedStepFeatures` with pyrolysis and the ablating walls, `SharedStepRed` its two failing cases, `SharedStepMPI` on 2 ranks), the geometry the mesh library keeps after the set-up, the sizes of the memory model's types against the compiler's, the count of an MPI message | unit programs |
+| `unit/*` | Cell volume, rounding order, table reader, the step a coupler drives stage by stage (each path in its own process, against `Explicit_Step`: `SharedStep` on the oscillating rod, `SharedStepFeatures` with pyrolysis and the ablating walls, `SharedStepRetry` a stage evaluated again before its update, `SharedStepRed` its failing cases and the order of the calls, `SharedStepMPI` on 2 ranks), the geometry the mesh library keeps after the set-up, the sizes of the memory model's types against the compiler's, the count of an MPI message | unit programs |
 | `pyrolysis/kinetics_isothermal`, `adiabatic0d`, `heated0d`, `conduction` | Pyrolysis of a charring solid on a static mesh: the closed-form kinetics propagator, the 0-D decomposition ODE (adiabatic and volumetrically heated), pure conduction on the graded mesh with the kinetics stripped | `verify.py` |
 | `pyrolysis/energy_audit` | Discrete energy and solid-mass balances of the pyrolysis update, closed to round-off; the independent state sum and a vnn refinement | `verify.py` |
 | `pyrolysis/ATC1`, `ATC2-chemistryOff` | Ablation Test Cases 1 and 2 (chemistry off) on the TACOT tables, against local PATO runs | `verify.py`, `ref/` |
@@ -63,14 +63,14 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 
 ```bash
 ctest --test-dir build -L fast                        # 31 tests (32 with TecIO), about a minute
-ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 51 tests
+ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 52 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
 ctest --test-dir build -R Qvol -V                     # one test, with its output
 ```
 
-A build without MPI and TecIO registers the 51 tests of the pull-request check (31 `fast`,
-17 `validation`, 15 `smoke`, `SharedStepFeatures` and `SharedStepRed`; a test can carry several labels), the 2 full verification cases and
+A build without MPI and TecIO registers the 52 tests of the pull-request check (31 `fast`,
+17 `validation`, 15 `smoke`, `SharedStepFeatures`, `SharedStepRed` and `SharedStepRetry`; a test can carry several labels), the 2 full verification cases and
 the [gate scripts](#gate-scripts) (`ctest --test-dir build -N -L gate` lists them).
 
 ### Labels
@@ -79,7 +79,7 @@ The labels are those of MOSE, plus `smoke`:
 
 | Label | Tests |
 |---|---|
-| `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `NullWallFace`, `PeriodicSector`, `VnnStability`; the unit programs but `SharedStepFeatures` and `SharedStepRed`; the source check `OmpAssociateNames`; the input tests without MPI |
+| `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `NullWallFace`, `PeriodicSector`, `VnnStability`; the unit programs but `SharedStepFeatures`, `SharedStepRed` and `SharedStepRetry`; the source check `OmpAssociateNames`; the input tests without MPI |
 | `validation` | the 10 verification cases (with `convective_Plate`, about two minutes), `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `PatchTest`, `PeriodicSector`, `MirrorLeftHanded`, `OppositeHanded` |
 | `verification` | `ConvergenceOrder` (6 cores) and `MultigridSolution`, and every `gate` test; on request only |
 | `gate` | the [gate scripts](#gate-scripts): one test per physics gate, one per other script; all also labelled `verification`, which keeps them out of the pull-request check |

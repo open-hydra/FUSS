@@ -64,10 +64,12 @@ leg() {
   run_check "$e" explicit "$nstep" "$np" || { bad "$name: the explicit run (exit $(cat "$e/exit.code"), $e/run.log)"; return; }
   grep -E '^   (OK|FAIL|--) ' "$e/run.log" | sed "s|^|      $name explicit:|"
   cp "$e/dt.bin" "$s/"
-  run_check "$s" shared "$nstep" "$np" || { bad "$name: the shared run (exit $(cat "$s/exit.code"), $s/run.log)"; return; }
+  run_check "$s" shared "$nstep" "$np" ${shared_args[@]+"${shared_args[@]}"} || { bad "$name: the shared run (exit $(cat "$s/exit.code"), $s/run.log)"; return; }
   compare "$name" "$e" "$s"
 }
 
+# shared_args: extra options of the shared run (the retry legs)
+shared_args=()
 run_check() {  # run_check <dir> <mode> <nstep> <ranks> [options]
   local d=$1 m=$2 n=$3 np=$4; shift 4
   if [[ $np -gt 1 ]]; then (cd "$d" && mpirun -np "$np" "$bin" "$m" "$n" "$@" > run.log 2>&1); echo $? > "$d/exit.code"
@@ -85,6 +87,11 @@ compare() {  # compare <name> <explicit dir> <shared dir>
   [[ $diffs -eq 0 ]] && ok "$name: state after every step and OUTPUT/ byte-identical ($(ls "$e"/state*.bin | wc -l) state file(s), $(ls "$e/OUTPUT" | wc -l) output files)"
 }
 
+twins() {  # twins <backward-euler leg> <tr-bdf2 leg>: the key took effect (the explicit runs' states differ)
+  local a="$work/$1/explicit/state.bin" b="$work/$2/explicit/state.bin"
+  if [[ -f $a && -f $b ]] && ! cmp -s "$a" "$b"; then ok "not vacuous: $2 (its state is not $1's)"
+  else bad "not vacuous: $2 (its state is $1's, or a run is missing)"; fi
+}
 nonvacuous() {  # the legs exercise what they name: the explicit runs' evidence lines (shared_step_check, not counted there)
   local l
   for l in type1-RK3:reactions type2-new-RK3:"provisional pass" type2-restart:"stored solution" \
@@ -111,6 +118,21 @@ if [[ ${SHARED_STEP_SELFTEST:-0} = 1 ]]; then
   if [[ $(cat "$s/exit.code") -eq 1 ]] && grep -q 'is a step of physical time' "$s/run.log"; then
     ok "selftest: the shared step refuses a run that is not time-accurate (exit 1, its text)"
   else bad "selftest: no refusal of a run that is not time-accurate (exit $(cat "$s/exit.code"))"; fi
+  # the order guards of the shared step's calls (shared_step_check misuse <which>), one run each: exit 1 and the text
+  # of the guard the mode reaches
+  for l in retry-closed:"Shared_Step_Stage_Retry: this stage is not open" \
+           update-closed:"Shared_Step_Stage_Update: this stage is not open" \
+           open-twice:"Shared_Step_Stage_Open: a stage is open" \
+           retry-other-stage:"Shared_Step_Stage_Retry: this stage is not open" \
+           stage-open:"Shared_Step_Stage: a stage is open" \
+           begin-open:"Shared_Step_Begin: a stage is open" \
+           end-open:"Shared_Step_End: a stage is open"; do
+    w=${l%%:*}; txt=${l#*:}
+    m="$work/selftest-misuse-$w"; copy_case "$T/transient/oscillating_Rod" "$m"
+    (cd "$m" && "$bin" misuse "$w" > run.log 2>&1); echo $? > "$m/exit.code"
+    if [[ $(cat "$m/exit.code") -eq 1 ]] && grep -qF "$txt" "$m/run.log"; then ok "selftest: misuse $w stops (exit 1, its guard)"
+    else bad "selftest: misuse $w does not stop at its guard (exit $(cat "$m/exit.code"); wanted 1 and: $txt)"; fi
+  done
   exit $fail
 fi
 
@@ -137,9 +159,31 @@ case $which in
     leg translation  moving-mesh/receding/N040             RK3 4 1
     leg prescribed   moving-mesh/conservation              RK3 4 1
     leg 307          pyrolysis/ablation/coupled307/run307  RK3 4 1
+    leg type2-new-trbdf2 pyrolysis/darcy/heated0d_type2    RK3 4 1 FUSS-Darcy:time-scheme=tr-bdf2
+    leg 307-trbdf2       pyrolysis/ablation/coupled307/run307 RK3 4 1 FUSS-Darcy:time-scheme=tr-bdf2
+    twins type2-new-RK3 type2-new-trbdf2; twins 307 307-trbdf2
     nonvacuous ;;
   mpi)
-    leg mpi-atc22-4blk pyrolysis/ablation/atc22_4blk RK3 4 2 ;;
-  *) echo "usage: shared_step.sh <check> <test/> <work> <FUSS> conduction|features|mpi"; exit 2 ;;
+    leg mpi-atc22-4blk pyrolysis/ablation/atc22_4blk RK3 4 2
+    shared_args=(--retries=2 --perturb)
+    leg mpi-retry-atc22-4blk pyrolysis/ablation/atc22_4blk RK3 4 2 ;;
+  retry)
+    # each stage opened (perturbed exchange values on a 307 face), retried with the true ones, updated:
+    # state and outputs those of Explicit_Step, as the shared step's
+    shared_args=(--retries=0)
+    leg retry0-conduction transient/oscillating_Rod RK3 4 1
+    leg retry0-307 pyrolysis/ablation/coupled307/run307 RK3 4 1
+    shared_args=(--retries=2 --perturb)
+    leg retry-conduction transient/oscillating_Rod RK3 4 1
+    leg retry-type1 pyrolysis/ATC1 RK3 4 1
+    leg retry-type1-306 pyrolysis/ablation/atc2off_306_static RK3 4 1
+    leg retry-type2-new pyrolysis/darcy/heated0d_type2 RK3 4 1
+    leg retry-306-receding pyrolysis/ablation/receding_front/t2 RK3 6 1
+    leg retry-307 pyrolysis/ablation/coupled307/run307 RK3 4 1
+    leg retry-307-trbdf2 pyrolysis/ablation/coupled307/run307 RK3 4 1 FUSS-Darcy:time-scheme=tr-bdf2
+    twins retry-307 retry-307-trbdf2
+    shared_args=(--retries=1 --perturb)
+    leg retry1-307 pyrolysis/ablation/coupled307/run307 RK2 4 1 ;;
+  *) echo "usage: shared_step.sh <check> <test/> <work> <FUSS> conduction|features|mpi|retry"; exit 2 ;;
 esac
 exit $fail

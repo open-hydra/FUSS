@@ -192,6 +192,10 @@ fuss_register(SharedStepRed 300 "numerics;unit"
               bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
               ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepRed $<TARGET_FILE:${solver}> features)
 set_property(TEST SharedStepRed APPEND PROPERTY ENVIRONMENT "SHARED_STEP_SELFTEST=1")
+# a stage evaluated more than once (Open, retries with other exchange values, Update) is the stage
+fuss_register(SharedStepRetry 900 "numerics;unit"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+              ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepRetry $<TARGET_FILE:${solver}> retry)
 
 # Sizes of the memory model's types (TypeSizes): storage_size of every derived type whose size test/tools/memmodel.py
 # takes from test/tools/types_layout.py, compiled with the tests (unit/type_sizes.f90), against the parser's sizes of the

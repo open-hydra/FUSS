@@ -63,7 +63,8 @@ program shared_step_check
   use FUSS_Config_Types_m,   only: obj_sim_param, obj_time_scheme, obj_multigrid, obj_pyrolysis, obj_darcy, &
                                    obj_ablation, obj_mesh_motion
   use FUSS_Procedures_m,     only: FUSS_type
-  use FUSS_Mod_Explicit,     only: Explicit_Step, Shared_Step_Begin, Shared_Step_Stage, Shared_Step_End
+  use FUSS_Mod_Explicit,     only: Explicit_Step, Shared_Step_Begin, Shared_Step_Stage, Shared_Step_End, &
+                                   Shared_Step_Stage_Open, Shared_Step_Stage_Retry, Shared_Step_Stage_Update
   use FUSS_Mod_Darcy,        only: Darcy_First_Step_Pending
   use FUSS_Mod_Pyrolysis,    only: Write_Energy_Budget
   use FUSS_Mod_Recession,    only: Write_Ablation_Outputs
@@ -79,7 +80,9 @@ program shared_step_check
   type(FUSS_simulation_type) :: simulation
   character(len=512) :: mode, arg, dumpfile, sfile
   integer  :: nstep, n, k, nrk, nfail, udt, ust, ios, iarg, nexp
-  logical  :: begin_hook, freeze, pending, same
+  logical  :: begin_hook, freeze, pending, same, perturb
+  integer  :: nretry, r, nrec0
+  real(R8), allocatable :: env_keep(:,:)
   real(R8) :: t0, dt
   character(len=16) :: tag
   ! not vacuous: every local block at the start of the run (node coordinates, reaction state); the wall temperature of
@@ -96,15 +99,21 @@ program shared_step_check
   nfail = 0
   begin_hook = .true.
   freeze = .false.
+  perturb = .false.
+  nretry = -1
   call get_command_argument(1, mode)
   call get_command_argument(2, arg)
   do iarg = 3, command_argument_count()
     call get_command_argument(iarg, sfile)
     if (trim(sfile) == '--no-begin-hook') begin_hook = .false.
     if (trim(sfile) == '--freeze-stages') freeze = .true.
+    if (trim(sfile) == '--perturb') perturb = .true.
+    if (sfile(1:10) == '--retries=') read(sfile(11:), *) nretry
   enddo
-  if (trim(mode) /= 'explicit' .and. trim(mode) /= 'shared' .and. trim(mode) /= 'replay') then
-    write(*,'(A)') ' usage: shared_step_check explicit|shared NSTEP [--no-begin-hook] | replay DUMP [--freeze-stages]'
+  if (trim(mode) /= 'explicit' .and. trim(mode) /= 'shared' .and. trim(mode) /= 'replay' .and. &
+      trim(mode) /= 'misuse') then
+    write(*,'(A)') ' usage: shared_step_check explicit|shared NSTEP [--no-begin-hook] [--retries=R [--perturb]] | '// &
+                   'replay DUMP [--freeze-stages] | misuse WHICH'
     error stop 2
   endif
 
@@ -119,6 +128,11 @@ program shared_step_check
   write(tag,'(A,I0)') 'n_RK=', nrk
   call check((obj_time_scheme%time_accurate .or. obj_sim_param%HYDRA_time_accurate) .and. obj_multigrid%MGL == 1 .and. &
              trim(obj_multigrid%cycle) == 'none', 'the case is time-accurate, on one grid level ('//trim(tag)//')')
+  ! misuse: one order guard of the shared step's calls, on the set-up case (each must stop the run: exit 1)
+  if (trim(mode) == 'misuse') then
+    call Misuse ()
+    error stop 2
+  endif
 
   if (trim(mode) == 'replay') then
     dumpfile = arg
@@ -209,7 +223,11 @@ program shared_step_check
         call Shared_Step_Begin ( simulation%domain )
       endif
       do k = 1, nrk
-        call Shared_Step_Stage ( simulation%domain, k, Record )
+        if (nretry < 0) then
+          call Shared_Step_Stage ( simulation%domain, k, Record )
+        else
+          call Stage_With_Retries ( k )
+        endif
       enddo
       call Shared_Step_End ( simulation%domain )
     endif
@@ -239,6 +257,70 @@ contains
       nfail = nfail + 1
     endif
   end subroutine check
+
+  !> Stage k as a coupler that iterates: Open (with --perturb: every 307 face's coefficient, h_r and q_rad of the stage
+  !> changed first, by 10 %, 5 % and +1 W/m2), then nretry retries with the stage's true values, then the update. The
+  !> hook's records are put back before every retry (the test's own hook: the caller undoes its hook's effects).
+  !> State and outputs must be those of Shared_Step_Stage.
+  subroutine Stage_With_Retries ( k )
+    integer, intent(in) :: k
+    integer :: i
+    associate ( d => simulation%domain(1) )
+      if (.not. allocated(env_keep)) allocate ( env_keep(4, d % nbound) )
+      do i = 1, d % nbound
+        env_keep(:,i) = d % bc(i) % env_now
+        if (perturb .and. d % bc(i) % type == 307 .and. nretry > 0) &
+          d % bc(i) % env_now(2:4) = [ 1.1_R8 * env_keep(2,i), 1.05_R8 * env_keep(3,i), env_keep(4,i) + 1._R8 ]
+      enddo
+      nrec0 = nrec
+      call Shared_Step_Stage_Open ( simulation%domain, k, Record )
+      do r = 1, nretry
+        do i = 1, d % nbound
+          d % bc(i) % env_now = env_keep(:,i)
+        enddo
+        nrec = nrec0
+        call Shared_Step_Stage_Retry ( simulation%domain, k, Record )
+      enddo
+      call Shared_Step_Stage_Update ( simulation%domain, k )
+    end associate
+  end subroutine Stage_With_Retries
+
+  !> The order guards of the shared step's calls, one per run (shared_step_check misuse <which>): each must stop the
+  !> run. The last three begin a step and open its first stage, then call Shared_Step_Stage, _Begin or _End before
+  !> the stage's Shared_Step_Stage_Update
+  subroutine Misuse ()
+    character(len=64) :: which
+    call get_command_argument(2, which)
+    select case (trim(which))
+      case ('retry-closed')
+        call Shared_Step_Stage_Retry ( simulation%domain, 1, Record )
+      case ('update-closed')
+        call Shared_Step_Stage_Update ( simulation%domain, 1 )
+      case ('open-twice')
+        call Shared_Step_Stage_Open ( simulation%domain, 1, Record )
+        call Shared_Step_Stage_Open ( simulation%domain, 1, Record )
+      case ('retry-other-stage')
+        call Shared_Step_Stage_Open ( simulation%domain, 1, Record )
+        call Shared_Step_Stage_Retry ( simulation%domain, 2, Record )
+      case ('stage-open')
+        call Shared_Step_Begin ( simulation%domain )
+        call Shared_Step_Stage_Open ( simulation%domain, 1, Record )
+        call Shared_Step_Stage ( simulation%domain, 1, Record )
+      case ('begin-open')
+        call Shared_Step_Begin ( simulation%domain )
+        call Shared_Step_Stage_Open ( simulation%domain, 1, Record )
+        call Shared_Step_Begin ( simulation%domain )
+      case ('end-open')
+        call Shared_Step_Begin ( simulation%domain )
+        call Shared_Step_Stage_Open ( simulation%domain, 1, Record )
+        call Shared_Step_End ( simulation%domain )
+      case default
+        write(*,'(A)') '   FAIL misuse: retry-closed | update-closed | open-twice | retry-other-stage | stage-open | '// &
+                       'begin-open | end-open'
+        return
+    end select
+    write(*,'(A)') '   FAIL misuse '//trim(which)//': the run went on'
+  end subroutine Misuse
 
   !> The node coordinates of block b (node(0:ni, 0:nj, 0:nk): no ghost nodes)
   subroutine Node_Copy ( b, x )
@@ -298,6 +380,8 @@ contains
         dloc = max(dloc, maxval(abs(x1 - start(b) % chi)))
       enddo
       call mpi_allreduce_max_r8 ( dloc, dglob )
+      ! on a moving mesh the remap of the reaction state moves chi too (seen with frozen kinetics): no moving leg
+      ! requires this line
       call note(dglob > 0._R8, 'not vacuous: the reactions advanced over the run')
     endif
     if (obj_ablation%enabled) then
