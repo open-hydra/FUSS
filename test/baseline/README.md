@@ -523,3 +523,28 @@ every case here starts from its initial condition.
     1.13e-9, the one-sweep branch).
   - **How measured:** `run_regression.sh -p 1` on a fresh preset build, compared with the previous record row by row;
     `-m 1 -k` (FUSS-mpi at one rank) writes the same 2076 rows.
+- **2026-12-24, a receding line's length summed from its pinned face (`Mod_Recession.f90` `line_length`). 2076
+  rows.** 3 rows changed in 3 of the 83 cases, 2073 identical, none added or removed.
+  - **Why:** the length of a receding line was summed from index 0 whatever side of the block its 306 face is on; it is
+    now summed from the pinned face (the face opposite the 306 face) toward the surface, the order of the library's
+    line law, so that two blocks whose receding lines run the opposite ways sum the same segments in the same order.
+    Before, such a mesh was refused at set-up: the shared node's two lines, summed in opposite orders, differ in their
+    last digits and the set-up compares them exactly. The cause of every moved row is the order of the sum for a line
+    whose pinned face is the high one (a 306 face on face 1, 3 or 5): its length moves by round-off.
+  - **How large:** the three rows are `OUTPUT/bc306-state.dat` of `moving-mesh/periodic/receding`, `periodic/receding1`
+    and `pyrolysis/ablation/periodic_receding` (md5 `93f08d9b` to `196a63d2`, `79eeb0c0` to `a05fcc35`, `15f67395` to
+    `e85aa7a9`), and in each file only its comment line `# min-thickness` moves, by one unit in the last place
+    (4.9999999999999966E-03 to 4.9999999999999975E-03): there the minimum thickness is half the shortest receding line,
+    and the reversed sum moves that line's length by one unit. Every other row is identical, the other three cases with
+    a 306 face on a low face among them (`moving-mesh/conjugate_receding`, `conjugate_receding_t2`,
+    `pyrolysis/ablation/demo_base_2blk`). The control: ten receding decks run with a fresh build of the change and a
+    fresh build without it, every output file compared byte for byte, move only those three lines; the build without it
+    reproduces the previous build's files. At the end of nine of the suite's twelve receding runs and of
+    `ablation/smoothing/w5` the shortest receding line keeps 0.442 to 0.941 of its length above the minimum thickness,
+    so no consumed stop is near a change in the last digit; the other three (`receding_front/t2`, `twin_legacy` and
+    `twin_pyro`) recede on face 2, whose pinned face is the low one: their lines are summed in the same order as before
+    the change, and their rows are identical. A restart reads the minimum thickness stored in `bc306-state.dat`: a state
+    written before this change keeps the old value.
+  - **How measured:** `run_regression.sh -p 1` on a fresh preset build (binary `c90c0cf7`), compared with the previous
+    record row by row (a fresh build of the parent commit, binary `24f56b66`, gives the previous record, 2076 rows
+    identical); `-m 1 -k` (FUSS-mpi at one rank) writes the same 2076 rows.

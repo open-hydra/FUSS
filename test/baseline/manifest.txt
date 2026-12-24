@@ -27,12 +27,12 @@ test/moving-mesh/freestream_4blk	OUTPUT/wall.tec	1bc7df234bd54e4b74f594adfa9d0cc
 test/moving-mesh/periodic/prescribed	OUTPUT/field.tec	12e5979392703db597e30f4492fdb67e
 test/moving-mesh/periodic/prescribed	OUTPUT/residual-history.dat	745b1ba088881e08d9cb8e3f71ac4977
 test/moving-mesh/periodic/prescribed	OUTPUT/wall.tec	e1820521a7f9a1b2dc4bf39975f44d59
-test/moving-mesh/periodic/receding	OUTPUT/bc306-state.dat	93f08d9bbea6a12d627487080484298f
+test/moving-mesh/periodic/receding	OUTPUT/bc306-state.dat	196a63d21c20da03053f020c6e5eca58
 test/moving-mesh/periodic/receding	OUTPUT/field.tec	54ffc11c19ebad6b468bae1cfd36b652
 test/moving-mesh/periodic/receding	OUTPUT/residual-history.dat	cc2200e79a4cceb59ea47c6cdd83d74b
 test/moving-mesh/periodic/receding	OUTPUT/seb.txt	b29f374ff709eb4bb58807b6fcca1a11
 test/moving-mesh/periodic/receding	OUTPUT/wall.tec	287ed67a71ae9ac532729a9f9574343d
-test/moving-mesh/periodic/receding1	OUTPUT/bc306-state.dat	79eeb0c0749f8c288736d1bf525ac6a6
+test/moving-mesh/periodic/receding1	OUTPUT/bc306-state.dat	a05fcc35f373983263bbfd7eff0d4f83
 test/moving-mesh/periodic/receding1	OUTPUT/field.tec	4567b83716576e00a377becf8a1fba7c
 test/moving-mesh/periodic/receding1	OUTPUT/residual-history.dat	fd79aa9c5dca0b140f44e33b65bfaa7e
 test/moving-mesh/periodic/receding1	OUTPUT/seb.txt	91365cf49e7bf8f8632351ff15a46a17
@@ -246,7 +246,7 @@ test/pyrolysis/ablation/demo_base_pyro	OUTPUT/field.tec	f85da405ee76f668c99c5487
 test/pyrolysis/ablation/demo_base_pyro	OUTPUT/residual-history.dat	7714bc6e589565456a8386460b4392eb
 test/pyrolysis/ablation/demo_base_pyro	OUTPUT/seb.txt	fe407068e0f5e8794ba981ac75999275
 test/pyrolysis/ablation/demo_base_pyro	OUTPUT/wall.tec	235581b83704d3255210507cb7cb742a
-test/pyrolysis/ablation/periodic_receding	OUTPUT/bc306-state.dat	15f67395727325fe0c0f7a2962a4e918
+test/pyrolysis/ablation/periodic_receding	OUTPUT/bc306-state.dat	e85aa7a9070282ec3ce6078d5d4e2204
 test/pyrolysis/ablation/periodic_receding	OUTPUT/darcy.txt	c326a023b87926cade0d5c0eebe73f80
 test/pyrolysis/ablation/periodic_receding	OUTPUT/energy-budget.txt	632d478ab9314f4fca4523c04b1c469c
 test/pyrolysis/ablation/periodic_receding	OUTPUT/field.tec	7243ea27196fb3e165795cc24c38fc93

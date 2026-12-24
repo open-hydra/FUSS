@@ -1691,12 +1691,18 @@ contains
     type(FUSS_domain_type), intent(in) :: domain
     integer,                intent(in) :: inc(4)
     real(R8) :: L
-    integer  :: b, d, m, a(3), c(3)
-    b = inc(1) ; d = recede_dir(b)
+    integer  :: b, d, m, n, a(3), c(3)
+    b = inc(1) ; d = recede_dir(b) ; n = domain%blk(b)%dim(d)
     L = 0.0d0
     a = inc(2:4)
-    do m = 1, domain%blk(b)%dim(d)
-      a(d) = m - 1 ; c = a ; c(d) = m
+    do m = 1, n
+      ! segment m from the pinned face (the face opposite the 306 face), toward the surface: the order of the
+      ! library's line law, so that two blocks whose lines run the opposite way sum the same segments in one order
+      if ( recede_side(b) == 2 ) then
+        a(d) = m - 1 ; c = a ; c(d) = m
+      else
+        a(d) = n - m + 1 ; c = a ; c(d) = n - m
+      endif
       L = L + norm2( domain%blk(b)%node(c(1),c(2),c(3))%c - domain%blk(b)%node(a(1),a(2),a(3))%c )
     enddo
   end function line_length
