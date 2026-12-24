@@ -20,17 +20,6 @@ contains
     use FUSS_Config_Types_m
     use FUSS_Global_m
     use FUSS_Mod_dt,         only: Set_Global_dt, Compute_dt
-    use FUSS_Mod_Metrics,    only: Update_Mesh
-    use FUSS_Mod_ALE_Remap,  only: Remap_State_ALE, Remap_Pyrolysis_ALE
-    use FUSS_Mod_Recession,  only: Ablation_Update_Env
-    use FUSS_Lib_Ghost,      only: Fill_Ghost_Cell, Fill_Ghost_chi
-    use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Stage, Pyrolysis_Budget_Rewind
-    use FUSS_Mod_Darcy,      only: Solve_Pressure, Darcy_First_Step_Pending, &
-                                   Darcy_First_Step_History, Darcy_Restore_State, Darcy_Mass_Correction, &
-                                   Darcy_Stage_Wall_Pressures
-    use FUSS_Mod_Fluxes,     only: Fluxes
-    use FUSS_Mod_BC_Fluxes,  only: BC_Fluxes
-    use FUSS_Mod_Newstate,   only: RK_Newstate
     use FUSS_Mod_Timers, only: timer_iter_begin, timer_iter_end
     use FUSS_Hook_Interface_m, only: external_function_if
     implicit none
@@ -71,109 +60,21 @@ contains
     t_np1 = t_n
     if ( advance ) t_np1 = t_n + domain(level) % dtglobal
 
-    ! --- Move the mesh over this step.
-    !
-    ! This must come AFTER dt is known: the motion law is evaluated at t+dt, and
-    ! on the very first step dtglobal is not yet set to anything meaningful.
-    ! Placing the update before Compute_dt (as first written) fed the law an
-    ! uninitialised step size and the mesh jumped to an arbitrary position.
-    !
-    ! dt is therefore taken from the geometry at the START of the step, a
-    ! first-order lag in the stability limit. It costs accuracy, never
-    ! conservation: the swept volumes come from the actual old and new node
-    ! positions, not from dt, so the discrete GCL holds regardless.
-    !
-    ! Outside the OpenMP region below -- the geometry kernels open their own.
-    call Update_Mesh ( domain(level), t_n, domain(level)%dtglobal )
-
-    ! Ablating walls: the env values at t^(n+1), before the type-2
-    ! pressure solve reads the faces' p_w. Serial, outside the parallel region.
-    call Ablation_Update_Env ( domain(level), t_np1 )
-    ! time-scheme = tr-bdf2: the open faces' wall values at t^n, t^n + gamma dt, t^(n+1)
-    ! (dt = t^(n+1) - t^n: zero in a run that does not advance the clock, whose walls then stay at t^n)
-    if ( obj_darcy%trbdf2 ) call Darcy_Stage_Wall_Pressures ( domain(level), t_n, t_np1 - t_n )
+    ! --- The step's operations, shared with the step a coupler drives stage by stage (Shared_Step_*): Step_Open
+    ! (serial: the mesh moved over the step, the env values at t^(n+1)), then in the parallel region Step_Prepare (the
+    ! Darcy history, the remap, the start-of-step state, a new run's provisional type-2 pass, the pressure of the step),
+    ! Step_Stage at each stage and Step_Close (the gas-mass closure of a type-2 step)
+    call Step_Open ( domain, level, t_n, t_np1 )
 
     !$omp parallel
 
-    ! T^(n-1) of the Darcy closure, shifted BEFORE the remap: the remap moves
-    ! the histories onto the new mesh, so they
-    ! must already hold this step's values. On a static mesh nothing between
-    ! here and Copy_State, where the shift used to be, touches TO or T_prev.
-    if ( obj_darcy%enabled ) call Darcy_Shift_History ( domain(level) )
-
-    ! Conservative remap onto the moved mesh -- ONCE per step, before the RK
-    ! stages. Ghost temperatures must be current for the upwind lookup at block
-    ! interfaces, hence the fill (at t_n: the clock has not moved yet). Both are
-    ! no-ops when the mesh is static.
-    if ( obj_mesh_motion%enabled ) then
-      if ( obj_pyrolysis%enabled ) then
-        ! the pyrolysis state (law = nodeshift): energy,
-        ! sub-phase masses and the type-2 gas state, no ghost read
-        call Remap_Pyrolysis_ALE ( domain(level) )
-      else
-        call Fill_Ghost_Cell ( domain(level) )
-        call Remap_State_ALE ( domain(level) )
-      endif
-    endif
-
-    call Copy_State ( domain(level) )
-
-    ! Darcy pressure of this step: solved ONCE from the
-    ! start-of-step state, before the RK loop; every stage then reads
-    ! p^(n+1) as frozen data (PATO solves its mass model once per step and
-    ! feeds the energy model explicitly). A new run's first step is run
-    ! twice: its mid-step extrapolations (production rate, storage
-    ! coefficient) have no history on the first pass; the second pass takes
-    ! it from the first pass's end state. The stage loop below is the original
-    ! pyrolysis text, untouched; the first pass repeats it here, clock included.
-    if ( obj_darcy%enabled ) then
-      if ( Darcy_First_Step_Pending() ) then
-        call Solve_Pressure ( domain(level), t_np1 )
-        do i_rk = 1, obj_time_scheme%n_RK
-          if (advance) then
-            !$omp single
-            domain(level) % time = t_n + c_stage(obj_time_scheme%n_RK, i_rk) * domain(level) % dtglobal   ! BC time tables
-            !$omp end single
-          endif
-          call Fill_Ghost_Cell ( domain(level) )
-          call Fill_Ghost_chi ( domain(level) )
-          call Fluxes ( domain(level) )
-          call BC_Fluxes ( domain(level) )
-          call Pyrolysis_Stage ( domain(level), i_rk )
-          call External_Function ( domain(level) )
-          call RK_Newstate ( domain(level), i_rk )
-        enddo
-        call Darcy_First_Step_History ( domain(level) )
-        call Darcy_Restore_State ( domain(level) )
-        call Pyrolysis_Budget_Rewind ()
-      endif
-      call Solve_Pressure ( domain(level), t_np1 )
-    endif
+    call Step_Prepare ( domain, level, t_n, t_np1, advance, External_Function )
 
     rk: do i_rk = 1, obj_time_scheme%n_RK
-
-      if (advance) then
-        !$omp single
-        domain(level) % time = t_n + c_stage(obj_time_scheme%n_RK, i_rk) * domain(level) % dtglobal   ! BC time tables
-        !$omp end single
-      endif
-      call Fill_Ghost_Cell ( domain(level) )               ! Fill ghost cells (301/302 time tables at the stage's time)
-      if ( obj_pyrolysis%enabled ) call Fill_Ghost_chi ( domain(level) )   ! mirror chi at wall faces
-      call Fluxes ( domain(level) )                        ! Diffusive fluxes 
-      call BC_Fluxes ( domain(level) )                     ! Boundary fluxes
-      if ( obj_pyrolysis%enabled ) call Pyrolysis_Stage ( domain(level), i_rk )   ! kinetics, gas outflow, advection flux, budget
-
-      call External_Function ( domain(level) )             ! External function (e.g. source terms)
-
-      if (domain(level) % fas_forcing) call Add_FAS_Forcing ( domain(level) )   ! FAS coarse level
-
-      call RK_Newstate ( domain(level), i_rk )             ! State update
-
+      call Step_Stage ( domain, level, i_rk, t_n, advance, External_Function )
     enddo rk
 
-    ! Gas-mass closure of the type-2 step: the realised minus the
-    ! predicted production goes into the stored gas, T re-inverted at constant E
-    if ( obj_darcy%enabled ) call Darcy_Mass_Correction ( domain(level) )
+    call Step_Close ( domain, level )
     !$omp end parallel
     ! a fatal error that a worker thread recorded in the region
     call fuss_abort_check ()
@@ -311,6 +212,184 @@ contains
     endif
 
   end subroutine End_Of_Step
+
+
+  ! ---------------------------------------------------------------------------------------------------------------------
+  !  The operations of a step, in the order Explicit_Step takes them; the step a coupler drives stage by stage
+  !  (Shared_Step_*) calls the same four. Step_Open is serial (the mesh kernels and the env update run outside any parallel
+  !  region); the other three are called inside one, by every thread (orphaned omp do/single only, no initialised local).
+  ! ---------------------------------------------------------------------------------------------------------------------
+
+  !> Before the stages, serial: the mesh moved over the step, the env values of the ablating walls at t^(n+1)
+  subroutine Step_Open ( domain, level, t_n, t_np1 )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Mod_Metrics,    only: Update_Mesh
+    use FUSS_Mod_Recession,  only: Ablation_Update_Env
+    use FUSS_Mod_Darcy,      only: Darcy_Stage_Wall_Pressures
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer,  intent(in) :: level
+    real(R8), intent(in) :: t_n, t_np1
+
+    ! --- Move the mesh over this step.
+    !
+    ! This must come AFTER dt is known: the motion law is evaluated at t+dt, and
+    ! on the very first step dtglobal is not yet set to anything meaningful.
+    ! Placing the update before Compute_dt (as first written) fed the law an
+    ! uninitialised step size and the mesh jumped to an arbitrary position.
+    !
+    ! dt is therefore taken from the geometry at the START of the step, a
+    ! first-order lag in the stability limit. It costs accuracy, never
+    ! conservation: the swept volumes come from the actual old and new node
+    ! positions, not from dt, so the discrete GCL holds regardless.
+    !
+    ! Outside the OpenMP region below -- the geometry kernels open their own.
+    call Update_Mesh ( domain(level), t_n, domain(level)%dtglobal )
+
+    ! Ablating walls: the env values at t^(n+1), before the type-2
+    ! pressure solve reads the faces' p_w. Serial, outside the parallel region.
+    call Ablation_Update_Env ( domain(level), t_np1 )
+    ! time-scheme = tr-bdf2: the open faces' wall values at t^n, t^n + gamma dt, t^(n+1)
+    ! (dt = t^(n+1) - t^n: zero in a run that does not advance the clock, whose walls then stay at t^n)
+    if ( obj_darcy%trbdf2 ) call Darcy_Stage_Wall_Pressures ( domain(level), t_n, t_np1 - t_n )
+
+  end subroutine Step_Open
+
+
+  !> Before the stages, in the parallel region: the Darcy history, the remap onto the moved mesh, the start-of-step
+  !> state, a new run's provisional type-2 pass (External_Function at each of its stages), the pressure of the step
+  subroutine Step_Prepare ( domain, level, t_n, t_np1, advance, External_Function )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Mod_ALE_Remap,  only: Remap_State_ALE, Remap_Pyrolysis_ALE
+    use FUSS_Lib_Ghost,      only: Fill_Ghost_Cell, Fill_Ghost_chi
+    use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Stage, Pyrolysis_Budget_Rewind
+    use FUSS_Mod_Darcy,      only: Solve_Pressure, Darcy_First_Step_Pending, &
+                                   Darcy_First_Step_History, Darcy_Restore_State
+    use FUSS_Mod_Fluxes,     only: Fluxes
+    use FUSS_Mod_BC_Fluxes,  only: BC_Fluxes
+    use FUSS_Mod_Newstate,   only: RK_Newstate
+    use FUSS_Hook_Interface_m, only: external_function_if
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer,  intent(in) :: level
+    real(R8), intent(in) :: t_n, t_np1
+    logical,  intent(in) :: advance
+    procedure(external_function_if) :: External_Function
+    ! Local
+    integer :: i_rk
+
+    ! T^(n-1) of the Darcy closure, shifted BEFORE the remap: the remap moves
+    ! the histories onto the new mesh, so they
+    ! must already hold this step's values. On a static mesh nothing between
+    ! here and Copy_State, where the shift used to be, touches TO or T_prev.
+    if ( obj_darcy%enabled ) call Darcy_Shift_History ( domain(level) )
+
+    ! Conservative remap onto the moved mesh -- ONCE per step, before the RK
+    ! stages. Ghost temperatures must be current for the upwind lookup at block
+    ! interfaces, hence the fill (at t_n: the clock has not moved yet). Both are
+    ! no-ops when the mesh is static.
+    if ( obj_mesh_motion%enabled ) then
+      if ( obj_pyrolysis%enabled ) then
+        ! the pyrolysis state (law = nodeshift): energy,
+        ! sub-phase masses and the type-2 gas state, no ghost read
+        call Remap_Pyrolysis_ALE ( domain(level) )
+      else
+        call Fill_Ghost_Cell ( domain(level) )
+        call Remap_State_ALE ( domain(level) )
+      endif
+    endif
+
+    call Copy_State ( domain(level) )
+
+    ! Darcy pressure of this step: solved ONCE from the
+    ! start-of-step state, before the RK loop; every stage then reads
+    ! p^(n+1) as frozen data (PATO solves its mass model once per step and
+    ! feeds the energy model explicitly). A new run's first step is run
+    ! twice: its mid-step extrapolations (production rate, storage
+    ! coefficient) have no history on the first pass; the second pass takes
+    ! it from the first pass's end state. The stage loop below is the original
+    ! pyrolysis text, untouched; the first pass repeats it here, clock included.
+    if ( obj_darcy%enabled ) then
+      if ( Darcy_First_Step_Pending() ) then
+        call Solve_Pressure ( domain(level), t_np1 )
+        do i_rk = 1, obj_time_scheme%n_RK
+          if (advance) then
+            !$omp single
+            domain(level) % time = t_n + c_stage(obj_time_scheme%n_RK, i_rk) * domain(level) % dtglobal   ! BC time tables
+            !$omp end single
+          endif
+          call Fill_Ghost_Cell ( domain(level) )
+          call Fill_Ghost_chi ( domain(level) )
+          call Fluxes ( domain(level) )
+          call BC_Fluxes ( domain(level) )
+          call Pyrolysis_Stage ( domain(level), i_rk )
+          call External_Function ( domain(level) )
+          call RK_Newstate ( domain(level), i_rk )
+        enddo
+        call Darcy_First_Step_History ( domain(level) )
+        call Darcy_Restore_State ( domain(level) )
+        call Pyrolysis_Budget_Rewind ()
+      endif
+      call Solve_Pressure ( domain(level), t_np1 )
+    endif
+
+  end subroutine Step_Prepare
+
+
+  !> Stage i_rk, in the parallel region: the stage time, ghost cells, fluxes, boundary fluxes (the surface energy balance
+  !> of 306/307), the pyrolysis stage, the hook, the FAS forcing of a coarse level, the update
+  subroutine Step_Stage ( domain, level, i_rk, t_n, advance, External_Function )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Lib_Ghost,      only: Fill_Ghost_Cell, Fill_Ghost_chi
+    use FUSS_Mod_Pyrolysis,  only: Pyrolysis_Stage
+    use FUSS_Mod_Fluxes,     only: Fluxes
+    use FUSS_Mod_BC_Fluxes,  only: BC_Fluxes
+    use FUSS_Mod_Newstate,   only: RK_Newstate
+    use FUSS_Hook_Interface_m, only: external_function_if
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer,  intent(in) :: level, i_rk
+    real(R8), intent(in) :: t_n
+    logical,  intent(in) :: advance
+    procedure(external_function_if) :: External_Function
+
+      if (advance) then
+        !$omp single
+        domain(level) % time = t_n + c_stage(obj_time_scheme%n_RK, i_rk) * domain(level) % dtglobal   ! BC time tables
+        !$omp end single
+      endif
+      call Fill_Ghost_Cell ( domain(level) )               ! Fill ghost cells (301/302 time tables at the stage's time)
+      if ( obj_pyrolysis%enabled ) call Fill_Ghost_chi ( domain(level) )   ! mirror chi at wall faces
+      call Fluxes ( domain(level) )                        ! Diffusive fluxes 
+      call BC_Fluxes ( domain(level) )                     ! Boundary fluxes
+      if ( obj_pyrolysis%enabled ) call Pyrolysis_Stage ( domain(level), i_rk )   ! kinetics, gas outflow, advection flux, budget
+
+      call External_Function ( domain(level) )             ! External function (e.g. source terms)
+
+      if (domain(level) % fas_forcing) call Add_FAS_Forcing ( domain(level) )   ! FAS coarse level
+
+      call RK_Newstate ( domain(level), i_rk )             ! State update
+
+  end subroutine Step_Stage
+
+
+  !> After the stages, in the parallel region: the gas-mass closure of a type-2 step
+  subroutine Step_Close ( domain, level )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m
+    use FUSS_Mod_Darcy,      only: Darcy_Mass_Correction
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
+    integer, intent(in) :: level
+
+    ! Gas-mass closure of the type-2 step: the realised minus the
+    ! predicted production goes into the stored gas, T re-inverted at constant E
+    if ( obj_darcy%enabled ) call Darcy_Mass_Correction ( domain(level) )
+
+  end subroutine Step_Close
 
 
 
