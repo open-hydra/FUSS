@@ -234,8 +234,9 @@ case $which in
     shared_args=(--retries=1 --perturb)
     leg retry1-307 pyrolysis/ablation/coupled307/run307 RK2 4 1
     # no leg retries at changed values with type-1 pyrolysis (the tree has no 307 deck of that closure; its restore is
-    # retry-type1-306's, at unchanged values), nor with a 307 wall on a static block beside a receding one, nor a 307
-    # wall with its chemistry on (beta stays 1 on every 307 leg; its restore is pinned on 306 walls)
+    # retry-type1-306's, at unchanged values), nor with a 307 wall on a static block beside a receding one. A 307 face
+    # runs at lambda = 0 (set-up), so its beta is 1 at every evaluation and its restore changes nothing there: the
+    # restore is pinned on 306 walls
     ;;
   *) echo "usage: shared_step.sh <check> <test/> <work> <FUSS> conduction|features|mpi|retry"; exit 2 ;;
 esac
