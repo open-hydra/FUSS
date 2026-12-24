@@ -88,9 +88,13 @@ compare() {  # compare <name> <explicit dir> <shared dir>
   [[ $diffs -eq 0 ]] && ok "$name: state after every step and OUTPUT/ byte-identical ($(ls "$e"/state*.bin | wc -l) state file(s), $(ls "$e/OUTPUT" | wc -l) output files)"
 }
 
-twins() {  # twins <backward-euler leg> <tr-bdf2 leg>: the key took effect (the explicit runs' states differ)
-  local a="$work/$1/explicit/state.bin" b="$work/$2/explicit/state.bin"
-  if [[ -f $a && -f $b ]] && ! cmp -s "$a" "$b"; then ok "not vacuous: $2 (its state is not $1's)"
+twins() {  # twins <backward-euler leg> <tr-bdf2 leg>: the key took effect (the explicit runs' states differ on a rank)
+  local f g n=0 d=0 miss=0
+  for f in "$work/$1/explicit"/state*.bin; do
+    [[ -f $f ]] || continue; n=$((n+1)); g="$work/$2/explicit/$(basename "$f")"
+    if [[ ! -f $g ]]; then miss=1; elif ! cmp -s "$f" "$g"; then d=1; fi
+  done
+  if [[ $n -gt 0 && $miss -eq 0 && $d -eq 1 ]]; then ok "not vacuous: $2 (its state is not $1's)"
   else bad "not vacuous: $2 (its state is $1's, or a run is missing)"; fi
 }
 nonvacuous() {  # the legs exercise what they name: the explicit runs' evidence lines (shared_step_check, not counted there)
@@ -177,7 +181,12 @@ case $which in
   mpi)
     leg mpi-atc22-4blk pyrolysis/ablation/atc22_4blk RK3 4 2
     shared_args=(--retries=2 --perturb)
-    leg mpi-retry-atc22-4blk pyrolysis/ablation/atc22_4blk RK3 4 2 ;;
+    # atc22_4blk has 306 faces only: its retries run at the values they opened with; the coupled wall of run307_4blk
+    # (its 307 faces on block 4, rank 1; rank 0 holds none) retries at changed values, under both pressure schemes
+    leg mpi-retry-atc22-4blk pyrolysis/ablation/atc22_4blk RK3 4 2
+    leg mpi-retry-307-4blk pyrolysis/ablation/coupled307/run307_4blk RK3 4 2
+    leg mpi-retry-307-4blk-trbdf2 pyrolysis/ablation/coupled307/run307_4blk RK3 4 2 FUSS-Darcy:time-scheme=tr-bdf2
+    twins mpi-retry-307-4blk mpi-retry-307-4blk-trbdf2 ;;
   retry)
     # each stage opened (perturbed exchange values on a 307 face), retried with the true ones, updated:
     # state and outputs those of Explicit_Step, as the shared step's
@@ -194,7 +203,11 @@ case $which in
     leg retry-307-trbdf2 pyrolysis/ablation/coupled307/run307 RK3 4 1 FUSS-Darcy:time-scheme=tr-bdf2
     twins retry-307 retry-307-trbdf2
     shared_args=(--retries=1 --perturb)
-    leg retry1-307 pyrolysis/ablation/coupled307/run307 RK2 4 1 ;;
+    leg retry1-307 pyrolysis/ablation/coupled307/run307 RK2 4 1
+    # no leg retries at changed values with type-1 pyrolysis (the tree has no 307 deck of that closure; its restore is
+    # retry-type1-306's, at unchanged values), nor with a 307 wall on a static block beside a receding one, nor a 307
+    # wall with its chemistry on (beta stays 1 on every 307 leg; its restore is pinned on 306 walls)
+    ;;
   *) echo "usage: shared_step.sh <check> <test/> <work> <FUSS> conduction|features|mpi|retry"; exit 2 ;;
 esac
 exit $fail
