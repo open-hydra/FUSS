@@ -33,6 +33,21 @@ The configuration checks ORION and FiNeR against the releases FUSS requires (see
     `-DFUSS_ALLOW_IFX_NOIPO=ON` turns the refusal into a warning. Other ifx versions are not
     tested.
 
+!!! warning "ifx, OpenMP and associate names"
+    ifx 2023.1 and 2024.1.0 compile wrong, in builds with OpenMP, a conforming use of an associate
+    name (the name an `ASSOCIATE` or `SELECT TYPE` statement gives its selector): a name
+    associated outside a `do` or `single` construct that is not inside a `parallel` construct of
+    the same procedure designates an undefined object inside it, and the run reads wrong values or
+    stops with a segmentation fault or a bounds error. The same builds without OpenMP, and
+    gfortran, are right. FUSS's sources therefore keep associate names out of OpenMP constructs
+    (the object is named in full there, or passed to a procedure), and the test `OmpAssociateNames`
+    refuses a source that does not ([Testing](../development/testing.md#pass-criteria)).
+
+    A DEBUG build with ifx 2023.1 and OpenMP also stops in runs with `gas-closure = type2`, on a
+    false bounds error ("Subscript #1 of the array BLK") in the pressure solve: the compiler
+    checks an array section passed to a procedure inside an OpenMP loop before the loop body has
+    set its index. RELEASE builds are not affected.
+
 ## Build with `install.sh`
 
 ```bash

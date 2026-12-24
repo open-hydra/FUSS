@@ -50,6 +50,12 @@ Where this branch behaves differently from upstream:
   `install.sh` takes `--include-morph=<path>` with `build` and `--preset=NAME` with `compile`.
 - The step a coupler drives stage by stage (`Shared_Step_Begin`, `_Stage`, `_End`) is a conduction step: it stops with
   pyrolysis, an ablating wall or mesh motion.
+- Built with ifx 2023.1 and OpenMP, a pyrolysis run on a receding mesh stopped at its first step: ifx (2023.1 and
+  2024.1.0) compiles wrong an associate name used inside an OpenMP `do` or `single` construct that begins after the
+  association and is not inside a `parallel` construct of the same procedure (conforming code, which gfortran
+  compiles right). The remap of the pyrolysis state names its block in full inside its OpenMP constructs, and the
+  test `OmpAssociateNames` (`test/check_associate_omp.py`, in the pull-request check) keeps associate names out of
+  the OpenMP constructs of the sources.
 - Memory of MPI runs: a rank allocates the whole arrays of its own blocks only and, of a block of another rank, only
   what it reads. With one grid level rank 0 alone reads the initial field and sends each rank its blocks (a run
   launched with one working folder per rank therefore takes every block's initial field from rank 0's folder); for
