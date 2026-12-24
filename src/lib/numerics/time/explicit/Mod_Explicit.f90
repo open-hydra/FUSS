@@ -497,6 +497,7 @@ contains
     procedure(external_function_if) :: External_Function
     integer :: level
 
+    call Check_Stage_Index ( 'Shared_Step_Stage', i_rk )
     if ( open_stage /= 0 ) call mpi_stop_all('Shared_Step_Stage: a stage is open: Shared_Step_Stage_Update closes '// &
                                              'it before the next stage')
     level = obj_multigrid%MG_level
@@ -527,6 +528,7 @@ contains
     procedure(external_function_if) :: External_Function
     integer :: level
 
+    call Check_Stage_Index ( 'Shared_Step_Stage_Open', i_rk )
     if ( open_stage /= 0 ) call mpi_stop_all('Shared_Step_Stage_Open: a stage is open: Shared_Step_Stage_Update closes '// &
                                              'it before the next stage opens')
     level = obj_multigrid%MG_level
@@ -559,6 +561,7 @@ contains
     procedure(external_function_if) :: External_Function
     integer :: level
 
+    call Check_Stage_Index ( 'Shared_Step_Stage_Retry', i_rk )
     if ( open_stage /= i_rk ) call mpi_stop_all('Shared_Step_Stage_Retry: this stage is not open: '// &
                                                 'Shared_Step_Stage_Open first, then Retry, then Shared_Step_Stage_Update')
     level = obj_multigrid%MG_level
@@ -585,6 +588,7 @@ contains
     integer, intent(in) :: i_rk
     integer :: level
 
+    call Check_Stage_Index ( 'Shared_Step_Stage_Update', i_rk )
     if ( open_stage /= i_rk ) call mpi_stop_all('Shared_Step_Stage_Update: this stage is not open: '// &
                                                 'Shared_Step_Stage_Open first, then Retry, then Shared_Step_Stage_Update')
     level = obj_multigrid%MG_level
@@ -597,6 +601,25 @@ contains
     open_stage = 0
 
   end subroutine Shared_Step_Stage_Update
+
+
+  !> The stage index of Shared_Step_Stage, _Open, _Retry and _Update is 1 .. n_RK; any other stops the run, on every rank
+  !> (each makes the same calls). 0 is also open_stage's mark for no stage open: without this check Retry(0) and
+  !> Update(0) would pass their order guards with no stage open.
+  subroutine Check_Stage_Index ( who, i_rk )
+    use FUSS_Config_Types_m, only: obj_time_scheme
+    use FUSS_Mod_MPI,        only: mpi_stop_all
+    implicit none
+    character(len=*), intent(in) :: who
+    integer,          intent(in) :: i_rk
+    character(len=160) :: msg
+
+    if ( i_rk < 1 .or. i_rk > obj_time_scheme%n_RK ) then
+      write(msg,'(A,I0,A,I0)') who//': stage index ', i_rk, ' outside 1 .. ', obj_time_scheme%n_RK
+      call mpi_stop_all( trim(msg) )
+    endif
+
+  end subroutine Check_Stage_Index
 
 
   !> Before the first evaluation of an open stage (serial, this rank's records and blocks): what a stage's residual

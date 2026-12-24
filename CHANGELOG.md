@@ -37,7 +37,8 @@ In this branch only; upstream `main` up to `937b8cc` (release 1.2.0) is merged i
   time-accurate coupler; before, it stopped every run with pyrolysis or an ablating wall.
 - A stage of that step can be evaluated more than once before its update (`Shared_Step_Stage_Open`, `_Retry`,
   `_Update`), for a coupler that iterates its exchange within a stage: each retry starts from the stage's start, so the
-  stage is what one evaluation makes of the last exchange values (test `SharedStepRetry`).
+  stage is what one evaluation makes of the last exchange values (test `SharedStepRetry`). `Shared_Step_Stage`, `_Open`,
+  `_Retry` and `_Update` stop the run for a stage index outside 1 .. n_RK.
 - A coupled face (`103`) is accepted under pyrolysis: type 1 may end its outflow lines there, type 2 opens it by default
   (`open-bc-types` default `303 305 306 103`, pressure `p-wall`); the gas leaves it at the cell temperature. The gas is
   not passed to the gas solver: its mass and enthalpy leave FUSS's energy budget only, and a notice at set-up says so.

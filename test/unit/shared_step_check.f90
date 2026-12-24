@@ -135,6 +135,13 @@ program shared_step_check
   endif
 
   if (trim(mode) == 'replay') then
+    ! the replay gives every stage its values from the dump; the TEST ONLY table of a deck would overwrite the first
+    ! stage's at every step (Ablation_Update_Env): such a deck is refused, as hydra's replay tool refuses it
+    if (trim(obj_ablation%coupled_env_file) /= 'none') then
+      write(*,'(A)') '   FAIL replay: the deck sets [FUSS-Ablation] coupled-env-file = '// &
+                     trim(obj_ablation%coupled_env_file)//'; the replay takes every stage''s values from the dump'
+      error stop 1
+    endif
     dumpfile = arg
     call Read_Dump ( trim(dumpfile) )
     call Replay ()
@@ -286,8 +293,9 @@ contains
   end subroutine Stage_With_Retries
 
   !> The order guards of the shared step's calls, one per run (shared_step_check misuse <which>): each must stop the
-  !> run. The last three begin a step and open its first stage, then call Shared_Step_Stage, _Begin or _End before
-  !> the stage's Shared_Step_Stage_Update
+  !> run. stage-open, begin-open and end-open begin a step and open its first stage, then call Shared_Step_Stage, _Begin
+  !> or _End before the stage's Shared_Step_Stage_Update; the last four give a stage index outside 1 .. n_RK (n_RK + 1
+  !> to Stage and Open, 0 to Retry and Update with no stage open: 0 is also the mark of no stage open)
   subroutine Misuse ()
     character(len=64) :: which
     call get_command_argument(2, which)
@@ -314,9 +322,17 @@ contains
         call Shared_Step_Begin ( simulation%domain )
         call Shared_Step_Stage_Open ( simulation%domain, 1, Record )
         call Shared_Step_End ( simulation%domain )
+      case ('stage-range')
+        call Shared_Step_Stage ( simulation%domain, nrk + 1, Record )
+      case ('open-range')
+        call Shared_Step_Stage_Open ( simulation%domain, nrk + 1, Record )
+      case ('retry-zero')
+        call Shared_Step_Stage_Retry ( simulation%domain, 0, Record )
+      case ('update-zero')
+        call Shared_Step_Stage_Update ( simulation%domain, 0 )
       case default
         write(*,'(A)') '   FAIL misuse: retry-closed | update-closed | open-twice | retry-other-stage | stage-open | '// &
-                       'begin-open | end-open'
+                       'begin-open | end-open | stage-range | open-range | retry-zero | update-zero'
         return
     end select
     write(*,'(A)') '   FAIL misuse '//trim(which)//': the run went on'

@@ -5,7 +5,8 @@
 # run's dtglobals (dt.bin); every step's state (state.bin, one per rank) and every file of OUTPUT/ must be the same.
 #   usage: shared_step.sh <shared_step_check> <FUSS test/ folder> <work folder> <FUSS binary> conduction|features|mpi
 #   SHARED_STEP_SELFTEST=1: the reds (Begin without the hook on the type-2 new run must differ; the
-#   shared step refuses a run that is not time-accurate) instead of the legs
+#   shared step refuses a run that is not time-accurate; each order guard and the stage-index range stop their misuse
+#   mode; the replay refuses a deck with coupled-env-file) instead of the legs
 # Prints a line per check (OK/FAIL and the explicit run's own checks); exits non-zero if any failed.
 set -u
 bin=$1; T=$(cd "$2" && pwd); work=$3; fuss=$4; which=$5
@@ -126,13 +127,23 @@ if [[ ${SHARED_STEP_SELFTEST:-0} = 1 ]]; then
            retry-other-stage:"Shared_Step_Stage_Retry: this stage is not open" \
            stage-open:"Shared_Step_Stage: a stage is open" \
            begin-open:"Shared_Step_Begin: a stage is open" \
-           end-open:"Shared_Step_End: a stage is open"; do
+           end-open:"Shared_Step_End: a stage is open" \
+           stage-range:"Shared_Step_Stage: stage index 4 outside 1 .. 3" \
+           open-range:"Shared_Step_Stage_Open: stage index 4 outside 1 .. 3" \
+           retry-zero:"Shared_Step_Stage_Retry: stage index 0 outside 1 .. 3" \
+           update-zero:"Shared_Step_Stage_Update: stage index 0 outside 1 .. 3"; do
     w=${l%%:*}; txt=${l#*:}
     m="$work/selftest-misuse-$w"; copy_case "$T/transient/oscillating_Rod" "$m"
     (cd "$m" && "$bin" misuse "$w" > run.log 2>&1); echo $? > "$m/exit.code"
     if [[ $(cat "$m/exit.code") -eq 1 ]] && grep -qF "$txt" "$m/run.log"; then ok "selftest: misuse $w stops (exit 1, its guard)"
     else bad "selftest: misuse $w does not stop at its guard (exit $(cat "$m/exit.code"); wanted 1 and: $txt)"; fi
   done
+  # the replay takes every stage's values from its dump: a deck whose 307 faces read the TEST ONLY table is refused
+  m="$work/selftest-replay-envfile"; copy_case "$T/pyrolysis/ablation/coupled307/run307" "$m"
+  (cd "$m" && "$bin" replay no-such-dump.dat > run.log 2>&1); echo $? > "$m/exit.code"
+  if [[ $(cat "$m/exit.code") -eq 1 ]] && grep -qF "the deck sets [FUSS-Ablation] coupled-env-file" "$m/run.log"; then
+    ok "selftest: the replay refuses a deck with coupled-env-file (exit 1, its text)"
+  else bad "selftest: the replay does not refuse a deck with coupled-env-file (exit $(cat "$m/exit.code"))"; fi
   exit $fail
 fi
 
