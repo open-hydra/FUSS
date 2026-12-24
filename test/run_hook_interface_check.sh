@@ -69,12 +69,14 @@ F90
 # The wrong signature MUST be rejected, and rejected for the right reason: the
 # diagnostic has to be about the procedure argument's interface, not some
 # unrelated error. gfortran 12 words it "Interface mismatch in dummy procedure
-# 'external_function'"; other compilers say "mismatch" too.
+# 'external_function'", ifx 2023.1 "The number of arguments of the associated
+# actual procedure is different from the number of arguments of the dummy
+# procedure": both name the dummy procedure.
 if "$FC" -c -I "$MODDIR" -o "$WORK/wrong.o" "$WORK/wrong.f90" > "$WORK/wrong.log" 2>&1; then
   bad "wrong signature COMPILED -- the hook is not checked (see $WORK/wrong.log)"
 else
-  if grep -qi "mismatch" "$WORK/wrong.log"; then
-    pass "wrong signature rejected: $(grep -i -m1 'mismatch' "$WORK/wrong.log" | sed 's/^ *//')"
+  if grep -qiE "mismatch|dummy procedure" "$WORK/wrong.log"; then
+    pass "wrong signature rejected: $(grep -iE -m1 'mismatch|dummy procedure' "$WORK/wrong.log" | sed 's/^ *//')"
   else
     bad "wrong signature rejected, but not for an interface mismatch (see $WORK/wrong.log)"
   fi

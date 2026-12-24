@@ -948,15 +948,18 @@ demo_on "$BASE_PROBE" probe_name_long 1 "[FUSS-Probes] probe1 has 17 characters,
     "PY:${PROBE_NAME//NAME/abcdefghijklmnopq}"
 # ... and up to 16 characters are written in full (OUTPUT/<name>.txt; before, the
 # path itself was cut at 16: `d01_lo` wrote OUTPUT/d01_lo.tx), with any number of
-# variables (a ninth used to write past an 8-element array): 9 x T -> 10 columns.
+# variables (a ninth used to write past an 8-element array): 9 x T -> rows of 10 values. A row written without a
+# format may take more than one line (the Intel compilers break such output at 80 columns) and starts on a new line
+# (Drop_Rows_After): the values are counted over the lines, and every tenth one must end a line.
 PROBE_NINE='import re; s = open("input.ini").read()
 s = re.sub(r"(\[abcdefghijklmnop\][^\[]*?variables = )T", r"\1T T T T T T T T T", s, flags=re.S); open("input.ini", "w").write(s)'
 demo_on "$BASE_PROBE" probe_name_16 0 "Elapsed" "PY:${PROBE_NAME//NAME/abcdefghijklmnop}" "PY:$PROBE_NINE"
 f="$WORK/probe_name_16/OUTPUT/abcdefghijklmnop.txt"
-if [ -s "$f" ] && [ "$(awk 'NR == 1 {print NF}' "$f")" = "10" ]; then
+if [ -s "$f" ] && awk '{ n += NF; if (NF > 10 || (n % 10 != 0 && int(n / 10) != int((n - NF) / 10))) bad = 1 }
+                       END { exit !(n >= 10 && n % 10 == 0 && !bad) }' "$f"; then
   pass "probe_name_16 -> OUTPUT/abcdefghijklmnop.txt written in full, 9 variables + time"
 else
-  bad "probe_name_16: OUTPUT/abcdefghijklmnop.txt missing or not 10 columns ($(ls "$WORK/probe_name_16/OUTPUT" | tr '\n' ' '))"
+  bad "probe_name_16: OUTPUT/abcdefghijklmnop.txt missing or not rows of 10 values ($(ls "$WORK/probe_name_16/OUTPUT" | tr '\n' ' '))"
 fi
 
 # A 301/302 time file in a steady run (time-accurate = false), whose time stays -1.
