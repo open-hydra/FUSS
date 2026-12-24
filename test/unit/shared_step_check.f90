@@ -6,9 +6,13 @@
 !>   shared_step_check shared NSTEP     NSTEP steps of the three calls with the dtglobals of dt.bin, as a coupler gives
 !>                                      them (--no-begin-hook: Begin without the hook; the red of the hook count)
 !>   shared_step_check replay DUMP      the steps of a stage-by-stage hydra-MF run of a coupled ablating wall (307): the
-!>                                      three calls with the dt and the per-stage exchange values of DUMP ([HYDRA-Ablation]
-!>                                      env-dump written on that path), and FUSS's outputs where hydra-MF writes them
-!>                                      (--freeze-stages: every stage takes the values of the step's first; the red)
+!>                                      three calls with the dt, the exchange values before Begin (rows k = 0) and those
+!>                                      of each stage (k = 1 .. n_RK) of DUMP ([HYDRA-Ablation] env-dump written on that
+!>                                      path), and FUSS's outputs where hydra-MF writes them
+!>                                      (--freeze-stages: every stage takes the values of the step's first; the red.
+!>                                      --begin-from-stage: Begin takes the values of the step's first stage, not
+!>                                      those before it; the red of the rows k = 0, on a run whose first stage the
+!>                                      coupler evaluated again)
 !> explicit and shared write after every step the same record to state.bin (state.r<rank>.bin with more than one rank):
 !> the step, the time, the iteration, TODO, the residual, the external function's calls (the stage time and the sum of T),
 !> the count of the rank's 304/305 wall solves that reached their Newton cap,
@@ -82,7 +86,7 @@ program shared_step_check
   type(FUSS_simulation_type) :: simulation
   character(len=512) :: mode, arg, dumpfile, sfile
   integer  :: nstep, n, k, nrk, nfail, udt, ust, ios, iarg, nexp
-  logical  :: begin_hook, freeze, pending, same, perturb
+  logical  :: begin_hook, freeze, begin_stage, pending, same, perturb
   integer  :: nretry, r, nrec0
   real(R8), allocatable :: env_keep(:,:)
   real(R8) :: t0, dt
@@ -101,6 +105,7 @@ program shared_step_check
   nfail = 0
   begin_hook = .true.
   freeze = .false.
+  begin_stage = .false.
   perturb = .false.
   nretry = -1
   call get_command_argument(1, mode)
@@ -109,13 +114,14 @@ program shared_step_check
     call get_command_argument(iarg, sfile)
     if (trim(sfile) == '--no-begin-hook') begin_hook = .false.
     if (trim(sfile) == '--freeze-stages') freeze = .true.
+    if (trim(sfile) == '--begin-from-stage') begin_stage = .true.
     if (trim(sfile) == '--perturb') perturb = .true.
     if (sfile(1:10) == '--retries=') read(sfile(11:), *) nretry
   enddo
   if (trim(mode) /= 'explicit' .and. trim(mode) /= 'shared' .and. trim(mode) /= 'replay' .and. &
       trim(mode) /= 'misuse') then
     write(*,'(A)') ' usage: shared_step_check explicit|shared NSTEP [--no-begin-hook] [--retries=R [--perturb]] | '// &
-                   'replay DUMP [--freeze-stages] | misuse WHICH'
+                   'replay DUMP [--freeze-stages] [--begin-from-stage] | misuse WHICH'
     error stop 2
   endif
 
@@ -466,10 +472,12 @@ contains
   end subroutine Dump_State
 
   !> The stage-by-stage env-dump of hydra-MF: "// stages <n_RK> steps <N>", then per 307 face "// face b i j k f" and its
-  !> rows "n k dt p_w rhoeUeCH h_r q_rad" (n = 1 .. N, k = 1 .. n_RK); other "//" lines are comments
+  !> rows "n k dt p_w rhoeUeCH h_r q_rad" (n = 1 .. N; k = 0: the values the coupler wrote before Begin, k = 1 .. n_RK:
+  !> the last it wrote for stage k, which differ from row 0 at k = 1 when the coupler evaluated the stage again); other
+  !> "//" lines are comments
   subroutine Read_Dump ( path )
     character(len=*), intent(in) :: path
-    integer :: u, ios2, nn, kk, f, key(5), ii, nrow
+    integer :: u, ios2, nn, kk, f, key(5), ii, nrow, nface
     character(len=1024) :: line
     real(R8) :: v(5)
     open(newunit=u, file=path, status='old', action='read', iostat=ios2)
@@ -491,10 +499,10 @@ contains
         nrk_d, nst_d, nf_d
       error stop 1
     endif
-    allocate ( f_bc(nf_d), env(4, nrk_d, nst_d, nf_d), dts(nst_d) )
+    allocate ( f_bc(nf_d), env(4, 0:nrk_d, nst_d, nf_d), dts(nst_d) )
     f_bc = 0 ; env = 0._R8 ; dts = 0._R8
     rewind(u)
-    f = 0 ; nrow = 0
+    f = 0 ; nrow = 0 ; nface = 0
     do
       read(u,'(A)',iostat=ios2) line
       if (ios2 /= 0) exit
@@ -502,6 +510,7 @@ contains
       if (len_trim(line) == 0) cycle
       if (line(1:8) == '// face ') then
         f = f + 1
+        nface = 0
         read(line(9:),*) key
         do ii = 1, simulation%domain(1) % nbound
           associate ( bc => simulation%domain(1) % bc(ii) )
@@ -517,21 +526,32 @@ contains
       endif
       if (line(1:2) == '//') cycle
       read(line,*,iostat=ios2) nn, kk, dt, v(1:4)
-      if (ios2 /= 0 .or. f == 0 .or. nn < 1 .or. nn > nst_d .or. kk < 1 .or. kk > nrk_d) then
-        write(*,'(A)') '   FAIL a dump row is not "n k dt p_w rhoeUeCH h_r q_rad": '//trim(line)
+      if (ios2 /= 0 .or. f == 0 .or. nn < 1 .or. nn > nst_d .or. kk < 0 .or. kk > nrk_d) then
+        write(*,'(A)') '   FAIL a dump row is not "n k dt p_w rhoeUeCH h_r q_rad" (k = 0 .. n_RK): '//trim(line)
+        error stop 1
+      endif
+      ! the rows of a face in the order hydra-MF writes them: every step n = 1 .. N with k = 0 .. n_RK
+      if (nn /= nface / (nrk_d + 1) + 1 .or. kk /= mod(nface, nrk_d + 1)) then
+        write(*,'(A)') '   FAIL the rows of a dump face are not its steps n = 1 .. N, each with k = 0 (the values '// &
+                       'before Begin) .. n_RK: '//trim(line)
         error stop 1
       endif
       env(1:4, kk, nn, f) = v(1:4)
-      if (f == 1 .and. kk == 1) dts(nn) = dt
-      if (f > 1 .and. dt /= dts(nn)) then
-        write(*,'(A)') '   FAIL the faces of the dump disagree on dt: '//trim(line)
+      if (f == 1 .and. kk == 0) then
+        dts(nn) = dt
+      elseif (dt /= dts(nn)) then
+        write(*,'(A)') '   FAIL a dump row has another dt than the first row of its step: '//trim(line)
         error stop 1
       endif
+      nface = nface + 1
       nrow = nrow + 1
     enddo
     close(u)
-    call check(nrow == nst_d * nrk_d * nf_d, 'the dump holds every (step, stage, face)')
+    call check(nrow == nst_d * (nrk_d + 1) * nf_d, 'the dump holds every (step, face) before Begin (k = 0) and at '// &
+               'every stage')
     call check(all(env(1, :, :, :) > 0._R8), 'every row of the dump has p_w > 0')
+    ! a dump that fails a check is not replayed: a row it lacks would be given as zeros, one never written as it is
+    if (nfail > 0) error stop 1
   end subroutine Read_Dump
 
   !> env_now of every 307 face of the dump from row (step nn, stage kk)
@@ -544,22 +564,25 @@ contains
     enddo
   end subroutine Set_Env
 
-  !> hydra-MF's stage-by-stage step (MF_Mod_Stages Advance_Stages) for FUSS alone: the values before Begin, those of
-  !> each stage from the second on; FUSS's postprocess after the step when FUSS goes on (as hydra-MF's coupling loop),
-  !> and once at the end with TODO = 3 (as hydra-MF's end of run)
+  !> hydra-MF's stage-by-stage step (MF_Mod_Stages Advance_Stages) for FUSS alone: the values before Begin (row 0: Begin
+  !> takes the step's p_w, and a new type-2 run's provisional pass the other three), then those of each stage (row k: the
+  !> last hydra-MF wrote for it, after its retries); FUSS's postprocess after the step when FUSS goes on (as hydra-MF's
+  !> coupling loop), and once at the end with TODO = 3 (as hydra-MF's end of run)
   subroutine Replay ()
     integer :: nn, kk
     do nn = 1, nst_d
       simulation%domain(1) % dtglobal = dts(nn)
-      call Set_Env ( 1, nn )
+      if (begin_stage) then
+        call Set_Env ( 1, nn )
+      else
+        call Set_Env ( 0, nn )
+      endif
       call Shared_Step_Begin ( simulation%domain, No_Op )
       do kk = 1, nrk
-        if (kk > 1) then
-          if (freeze) then
-            call Set_Env ( 1, nn )
-          else
-            call Set_Env ( kk, nn )
-          endif
+        if (freeze) then
+          call Set_Env ( 1, nn )
+        else
+          call Set_Env ( kk, nn )
         endif
         call Shared_Step_Stage ( simulation%domain, kk, No_Op )
       enddo
