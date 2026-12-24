@@ -50,6 +50,11 @@ Where this branch behaves differently from upstream:
   `install.sh` takes `--include-morph=<path>` with `build` and `--preset=NAME` with `compile`.
 - The step a coupler drives stage by stage (`Shared_Step_Begin`, `_Stage`, `_End`) is a conduction step: it stops with
   pyrolysis, an ablating wall or mesh motion.
+- Memory of MPI runs: a rank allocates the whole arrays of its own blocks only and, of a block of another rank, only
+  what it reads. With one grid level rank 0 alone reads the initial field and sends each rank its blocks (a run
+  launched with one working folder per rank therefore takes every block's initial field from rank 0's folder); for
+  the output rank 0 holds the fields of one block of another rank at a time. `test/run_memory_gate.sh` checks every
+  rank's peak memory against a model of its arrays.
 
 ## [1.2.0] - 2026-12-11
 
