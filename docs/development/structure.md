@@ -208,7 +208,7 @@ sequenceDiagram
         Setup->>Setup: Setup_Multigrid
     end
     Setup->>Setup: Setup_BC (bc.txt, and bc2.txt ... on coarse levels), Check_BC
-    Setup->>Setup: Setup_Ablation (bc306-state.dat on restart), Setup_Recession
+    Setup->>Setup: Setup_Ablation (bc306-state.dat on restart)
     Setup->>Setup: partition_blocks
     opt one grid level
         Setup->>Setup: Setup_Data_Structure (this rank's blocks), Check_IC_Values, Check_State, Setup_Cell_State
