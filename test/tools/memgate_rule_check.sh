@@ -20,7 +20,8 @@ W, bounds_file, code_state = sys.argv[1], sys.argv[2], sys.argv[3]
 
 # The outcomes, written before any run. counts = (legs graded on more than one case run, runs added above the band,
 # runs added for a run not judged, twin runs made again); has: leg -> text of its lines, "SELFTEST <leg>" -> text of
-# its selftest line, "log" -> text anywhere; @RED names the leg of the largest margin between the selftest's states.
+# its selftest line, "log" -> text anywhere; lacks: leg -> text its lines must not hold; @RED names the leg of the
+# largest margin between the selftest's states.
 PREDICT = [
  ("baseline", "every leg at its model: passes on one case run each", dict(rc=0, fail=[], more=0, again=0, counts=(0, 0, 0, 0), has={"gate3d N=8 root": "runs: 1;"})),
  ("one-high", "one high case run (+6 MiB at root, gatet2 at 8 ranks): passes on 2 runs, the minima printed", dict(rc=0, fail=[], more=1, again=0, counts=(2, 1, 0, 0), has={"gatet2 N=8 root": "runs: 2 (run 2: rank 0 (root) above the band by", "gatet2 N=8 other": "graded, each rank's minima over run(s) 1, 2"})),
@@ -35,6 +36,11 @@ PREDICT = [
  ("high-then-unjudged", "a high run, then two runs not judged (gate3d at 8 ranks, root): fails on the high one", dict(rc=1, fail=["gate3d N=8 root"], more=2, again=0, counts=(2, 2, 0, 0), has={"gate3d N=8 root": "left out, not judged here: run(s) 2, 3"})),
  ("across-edge", "a bracket across the upper edge (0.2 MiB below it to 0.3 above, gatet2 at 1 rank): a run added, passes", dict(rc=0, fail=[], more=1, again=0, counts=(1, 1, 0, 0), has={"gatet2 N=1 root": "runs: 2 (run 2: rank 0 (root) above the band by 0.3"})),
  ("one-class-unjudged", "a high root run, then a run whose class other is not judged (gatet2 at 8 ranks): left out of other only, passes", dict(rc=0, fail=[], more=1, again=0, counts=(2, 1, 0, 0), has={"gatet2 N=8 other": "left out, not judged here: run(s) 2", "gatet2 N=8 root": "graded, each rank's minima over run(s) 1, 2"})),
+ ("low-unjudged", "a run 3 MiB wide wholly below the band, the leg's only run (gate3d at 1 rank): fails as below the band, not as not judged; no run added", dict(rc=1, fail=["gate3d N=1 root"], more=0, again=0, counts=(0, 0, 0, 0), has={"gate3d N=1 root": ": run 1 below the band (not judged for its width, its upper end below the edge)"}, lacks={"gate3d N=1 root": "NOT JUDGED"})),
+ ("low-with-judged", "the same at root beside a high rank 3 (gate3d at 8 ranks): a run added for other, root fails on run 1", dict(rc=1, fail=["gate3d N=8 root"], more=1, again=0, counts=(2, 1, 0, 0), has={"gate3d N=8 root": ": run 1 below the band (not judged for its width", "gate3d N=8 other": "runs: 2 (run 2: rank 3 (other) above the band by"})),
+ ("low-fell", "a run below the band whose shared pages fell before its exit (gate3d at 1 rank): its bounds void, a run added, passes", dict(rc=0, fail=[], more=1, again=0, counts=(1, 0, 1, 0), has={"gate3d N=1 root": "runs: 2 (run 2: root not judged in run(s) 1"})),
+ ("wide-across-lower", "a run 4 MiB wide across the lower edge (gate3d at 1 rank): not below the band, a run added, passes", dict(rc=0, fail=[], more=1, again=0, counts=(1, 0, 1, 0), has={"gate3d N=1 root": "runs: 2 (run 2: root not judged in run(s) 1"})),
+ ("ends-apart", "class other's ends from two ranks (gate3d at 8 ranks: rank 4 highest lower end, inside; rank 2 0.3 MiB above the upper edge): a run added, passes", dict(rc=0, fail=[], more=1, again=0, counts=(2, 1, 0, 0), has={"gate3d N=8 other": "runs: 2 (run 2: rank 2 (other) above the band by 0.3"})),
  ("not-judged", "a case run not judged (root's bracket 3 MiB wide, gate3d at 8 ranks): a run added, passes on it", dict(rc=0, fail=[], more=1, again=0, counts=(2, 0, 1, 0), has={"gate3d N=8 root": "runs: 2 (run 2: root not judged in run(s) 1"})),
  ("budget", "not judged, then two high runs (gate2d at 8 ranks, root): no fourth run, fails", dict(rc=1, fail=["gate2d N=8 root"], more=2, again=0, counts=(2, 1, 1, 0), has={"gate2d N=8 root": "runs: 3 ("})),
  ("twin-high", "one high twin run (+2.5 MiB at root, twt2 at 8 ranks): the spread check makes it again, passes", dict(rc=0, fail=[], more=0, again=1, counts=(0, 0, 0, 1), has={"gatet2 N=8 root": "twin runs made again 1"})),
@@ -45,7 +51,8 @@ PREDICT = [
 ]
 # the inputs: scenario -> (state of the runs, the gate's extra options, {run: {class or rank<r>: change}}); a run is
 # <case>.m<N>.<tag>.<making> or <case>.m<N>.default (every run and making not named); a change is (MiB added to lo,
-# MiB added to hi), or ("edge", lo, hi) for a bracket placed against the upper edge of the leg's band
+# MiB added to hi), ("edge", lo, hi) for a bracket placed against the upper edge of the leg's band, or ("fell", MiB
+# added to lo, to hi) for a rank whose shared pages fell before its exit reading
 HIGH, WIDE = (6.0, 6.0), (0.0, 3.0)
 EARLY, LATER = "baseline", "local-frees"        # the selftest's states: runs of the first graded against the second
 INPUT = {
@@ -62,6 +69,11 @@ INPUT = {
  "high-then-unjudged": (None, [], {"gate3d.m8.1.1": {"root": HIGH}, "gate3d.m8.2.1": {"root": WIDE}, "gate3d.m8.3.1": {"root": WIDE}}),
  "across-edge": (None, [], {"gatet2.m1.1.1": {"root": ("edge", -0.2, 0.3)}}),
  "one-class-unjudged": (None, [], {"gatet2.m8.1.1": {"root": HIGH}, "gatet2.m8.2.1": {"rank2": WIDE}}),
+ "low-unjudged": (None, [], {"gate3d.m1.1.1": {"root": (-10.0, -7.0)}}),
+ "low-with-judged": (None, [], {"gate3d.m8.1.1": {"root": (-10.0, -7.0), "rank3": HIGH}}),
+ "low-fell": (None, [], {"gate3d.m1.1.1": {"root": ("fell", -10.0, -10.0)}}),
+ "wide-across-lower": (None, [], {"gate3d.m1.1.1": {"root": (-6.0, -2.0)}}),
+ "ends-apart": (None, [], {"gate3d.m8.1.1": {"rank4": ("edge", -0.5, -0.45), "rank2": ("edge", -0.9, 0.3)}}),
  "not-judged": (None, [], {"gate3d.m8.1.1": {"root": WIDE}}),
  "budget": (None, [], {"gate2d.m8.1.1": {"root": WIDE}, "gate2d.m8.2.1": {"root": HIGH}, "gate2d.m8.3.1": {"root": HIGH}}),
  "twin-high": (None, [], {"twt2.m8.2.1": {"root": (2.5, 2.5)}}),
@@ -97,14 +109,15 @@ def write(d, c, n, base, change, s):
     os.makedirs(d)
     for r in range(n):
         cl = "root" if r == 0 else "other"
-        ch = change.get("rank%d" % r, change.get(cl, (0.0, 0.0)))
+        ch = change.get("rank%d" % r, change.get(cl, (0.0, 0.0))); fell = 0
+        if ch[0] == "fell": fell, ch = 1, ch[1:]
         if ch[0] == "edge":
             b = upper_edge(c, n, cl, s); lo, hi = b + ch[1], b + ch[2]
         else:
             lo = F0 + base + live(c, n, cl, s) + ch[0]; hi = lo + WIDTH + ch[1] - ch[0]
         open(os.path.join(d, "pm.%d" % r), "w").write(
-            "lo=%d hi=%d width=%d shm=2048 fell=0 fell_exit=0 tail=0 polls=200 gap_ms=3.0 exit=1 traced=1 hwm_exit=%d "
-            "thp=0 mmap=65536 trim=65536\n" % (k(lo), k(hi), k(hi) - k(lo), k(hi) + 2048))
+            "lo=%d hi=%d width=%d shm=2048 fell=%d fell_exit=0 tail=0 polls=200 gap_ms=3.0 exit=1 traced=1 hwm_exit=%d "
+            "thp=0 mmap=65536 trim=65536\n" % (k(lo), k(hi), k(hi) - k(lo), fell, k(hi) + 2048))
         open(os.path.join(d, "hwm.%d" % r), "w").write("%d\n" % (k(hi) + 2048))
         open(os.path.join(d, "thp.%d" % r), "w").write("THP_enabled:\t0\n")
 # the leg of the largest margin between the selftest's two states (the one a later state frees the most of)
@@ -170,6 +183,9 @@ for leg, text in e["has"].items():
     elif leg.startswith("SELFTEST "): ok = text in st.get(leg[len("SELFTEST "):], "")
     else: ok = leg in legs and text in legs[leg][1]
     if not ok: why.append("%s does not print '%s'" % (leg, text))
+for leg, text in e.get("lacks", {}).items():
+    if leg not in legs: why.append("no line for %s" % leg)
+    elif text in legs[leg][1]: why.append("%s prints '%s'" % (leg, text))
 print(("PASS  %s: %s" if not why else "FAIL  %s: %s -- " + "; ".join(why) + " (see %s)" % os.path.join(d, "gate.log"))
       % (name, e["what"]))
 sys.exit(1 if why else 0)

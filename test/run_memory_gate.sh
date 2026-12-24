@@ -77,28 +77,31 @@
 #                       FAILS if it still spreads by more (the spreads measured so
 #                       far, 0.04 to 0.49 MiB, are a sample, not this limit);
 #               PASS when P lies whole in [F_lo + live - tol, F_hi + live + tol]
-#               (a value below fails too: the model then counts an array the code
-#               no longer holds). A leg the instrument cannot place well enough is
-#               not judged: its bracket wider than tol / 4 (the place of the peak
-#               then open by more than a quarter of what the model may miss), or
-#               a rank whose shared pages fell before its exit reading (the polls
-#               bound no peak after the fall; a fall first seen at the exit
-#               reading closes the last interval as any reading does), or whose
-#               resident set rose after its shared pages fell (mempoll.py, tail).
-#               A twin run not judged is made again, twice at most, and a twin
-#               still not judged FAILS; a case run not judged is left out of the
-#               minima of the legs it cannot place, a case run is added for it
-#               (below), and a leg with no judged run FAILS as not judged. Each
-#               leg names how its ranks were
-#               read: at their exit, or polled only where tracing was refused
-#               or a traced rank's exit stop was missed, named apart (the rank
-#               then graded on its polled bracket, wider by what the last
-#               interval held), and whether their shared pages fell. A twin run
-#               made again keeps the earlier one's folder beside it (<folder>.prev1,
-#               .prev2), not graded. The committed bounds must be the model of
-#               this tree: a
-#               line of any state more than 0.05 MiB from memmodel.py --bounds is
-#               a FAIL. Then every OUTPUT file of the 8-rank runs must be
+#               (a value below fails too: the model then counts an array the
+#               code no longer holds). A leg the instrument cannot place well
+#               enough is not judged: its bracket wider than tol / 4 (the place
+#               of the peak then open by more than a quarter of what the model
+#               may miss), or a rank whose shared pages fell before its exit
+#               reading (the polls bound no peak after the fall; a fall first
+#               seen at the exit reading closes the last interval as any reading
+#               does), or whose resident set rose after its shared pages fell
+#               (mempoll.py, tail). A twin run not judged is made again, twice
+#               at most, and a twin still not judged FAILS; a case run not
+#               judged is left out of the minima of the legs it cannot place, a
+#               case run is added when a leg has no judged run (below), and a
+#               leg with no judged run FAILS as not judged. A run left out for
+#               its width alone still bounds its peak: wholly below the band it
+#               FAILS its leg on the lower edge, named (as below the band, not
+#               as not judged, when it is the leg's only run), and no run is
+#               added for that leg. Each leg names how its ranks were read: at
+#               their exit, or polled only where tracing was refused or a traced
+#               rank's exit stop was missed, named apart (the rank then graded
+#               on its polled bracket, wider by what the last interval held),
+#               and whether their shared pages fell. A twin run made again keeps
+#               the earlier one's folder beside it (<folder>.prev1, .prev2), not
+#               graded. The committed bounds must be the model of this tree: a
+#               line of any state more than 0.05 MiB from memmodel.py --bounds
+#               is a FAIL. Then every OUTPUT file of the 8-rank runs must be
 #               byte-identical to the 1-rank run's, with the rules of
 #               test/run_mpi_gate.sh.
 #
@@ -110,39 +113,42 @@
 #               runtime), whose high-water mark at root depends on timing (it
 #               rises while root receives the blocks of the other ranks). Huge
 #               pages are off in every run, the jumped runs too, and a probe
-#               with messages of these sizes shows them waiting at their sender,
-#               not queued at root. Each rate with its round and its definition
-#               of a jump, on the type-2 case's root at 8 ranks unless named.
-#               Gate runs of three earlier waves: 1 in 6 runs of the final state
-#               (107.3 MiB against a median of 103.7, while the host's
-#               one-minute load rose from 11.5 to 29.6 on its 24 cores, another
-#               user's sweep running), a window chosen after that run; 1 in 37
-#               runs of every state. A study of the last three commits, a jump
-#               being a residual lo - F_lo - live above +2.0 MiB: on the build
-#               host with 0 to 8 of its 24 cores busy before each run, 1 in 90
-#               (0 in 60 of the final state; the one, +2.33 MiB, of its parent
-#               state, where one more run stands apart at +1.80, under the
-#               line); on a second host of 48 cores at a one-minute load of 35
-#               to 38, 0 in 90; on the build host loaded by four busy processes,
-#               0 in 90. Seven gates of the final state on the build host, at a
-#               one-minute load of 5.5 to 12.6, a jump being more than 2 MiB
-#               above the lowest other run of the same case and N over the seven
-#               gates: 0 in 41 case runs, every case. Pooled: 1 in 96 runs of
-#               the final state (the earlier six with the study's 90 runs of the
-#               last commit; 1 in 186 with its 180 runs of the final state), 2
-#               in 307 runs of every state. The rate on a saturated host is not
-#               measured: of the rounds above only the earlier waves' run with
-#               the jump saw one (its load above), and no series of the study
-#               saturated its host. The twins: 1 jumped run in 54 in the study
-#               (+2.50 MiB above its condition's median, on the second host; the
-#               type-2 case's twin alone), 1 in 127 runs of every twin in the
-#               seven gates (a run more than 2 MiB above the lowest of its
-#               twin's other runs in the same gate; +2.61 MiB above the median
-#               of the three). A twin's floor is the median of its three runs,
-#               which one jumped run does not move, and the spread check makes
-#               that run again: the highest of the three, since a spread above 1
-#               MiB comes from an upward jump, the scatter staying far below it;
-#               two jumped runs of three are made again in turn; three of three
+#               with messages of these sizes (run with huge pages on: what it
+#               shows does not depend on the page size) shows them waiting at
+#               their sender, not queued at root. Each rate with its round and
+#               its definition of a jump, on the type-2 case's root at 8 ranks
+#               unless named. Gate runs of three earlier waves: 1 in 6 runs of
+#               the final state (107.3 MiB against a median of 103.7, while the
+#               host's one-minute load rose from 11.5 to 29.6 on its 24 cores,
+#               another user's sweep running), a window chosen after that run; 1
+#               in 37 runs of every state. A study of the last three commits, a
+#               jump being a residual lo - F_lo - live above +2.0 MiB: on the
+#               build host with 0 to 8 of its 24 cores busy before each run, 1
+#               in 90 (0 in 60 of the final state; the one, +2.33 MiB, of its
+#               parent state, where one more run stands apart at +1.80, under
+#               the line); on a second host of 48 cores at a one-minute load of
+#               35 to 38, 0 in 90; on the build host loaded by four busy
+#               processes, 0 in 90. Seven gates of the final state on the build
+#               host, at a one-minute load of 5.5 to 12.6, a jump being more
+#               than 2 MiB above the lowest run without the plant of the same
+#               case and N over the seven gates: 0 in 41 case runs without the
+#               plant, every case. Pooled, the seven gates left out (their
+#               definition is another): 1 in 96 runs of the final state (the
+#               earlier six with the study's 90 runs of the last commit; 1 in
+#               186 with its 180 runs of the final state), 2 in 307 runs of
+#               every state. The rate on a saturated host is not measured: of
+#               the rounds above only the earlier waves' run with the jump saw
+#               one (its load above), and no series of the study saturated its
+#               host. The twins: 1 jumped run in 54 in the study (+2.50 MiB
+#               above its condition's median, on the second host; the type-2
+#               case's twin alone), 1 in 127 runs of every twin in the seven
+#               gates (a run more than 2 MiB above the lowest of its twin's
+#               other runs in the same gate; +2.61 MiB above the median of the
+#               three). A twin's floor is the median of its three runs, which
+#               one jumped run does not move, and the spread check makes that
+#               run again: the highest of the three, since a spread above 1 MiB
+#               comes from an upward jump, the scatter staying far below it; two
+#               jumped runs of three are made again in turn; three of three
 #               (about 6 in a million at 1 in 54) show no spread and lift the
 #               floor by a jump's size, which hides a growth of that size and
 #               can fail a case below its band.
@@ -194,8 +200,13 @@
 #               case never judged fails as not judged after 3 runs, and a high
 #               run whose added runs cannot be judged fails on the high one; a
 #               bracket across the upper edge adds a run; a run not judged in
-#               one class is left out of that class only; a run not judged gets
-#               a run added; a run not judged, then two high runs, fails with no
+#               one class is left out of that class only; a run left out for its
+#               width wholly below the band fails its leg and adds no run for
+#               it, alone or beside a judged run inside, while one whose shared
+#               pages fell or that reaches across the lower edge adds a run; a
+#               class whose two ends come from two ranks adds a run when the
+#               upper one lies above the edge; a run not judged gets a run
+#               added; a run not judged, then two high runs, fails with no
 #               fourth run; one high twin run is made again, two are made again
 #               in turn, a twin whose run stays high fails; a twin run not
 #               judged is made again; three high twin runs fail on the lower
@@ -572,7 +583,9 @@ def band(s):
         c, n, cl = k
         m = ccls(c, n, cl, tol(k, binstate)); t = tol(k, s); live = committed[k + (s,)]
         a, b = F[k][0] + live - t, F[k][1] + live + t
-        j = m["judged"]; ok = j and a <= m["lo"] and m["hi"] <= b
+        # a run left out for its width alone still bounds its peak: wholly below the band it is a deficit
+        m["low"] = [x for x in m["tags"] if x not in m["ok"] and m["runs"][x]["whole"] and m["runs"][x]["hi"] < a]
+        j = m["judged"]; ok = j and not m["low"] and a <= m["lo"] and m["hi"] <= b
         res[k] = (ok, m, a, b, j)
     return res
 if mode == "more":           # a case run added while a leg of it has no judged run or lies above its own state's band
@@ -583,6 +596,7 @@ if mode == "more":           # a case run added while a leg of it has no judged 
             up, nj = [], []
             for k in [k for k in CLASSES if k[:2] == (c, n)]:
                 ok, m, a, b, j = res[k]
+                if m["low"]: continue    # a run below the band fails the leg: no run can lift it
                 if not j:
                     nj.append("%s not judged in run(s) %s (%s)" % (k[2], ", ".join(str(t) for t in m["tags"]),
                               "; ".join(nj_why(m["runs"][t], tol(k, binstate)) for t in m["tags"])))
@@ -636,9 +650,11 @@ def grade(s, show):
             tw = twinruns[k]
             line(ok, "%s N=%d %-5s private [%.1f, %.1f] MiB (width %.2f) in [%.1f, %.1f]%s (F [%.1f, %.1f], tol %.1f = "
                  "g %.1f + s %.2f + U %.1f, model %.1f, state %s; shared %.1f MiB, twin's %.1f; %s; %s)"
-                 % (c, n, cl, m["lo"], m["hi"], m["hi"] - m["lo"], a, b, "" if j else
+                 % (c, n, cl, m["lo"], m["hi"], m["hi"] - m["lo"], a, b, ("" if j or m["low"] else
                     ": NOT JUDGED (no run of the leg can be judged: %s)" % "; ".join(
-                        "run %d %s" % (x, nj_why(m["runs"][x], tol(k, binstate))) for x in m["tags"]),
+                        "run %d %s" % (x, nj_why(m["runs"][x], tol(k, binstate))) for x in m["tags"])) + "".join(
+                    ": run %d below the band (not judged for its width, its upper end below the edge)" % x
+                    for x in m["low"]),
                     F[k][0], F[k][1], t, PAGE * legs[k + (s,)][1], spread[n], U, live, s, m["shm"],
                     statistics.median(r["shm"] for r in tw), reading(m), runs_text(c, n, m)))
             if len(m["tags"]) > 1:
