@@ -280,7 +280,13 @@ endfunction()
 
 # Physics gates: `run_physics_gates.sh -c <gate>` per gate, 1 thread. TIMEOUT >= 5 x the walls of 2026-11-26 (pcprop9,
 # 1 thread, work folders on a local disk: the hand runs and this registration's first ctest run; ATC 2.2 and 2.3 on 200
-# cells: 577 s and 1288 s solver walls; pyrolysis with its 0-D and conduction ladder rungs: 109 s), at least 300 s
+# cells: 577 s and 1288 s solver walls; pyrolysis with its 0-D and conduction ladder rungs: 109 s), at least 300 s.
+# DarcyTrbdf2Fallback 900 s: nine solver runs of the kinetic slab (the pressure-drop deck checked, then it and the
+# finest rung of the second ladder with each of the two pressure solvers at 1 and at FUSS_GATE_XTHREADS threads,
+# compared byte for byte). Measured on a 24-core machine: alone 154.74 s (load 2.48 to 2.90), 273.91 s (6.54 to 9.91)
+# and 281.91 s (9.05 to 12.61), through ctest alone 175.55 s (6.25 to 10.05), in a run of the whole gate tier a stop at
+# the 300 s it had (20 to 22 processes busy); on a 48-core machine, in a run of the whole tier, 276.23 s (the tier's
+# load 35.0 at its start, 34.6 at its end)
 set(_PHYSICS_GATES
   Freestream:freestream:300 Conservation:conservation:300 Bc303Qrad:bc303_qrad:300 Bc303Qrad1d:bc303_qrad_1d:300
   RadiationEquilibrium:radiation_equilibrium:300 ConjugateTwoLayer:conjugate_two_layer:300
@@ -299,7 +305,7 @@ set(_PHYSICS_GATES
   AblationSmoothing:ablation_smoothing:300 AblationRecedingFront:ablation_receding_front:300
   PeriodicMotion:periodic_motion:300 PeriodicReceding:periodic_receding:300 PeriodicDarcy:periodic_darcy:300
   BenchDtLadderT1:bench_dt_ladder_t1:300 BenchDtLadderT2:bench_dt_ladder_t2:300 BenchDtLadderT3:bench_dt_ladder_t3:300
-  DarcyTrbdf2Fallback:darcy_trbdf2_fallback:300 DarcyTrbdf2Groups:darcy_trbdf2_groups:300
+  DarcyTrbdf2Fallback:darcy_trbdf2_fallback:900 DarcyTrbdf2Groups:darcy_trbdf2_groups:300
   BenchBaumAtreyaTrbdf2:bench_baum_atreya_trbdf2:300 DarcyMassBalance1dTrbdf2:darcy_mass_balance_1d_trbdf2:300
   DarcyTrbdf2MovingPw:darcy_trbdf2_moving_pw:300 DarcyTrbdf2MovingEta:darcy_trbdf2_moving_eta:300
   DarcyTrbdf2StepJump:darcy_trbdf2_step_jump:900 PeriodicDarcyTrbdf2:periodic_darcy_trbdf2:300
@@ -356,8 +362,13 @@ fuss_add_gate(Gate_HookInterface 300 "gate;implementation;verification"
 set_property(TEST Gate_HookInterface APPEND PROPERTY ENVIRONMENT
              "FC=${CMAKE_Fortran_COMPILER}" "FUSS_MODULE_DIR=${CMAKE_Fortran_MODULE_DIRECTORY}")
 # MORPH (MORPH_PATH of this tree) depends on no FUSS module, stops nowhere, compiles -Wall clean; its unit programs give
-# the same output at 1 and 8 threads (MORPH's own script)
-fuss_add_gate(Gate_MorphGuards 300 "gate;implementation;verification"
+# the same output at 1 and 8 threads (MORPH's own script). TIMEOUT 900 s: it compiles the library with -Wall and each of
+# its 22 unit programs with the library's sources, and runs each program at 1 and at 8 threads. Measured on a 24-core
+# machine: alone 260.90 s (load 11.04 to 8.52), through ctest alone 260.35 s (7.36 to 6.25), in a run of the whole gate
+# tier 259.79 s (20 to 22 processes busy); on a 48-core machine: alone 311.29 s (26.95 to 29.69), through ctest alone a
+# stop at the 300 s it had (32.40 to 31.73), in a run of the whole tier a stop at 300 s (the tier's load 35.0 at its
+# start, 34.6 at its end)
+fuss_add_gate(Gate_MorphGuards 900 "gate;implementation;verification"
               ${_REQ} ${_FC} -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_morph_guards.sh)
 set_property(TEST Gate_MorphGuards APPEND PROPERTY ENVIRONMENT "FC=${CMAKE_Fortran_COMPILER}" "MORPH_PATH=${MORPH_PATH}")
 set_tests_properties(Gate_MorphGuards PROPERTIES PROCESSORS 8)

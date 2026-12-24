@@ -10,7 +10,10 @@
 #               one rule -- it must never depend on FUSS -- and on it staying
 #               true as later phases add code. A design rule nobody checks
 #               decays within two phases, so it is checked here, mechanically,
-#               in milliseconds.
+#               on every run. The run compiles MORPH with -Wall and each of its
+#               22 unit programs with the library's sources and runs each
+#               program at 1 and 8 threads: it takes minutes (260.90 s and
+#               311.29 s measured alone, at loads 11.0 to 8.5 and 27.0 to 29.7).
 #
 #               FUSS's side: exactly one FUSS file names MORPH types (the
 #               adapter). MORPH's side: MORPH's own guards
