@@ -1,24 +1,38 @@
-!> The step a coupler drives stage by stage (Shared_Step_Begin, Shared_Step_Stage, Shared_Step_End) is Explicit_Step's:
-!> from one set-up, two copies of the domain take the same steps, one by Explicit_Step, the other by the three calls with
-!> Explicit_Step's dtglobal, as a coupler gives it. Run in a copy of a time-accurate case whose wall temperature follows a
-!> time table (transient/oscillating_Rod), so that a stage taken at another time changes the state. For each step:
-!>   - the temperature of every cell, bit for bit
-!>   - the time t0 + dt and the iteration counter
-!>   - the time and the state that the external function sees at each stage, bit for bit, and the stage times
-!>     t0 + c dt (c = 0; 0, 1; 0, 1, 1/2 for euler, RK2, RK3)
-!>   - the control of the end of the step (TODO) and the residual of the step
-!> Prints every check and exits non-zero if any failed.
+!> The step a coupler drives stage by stage (Shared_Step_Begin, Shared_Step_Stage, Shared_Step_End) is Explicit_Step's, bit
+!> for bit. One path per process, each in its own copy of a case: the module state of pyrolysis, Darcy and the ablating
+!> walls (a new run's pending double pass, the energy budget, the files already started, the recession maps) belongs to
+!> the process, so two copies of the domain in one process would share it.
+!>   shared_step_check explicit NSTEP   NSTEP steps of Explicit_Step; each step's dtglobal appended to dt.bin
+!>   shared_step_check shared NSTEP     NSTEP steps of the three calls with the dtglobals of dt.bin, as a coupler gives
+!>                                      them (--no-begin-hook: Begin without the hook; the red of the hook count)
+!>   shared_step_check replay DUMP      the steps of a stage-by-stage hydra-MF run of a coupled ablating wall (307): the
+!>                                      three calls with the dt and the per-stage exchange values of DUMP ([HYDRA-Ablation]
+!>                                      env-dump written on that path), and FUSS's outputs where hydra-MF writes them
+!>                                      (--freeze-stages: every stage takes the values of the step's first; the red)
+!> explicit and shared write after every step the same record to state.bin (state.r<rank>.bin with more than one rank):
+!> the step, the time, the iteration, TODO, the residual, the external function's calls (the stage time and the sum of T),
+!> per block of the rank T and the pyrolysis and Darcy fields it holds, the node coordinates under mesh motion, per bc
+!> record of the rank the wall state; with pyrolysis the energy budget, with an ablating wall the seb and state files, are
+!> written to OUTPUT/ after every step. explicit also checks the stage times t0 + c dt (c = 0; 0, 1; 0, 1, 1/2) and the
+!> number of external-function calls (twice n_RK on a new type-2 run's first step: its provisional pass). shared_step.sh
+!> compares the two copies. Prints every check and exits non-zero if any failed. The evidence that a leg exercises what it
+!> names (the "not vacuous" lines) is printed and not counted: shared_step.sh requires per leg the lines it must show.
 module shared_step_record
   use iso_fortran_env, only: R8 => real64
   implicit none
-  integer,  parameter :: MAXREC = 8
+  integer,  parameter :: MAXREC = 16
   integer             :: nrec = 0
   real(R8)            :: rec_time(MAXREC) = 0._R8, rec_sum(MAXREC) = 0._R8
+  !> a block at the start of the run: its node coordinates (mesh motion) and its interior chi (pyrolysis)
+  type :: start_copy_t
+    real(R8), allocatable :: x(:,:,:,:), chi(:,:,:,:)
+  end type start_copy_t
 contains
 
   !> The external function of both paths: the stage time and a sum of the stage's state (one thread)
   subroutine Record ( domain )
     use FUSS_Advanced_Types_m, only: FUSS_domain_type
+    use FUSS_Mod_MPI,          only: is_local_block
     type(FUSS_domain_type), intent(inout) :: domain
     integer :: b
     !$omp single
@@ -27,11 +41,18 @@ contains
       rec_time(nrec) = domain % time
       rec_sum(nrec)  = 0._R8
       do b = 1, domain % nb
+        if (.not. is_local_block(b)) cycle
         rec_sum(nrec) = rec_sum(nrec) + sum(domain % blk(b) % T)
       enddo
     endif
     !$omp end single
   end subroutine Record
+
+  !> The hook of the replay: hydra-MF passes an empty one
+  subroutine No_Op ( domain )
+    use FUSS_Advanced_Types_m, only: FUSS_domain_type
+    type(FUSS_domain_type), intent(inout) :: domain
+  end subroutine No_Op
 
 end module shared_step_record
 
@@ -39,76 +60,172 @@ end module shared_step_record
 program shared_step_check
   use iso_fortran_env,       only: R8 => real64
   use FUSS_Advanced_Types_m, only: FUSS_simulation_type, FUSS_domain_type
-  use FUSS_Config_Types_m,   only: obj_sim_param, obj_time_scheme, obj_multigrid
+  use FUSS_Config_Types_m,   only: obj_sim_param, obj_time_scheme, obj_multigrid, obj_pyrolysis, obj_darcy, &
+                                   obj_ablation, obj_mesh_motion
   use FUSS_Procedures_m,     only: FUSS_type
   use FUSS_Mod_Explicit,     only: Explicit_Step, Shared_Step_Begin, Shared_Step_Stage, Shared_Step_End
-  use FUSS_Mod_MPI,          only: mpi_init_env, mpi_finalize_env
+  use FUSS_Mod_Darcy,        only: Darcy_First_Step_Pending
+  use FUSS_Mod_Pyrolysis,    only: Write_Energy_Budget
+  use FUSS_Mod_Recession,    only: Write_Ablation_Outputs
+  use FUSS_Mod_MPI,          only: mpi_init_env, mpi_finalize_env, mpi_rank_, mpi_size_, is_local_block, &
+                                   mpi_allreduce_max_r8, mpi_allreduce_sum_r8
+  use FUSS_Mod_GhostExchange, only: gather_T_to_root
   use shared_step_record
+  !$ use omp_lib,            only: omp_get_max_threads
   implicit none
-  integer, parameter :: NSTEP = 4
   real(R8), parameter :: C(3,3) = reshape([0._R8, 0._R8, 0._R8, 0._R8, 1._R8, 0._R8, 0._R8, 1._R8, 0.5_R8], [3,3], &
                                           order=[2,1])
   type(FUSS_type)            :: FUSS
   type(FUSS_simulation_type) :: simulation
-  type(FUSS_domain_type), allocatable :: dE(:), dS(:)
-  integer  :: n, k, b, nrk, nfail, nA, todoA, itc, itg
-  real(R8) :: t0, dt, tA, resA, timeA(MAXREC), sumA(MAXREC)
-  logical  :: same
-  character(len=8) :: tag
+  character(len=512) :: mode, arg, dumpfile, sfile
+  integer  :: nstep, n, k, nrk, nfail, udt, ust, ios, iarg, nexp
+  logical  :: begin_hook, freeze, pending, same
+  real(R8) :: t0, dt
+  character(len=16) :: tag
+  ! not vacuous: every local block at the start of the run (node coordinates, reaction state); the wall temperature of
+  ! every 306/307 record of the rank (Tw_prev, the cell's T before any balance)
+  type(start_copy_t), allocatable :: start(:)
+  real(R8), allocatable :: tw0(:)
+  integer  :: b1
+  real(R8) :: dloc1, dglob1
+  ! replay: the dump's steps, stages and faces
+  integer  :: nst_d, nrk_d, nf_d
+  integer,  allocatable :: f_bc(:)
+  real(R8), allocatable :: env(:,:,:,:), dts(:)
 
   nfail = 0
+  begin_hook = .true.
+  freeze = .false.
+  call get_command_argument(1, mode)
+  call get_command_argument(2, arg)
+  do iarg = 3, command_argument_count()
+    call get_command_argument(iarg, sfile)
+    if (trim(sfile) == '--no-begin-hook') begin_hook = .false.
+    if (trim(sfile) == '--freeze-stages') freeze = .true.
+  enddo
+  if (trim(mode) /= 'explicit' .and. trim(mode) /= 'shared' .and. trim(mode) /= 'replay') then
+    write(*,'(A)') ' usage: shared_step_check explicit|shared NSTEP [--no-begin-hook] | replay DUMP [--freeze-stages]'
+    error stop 2
+  endif
+
   call mpi_init_env()
-  obj_sim_param%nthreads = 1
+  obj_sim_param%nthreads = 1                      ! a record only (as main.f90): the threads are OMP_NUM_THREADS's
+  !$ obj_sim_param%nthreads = omp_get_max_threads()
+  ! hydra-MF makes FUSS time-accurate before its set-up (its main program, after reading input.ini): the replay does
+  ! as hydra
+  if (trim(mode) == 'replay') obj_sim_param%HYDRA_time_accurate = .true.
   call FUSS%setup( simulation )
   nrk = obj_time_scheme%n_RK
   write(tag,'(A,I0)') 'n_RK=', nrk
-  call check(obj_time_scheme%time_accurate .and. obj_multigrid%MGL == 1 .and. trim(obj_multigrid%cycle) == 'none', &
-             'the case is time-accurate, on one grid level ('//trim(tag)//')')
+  call check((obj_time_scheme%time_accurate .or. obj_sim_param%HYDRA_time_accurate) .and. obj_multigrid%MGL == 1 .and. &
+             trim(obj_multigrid%cycle) == 'none', 'the case is time-accurate, on one grid level ('//trim(tag)//')')
 
-  dE = simulation%domain
-  dS = simulation%domain
+  if (trim(mode) == 'replay') then
+    dumpfile = arg
+    call Read_Dump ( trim(dumpfile) )
+    call Replay ()
+    call mpi_finalize_env()
+    if (nfail > 0) error stop 1
+    write(*,'(A)') ' shared_step_check: replay done'
+    stop
+  endif
 
-  do n = 1, NSTEP
-    ! Explicit_Step, the counters of the run saved first so that the shared step starts from the same ones
-    t0 = dE(1) % time
-    itc = obj_sim_param%iter_from_call
-    itg = obj_sim_param%iter_general
-    nrec = 0
-    call Explicit_Step ( dE, Record )
-    nA = nrec; timeA = rec_time; sumA = rec_sum
-    dt = dE(1) % dtglobal; tA = dE(1) % time; todoA = obj_sim_param%TODO; resA = obj_sim_param%residuotot
-    obj_sim_param%iter_from_call = itc
-    obj_sim_param%iter_general   = itg
+  read(arg, *, iostat=ios) nstep
+  if (ios /= 0 .or. nstep < 1) error stop 2
+  if (mpi_size_ > 1) then
+    write(sfile,'(A,I0,A)') 'state.r', mpi_rank_, '.bin'
+  else
+    sfile = 'state.bin'
+  endif
+  open(newunit=ust, file=trim(sfile), access='stream', form='unformatted', status='replace', action='write')
+  if (trim(mode) == 'explicit') then
+    ! every rank takes the same dtglobal (a global minimum): rank 0 writes it, the shared run's ranks all read it
+    if (mpi_rank_ == 0) open(newunit=udt, file='dt.bin', access='stream', form='unformatted', status='replace', &
+                             action='write')
+  else
+    open(newunit=udt, file='dt.bin', access='stream', form='unformatted', status='old', action='read', iostat=ios)
+    if (ios /= 0) then
+      write(*,'(A)') '   FAIL no dt.bin (the explicit run writes it)'
+      error stop 1
+    endif
+  endif
 
-    ! The same step by the three calls, with Explicit_Step's step
-    nrec = 0
-    dS(1) % dtglobal = dt
-    call Shared_Step_Begin ( dS )
-    do k = 1, nrk
-      call Shared_Step_Stage ( dS, k, Record )
-    enddo
-    call Shared_Step_End ( dS )
-
-    write(tag,'(A,I0)') 'step ', n
-    same = .true.
-    do b = 1, dE(1) % nb
-      same = same .and. all(dE(1) % blk(b) % T == dS(1) % blk(b) % T)
-    enddo
-    call check(same, trim(tag)//': the temperature of every cell, bit for bit')
-    call check(dS(1) % time == tA .and. tA == t0 + dt .and. dS(1) % iter == dE(1) % iter, &
-               trim(tag)//': the time t0 + dt and the iteration counter')
-    call check(nA == nrk .and. nrec == nrk, trim(tag)//': the external function once per stage')
-    call check(all(rec_time(1:nrk) == timeA(1:nrk)) .and. all(rec_sum(1:nrk) == sumA(1:nrk)), &
-               trim(tag)//': each stage at the time and the state of Explicit_Step''s, bit for bit')
-    call check(all(rec_time(1:nrk) == t0 + C(nrk,1:nrk)*dt), trim(tag)//': the stage times t0 + c dt')
-    call check(obj_sim_param%TODO == todoA .and. obj_sim_param%residuotot == resA, &
-               trim(tag)//': the control of the end of the step and the residual')
-    if (n == 1 .and. nrk > 1) call check(any(sumA(2:nrk) /= sumA(1)), trim(tag)//': the stages see different states')
+  allocate ( start(simulation%domain(1) % nb) )
+  do b1 = 1, simulation%domain(1) % nb
+    if (.not. is_local_block(b1)) cycle
+    if (obj_mesh_motion%enabled) call Node_Copy ( b1, start(b1) % x )
+    if (obj_pyrolysis%enabled) call Chi_Copy ( b1, start(b1) % chi )
   enddo
+  allocate ( tw0(simulation%domain(1) % nbound) )
+  tw0 = 0._R8
+  do b1 = 1, simulation%domain(1) % nbound
+    associate ( bc => simulation%domain(1) % bc(b1) )
+      if (bc%type /= 306 .and. bc%type /= 307) cycle
+      if (.not. is_local_block(bc%b)) cycle
+      tw0(b1) = bc%Tw_prev
+      if (.not. (tw0(b1) > 0._R8)) tw0(b1) = simulation%domain(1) % blk(bc%b) % T(bc%i, bc%j, bc%k)
+    end associate
+  enddo
+
+  do n = 1, nstep
+    write(tag,'(A,I0)') 'step ', n
+    t0 = simulation%domain(1) % time
+    pending = .false.
+    if (obj_darcy%enabled) pending = Darcy_First_Step_Pending()
+    nrec = 0
+    if (trim(mode) == 'explicit') then
+      call Explicit_Step ( simulation%domain, Record )
+      dt = simulation%domain(1) % dtglobal
+      if (mpi_rank_ == 0) write(udt) dt
+      nexp = nrk
+      if (pending) nexp = 2*nrk
+      call check(nrec == nexp, trim(tag)//': the external function once per stage (twice n_RK on a provisional pass)')
+      if (nrec == nexp .and. nexp <= MAXREC) then
+        call check(all(rec_time(nexp-nrk+1:nexp) == t0 + C(nrk,1:nrk)*dt), trim(tag)//': the stage times t0 + c dt')
+        if (pending) call check(all(rec_time(1:nrk) == t0 + C(nrk,1:nrk)*dt), &
+                                trim(tag)//': the provisional pass at the same stage times')
+      endif
+      call check(simulation%domain(1) % time == t0 + dt, trim(tag)//': the time t0 + dt')
+      ! the record sums the rank's blocks only: judged over every rank, the same verdict on each
+      if (n == 1 .and. nrk > 1 .and. nrec >= 2) then
+        dloc1 = 0._R8
+        if (any(rec_sum(2:nrk) /= rec_sum(1))) dloc1 = 1._R8
+        call mpi_allreduce_max_r8 ( dloc1, dglob1 )
+        call check(dglob1 > 0._R8, trim(tag)//': the stages see different states')
+      endif
+      ! a restart: its first step starts from the stored solution, without the provisional pass of a new run
+      if (n == 1 .and. .not. obj_sim_param%newrun) &
+        call note(t0 > 0._R8 .and. .not. pending, 'not vacuous: step 1 from the stored solution (t0 > 0), no provisional pass')
+    else
+      read(udt, iostat=ios) dt
+      if (ios /= 0) then
+        write(*,'(A)') '   FAIL dt.bin holds fewer steps than NSTEP'
+        error stop 1
+      endif
+      simulation%domain(1) % dtglobal = dt
+      if (begin_hook) then
+        call Shared_Step_Begin ( simulation%domain, Record )
+      else
+        call Shared_Step_Begin ( simulation%domain )
+      endif
+      do k = 1, nrk
+        call Shared_Step_Stage ( simulation%domain, k, Record )
+      enddo
+      call Shared_Step_End ( simulation%domain )
+    endif
+    if (trim(mode) == 'explicit' .and. n == nstep) call Not_Vacuous ()
+    call Dump_State ( n )
+    if (obj_pyrolysis%enabled) call Write_Energy_Budget ( simulation%domain(1) )
+    ! root writes every face's cell T: the other ranks' blocks gathered first, as the solver does before its outputs
+    if (obj_ablation%enabled)  call gather_T_to_root ( simulation%domain(1) )
+    if (obj_ablation%enabled)  call Write_Ablation_Outputs ( simulation%domain(1) )
+  enddo
+  close(ust)
+  if (trim(mode) /= 'explicit' .or. mpi_rank_ == 0) close(udt)
 
   call mpi_finalize_env()
   if (nfail > 0) error stop 1
-  write(*,'(A)') ' shared_step_check: all passed'
+  write(*,'(A)') ' shared_step_check: '//trim(mode)//' done'
 
 contains
 
@@ -122,5 +239,233 @@ contains
       nfail = nfail + 1
     endif
   end subroutine check
+
+  !> The node coordinates of block b (node(0:ni, 0:nj, 0:nk): no ghost nodes)
+  subroutine Node_Copy ( b, x )
+    integer, intent(in) :: b
+    real(R8), allocatable, intent(out) :: x(:,:,:,:)
+    integer :: i, j, kk
+    associate ( nd => simulation%domain(1) % blk(b) % node )
+      allocate ( x(3, lbound(nd,1):ubound(nd,1), lbound(nd,2):ubound(nd,2), lbound(nd,3):ubound(nd,3)) )
+      do kk = lbound(nd,3), ubound(nd,3) ; do j = lbound(nd,2), ubound(nd,2) ; do i = lbound(nd,1), ubound(nd,1)
+        x(:,i,j,kk) = nd(i,j,kk) % c
+      enddo ; enddo ; enddo
+    end associate
+  end subroutine Node_Copy
+
+  !> The interior chi of block b (its ghost layers are not all written: Fill_Ghost_chi mirrors wall faces only)
+  subroutine Chi_Copy ( b, x )
+    integer, intent(in) :: b
+    real(R8), allocatable, intent(out) :: x(:,:,:,:)
+    associate ( blk => simulation%domain(1) % blk(b) )
+      x = blk % chi(:, 1:blk%dim(1), 1:blk%dim(2), 1:blk%dim(3))
+    end associate
+  end subroutine Chi_Copy
+
+  !> Evidence that a leg exercises what it names, printed and not counted: "OK" when it holds, "--" when it does not
+  !> (shared_step.sh requires per leg the lines that leg must show)
+  subroutine note ( ok, what )
+    logical,          intent(in) :: ok
+    character(len=*), intent(in) :: what
+    if (ok) then
+      write(*,'(A)') '   OK   '//what
+    else
+      write(*,'(A)') '   --   '//what//' (not seen)'
+    endif
+  end subroutine note
+
+  !> What the leg exercises, over every block and record of every rank (note): the mesh moved, the reactions advanced,
+  !> the wall temperature of every 306/307 face moved, every 307 face had its exchange values
+  subroutine Not_Vacuous ()
+    real(R8), allocatable :: x1(:,:,:,:)
+    real(R8) :: dloc, dglob, nloc, nglob, ploc, pglob
+    integer  :: b, i
+    if (obj_mesh_motion%enabled) then
+      dloc = 0._R8
+      do b = 1, simulation%domain(1) % nb
+        if (.not. is_local_block(b)) cycle
+        call Node_Copy ( b, x1 )
+        dloc = max(dloc, maxval(abs(x1 - start(b) % x)))
+      enddo
+      call mpi_allreduce_max_r8 ( dloc, dglob )
+      call note(dglob > 0._R8, 'not vacuous: the mesh moved over the run')
+    endif
+    if (obj_pyrolysis%enabled) then
+      dloc = 0._R8
+      do b = 1, simulation%domain(1) % nb
+        if (.not. is_local_block(b)) cycle
+        call Chi_Copy ( b, x1 )
+        dloc = max(dloc, maxval(abs(x1 - start(b) % chi)))
+      enddo
+      call mpi_allreduce_max_r8 ( dloc, dglob )
+      call note(dglob > 0._R8, 'not vacuous: the reactions advanced over the run')
+    endif
+    if (obj_ablation%enabled) then
+      ! the surface energy balance acted: every 306/307 face's wall temperature differs from its value at the start
+      nloc = 0._R8 ; ploc = 0._R8
+      do i = 1, simulation%domain(1) % nbound
+        if (simulation%domain(1) % bc(i) % type /= 306 .and. simulation%domain(1) % bc(i) % type /= 307) cycle
+        if (.not. is_local_block(simulation%domain(1) % bc(i) % b)) cycle
+        nloc = nloc + 1._R8
+        if (simulation%domain(1) % bc(i) % Tw_prev /= tw0(i)) ploc = ploc + 1._R8
+      enddo
+      call mpi_allreduce_sum_r8 ( nloc, nglob )
+      call mpi_allreduce_sum_r8 ( ploc, pglob )
+      if (nglob > 0._R8) call note(pglob == nglob, 'not vacuous: the wall temperature of every 306/307 face moved')
+      nloc = 0._R8 ; ploc = 0._R8
+      do i = 1, simulation%domain(1) % nbound
+        if (simulation%domain(1) % bc(i) % type /= 307) cycle
+        if (.not. is_local_block(simulation%domain(1) % bc(i) % b)) cycle
+        nloc = nloc + 1._R8
+        if (simulation%domain(1) % bc(i) % env_now(1) > 0._R8) ploc = ploc + 1._R8
+      enddo
+      call mpi_allreduce_sum_r8 ( nloc, nglob )
+      call mpi_allreduce_sum_r8 ( ploc, pglob )
+      if (nglob > 0._R8) call note(pglob == nglob, 'not vacuous: every 307 face has its exchange values (p_w > 0)')
+    endif
+  end subroutine Not_Vacuous
+
+  !> The record of a step: the same on both paths, byte for byte, when the step is the same
+  subroutine Dump_State ( istep )
+    integer, intent(in) :: istep
+    integer :: b, i, j, kk, m
+    associate ( d => simulation%domain(1) )
+      write(ust) istep, d % time, d % iter, obj_sim_param%TODO, obj_sim_param%residuotot, nrec
+      m = min(nrec, MAXREC)
+      if (m > 0) write(ust) rec_time(1:m), rec_sum(1:m)
+      do b = 1, d % nb
+        if (.not. is_local_block(b)) cycle
+        ! the interior cells only: not every ghost (corner) cell is written by a step
+        associate ( blk => d % blk(b), n1 => d % blk(b) % dim(1), n2 => d % blk(b) % dim(2), n3 => d % blk(b) % dim(3) )
+          write(ust) blk % T(1:n1, 1:n2, 1:n3)
+          if (allocated(blk % chi))      write(ust) blk % chi(:, 1:n1, 1:n2, 1:n3)
+          if (allocated(blk % mdot_pg))  write(ust) blk % mdot_pg(1:n1, 1:n2, 1:n3)
+          if (allocated(blk % p_pg))     write(ust) blk % p_pg(1:n1, 1:n2, 1:n3)
+          if (allocated(blk % eta_st))   write(ust) blk % eta_st(1:n1, 1:n2, 1:n3)
+          if (allocated(blk % eta_prev)) write(ust) blk % eta_prev(1:n1, 1:n2, 1:n3)
+          if (allocated(blk % T_prev))   write(ust) blk % T_prev(1:n1, 1:n2, 1:n3)
+        end associate
+        if (obj_mesh_motion%enabled) then
+          do kk = lbound(d % blk(b) % node, 3), ubound(d % blk(b) % node, 3)
+          do j  = lbound(d % blk(b) % node, 2), ubound(d % blk(b) % node, 2)
+          do i  = lbound(d % blk(b) % node, 1), ubound(d % blk(b) % node, 1)
+            write(ust) d % blk(b) % node(i,j,kk) % c
+          enddo; enddo; enddo
+        endif
+      enddo
+      ! every record of the rank (each component has a default initialiser, Advanced_Types_m: defined where no step
+      ! writes it)
+      do i = 1, d % nbound
+        if (.not. is_local_block(d % bc(i) % b)) cycle
+        write(ust) d % bc(i) % Tw_prev, d % bc(i) % qw_last, d % bc(i) % sdot, d % bc(i) % mdot_pg, d % bc(i) % edot_pg, &
+                   d % bc(i) % Tw_face, d % bc(i) % beta, d % bc(i) % rhoeUeCH0, d % bc(i) % pw
+      enddo
+    end associate
+  end subroutine Dump_State
+
+  !> The stage-by-stage env-dump of hydra-MF: "// stages <n_RK> steps <N>", then per 307 face "// face b i j k f" and its
+  !> rows "n k dt p_w rhoeUeCH h_r q_rad" (n = 1 .. N, k = 1 .. n_RK); other "//" lines are comments
+  subroutine Read_Dump ( path )
+    character(len=*), intent(in) :: path
+    integer :: u, ios2, nn, kk, f, key(5), ii, nrow
+    character(len=1024) :: line
+    real(R8) :: v(5)
+    open(newunit=u, file=path, status='old', action='read', iostat=ios2)
+    if (ios2 /= 0) then
+      write(*,'(A)') '   FAIL cannot open the dump '//path
+      error stop 1
+    endif
+    nst_d = 0 ; nrk_d = 0 ; nf_d = 0
+    ! pass 1: the sizes
+    do
+      read(u,'(A)',iostat=ios2) line
+      if (ios2 /= 0) exit
+      line = adjustl(line)
+      if (line(1:10) == '// stages ') read(line(11:),*) nrk_d, arg, nst_d
+      if (line(1:8) == '// face ') nf_d = nf_d + 1
+    enddo
+    if (nrk_d /= nrk .or. nst_d < 1 .or. nf_d < 1) then
+      write(*,'(A,3(1X,I0))') '   FAIL the dump is not a stage-by-stage one of this scheme (n_RK, steps, faces):', &
+        nrk_d, nst_d, nf_d
+      error stop 1
+    endif
+    allocate ( f_bc(nf_d), env(4, nrk_d, nst_d, nf_d), dts(nst_d) )
+    f_bc = 0 ; env = 0._R8 ; dts = 0._R8
+    rewind(u)
+    f = 0 ; nrow = 0
+    do
+      read(u,'(A)',iostat=ios2) line
+      if (ios2 /= 0) exit
+      line = adjustl(line)
+      if (len_trim(line) == 0) cycle
+      if (line(1:8) == '// face ') then
+        f = f + 1
+        read(line(9:),*) key
+        do ii = 1, simulation%domain(1) % nbound
+          associate ( bc => simulation%domain(1) % bc(ii) )
+            if (bc%type == 307 .and. bc%b == key(1) .and. bc%i == key(2) .and. bc%j == key(3) .and. bc%k == key(4) &
+                .and. bc%f == key(5)) f_bc(f) = ii
+          end associate
+        enddo
+        if (f_bc(f) == 0) then
+          write(*,'(A,5(1X,I0))') '   FAIL a dump face is no 307 face of bc.txt:', key
+          error stop 1
+        endif
+        cycle
+      endif
+      if (line(1:2) == '//') cycle
+      read(line,*,iostat=ios2) nn, kk, dt, v(1:4)
+      if (ios2 /= 0 .or. f == 0 .or. nn < 1 .or. nn > nst_d .or. kk < 1 .or. kk > nrk_d) then
+        write(*,'(A)') '   FAIL a dump row is not "n k dt p_w rhoeUeCH h_r q_rad": '//trim(line)
+        error stop 1
+      endif
+      env(1:4, kk, nn, f) = v(1:4)
+      if (f == 1 .and. kk == 1) dts(nn) = dt
+      if (f > 1 .and. dt /= dts(nn)) then
+        write(*,'(A)') '   FAIL the faces of the dump disagree on dt: '//trim(line)
+        error stop 1
+      endif
+      nrow = nrow + 1
+    enddo
+    close(u)
+    call check(nrow == nst_d * nrk_d * nf_d, 'the dump holds every (step, stage, face)')
+    call check(all(env(1, :, :, :) > 0._R8), 'every row of the dump has p_w > 0')
+  end subroutine Read_Dump
+
+  !> env_now of every 307 face of the dump from row (step nn, stage kk)
+  subroutine Set_Env ( kk, nn )
+    integer, intent(in) :: kk, nn
+    integer :: q
+    do q = 1, nf_d
+      if (.not. is_local_block(simulation%domain(1) % bc(f_bc(q)) % b)) cycle
+      simulation%domain(1) % bc(f_bc(q)) % env_now = env(1:4, kk, nn, q)
+    enddo
+  end subroutine Set_Env
+
+  !> hydra-MF's stage-by-stage step (MF_Mod_Stages Advance_Stages) for FUSS alone: the values before Begin, those of
+  !> each stage from the second on; FUSS's postprocess after the step when FUSS goes on (as hydra-MF's coupling loop),
+  !> and once at the end with TODO = 3 (as hydra-MF's end of run)
+  subroutine Replay ()
+    integer :: nn, kk
+    do nn = 1, nst_d
+      simulation%domain(1) % dtglobal = dts(nn)
+      call Set_Env ( 1, nn )
+      call Shared_Step_Begin ( simulation%domain, No_Op )
+      do kk = 1, nrk
+        if (kk > 1) then
+          if (freeze) then
+            call Set_Env ( 1, nn )
+          else
+            call Set_Env ( kk, nn )
+          endif
+        endif
+        call Shared_Step_Stage ( simulation%domain, kk, No_Op )
+      enddo
+      call Shared_Step_End ( simulation%domain )
+      if (obj_sim_param%TODO <= 2) call FUSS%postprocess( simulation )
+    enddo
+    obj_sim_param%TODO = 3
+    call FUSS%postprocess( simulation )
+  end subroutine Replay
 
 end program shared_step_check

@@ -176,12 +176,22 @@ add_test(NAME TableReader COMMAND table_reader_check
 set_tests_properties(TableReader PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
 
 # The step a coupler drives stage by stage (SharedStep): Shared_Step_Begin, _Stage and _End take Explicit_Step's step, bit
-# for bit, at its stage times and with its end-of-step controls, for euler, RK2 and RK3, in a copy of oscillating_Rod (a
-# wall temperature that follows a time table)
+# for bit, one path per process (the module state of pyrolysis, Darcy and the ablating walls is the process's): the state
+# after every step and every file of OUTPUT/. SharedStep: oscillating_Rod (a wall temperature that follows a time table),
+# euler, RK2, RK3. SharedStepFeatures: pyrolysis type 1, type 2 (a new run's double pass, a restart), the ablating walls
+# 306 (static, receding) and 307, mesh motion (translation, prescribed)
 add_fortran_executable(shared_step_check unit/shared_step_check.f90)
 fuss_register(SharedStep 120 "fast;numerics;unit"
               bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
-              ${CMAKE_CURRENT_SOURCE_DIR}/transient/oscillating_Rod ${_WORK}/SharedStep)
+              ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStep $<TARGET_FILE:${solver}> conduction)
+fuss_register(SharedStepFeatures 900 "numerics;unit"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+              ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepFeatures $<TARGET_FILE:${solver}> features)
+# its reds: Begin without the hook differs on a new type-2 run; a run that is not time-accurate is refused
+fuss_register(SharedStepRed 300 "numerics;unit"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+              ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepRed $<TARGET_FILE:${solver}> features)
+set_property(TEST SharedStepRed APPEND PROPERTY ENVIRONMENT "SHARED_STEP_SELFTEST=1")
 
 # Sizes of the memory model's types (TypeSizes): storage_size of every derived type whose size test/tools/memmodel.py
 # takes from test/tools/types_layout.py, compiled with the tests (unit/type_sizes.f90), against the parser's sizes of the
@@ -270,6 +280,11 @@ if (USE_MPI)
   # the tr-bdf2 fallback of a set of joined blocks split across 2 and 3 ranks, byte for byte against 1 rank
   fuss_add_mpi_script(MPITrbdf2Fallback    input-io/mpi-trbdf2-fallback.sh 300 "needs-mpi;implementation")
   fuss_add_mpi_script(MPIDecompositionMap  input-io/mpi-decomposition-map.sh 300 "needs-mpi;implementation")
+  # the stage-by-stage step on two ranks: each path's state on every rank and OUTPUT/, byte for byte
+  fuss_register(SharedStepMPI 600 "needs-mpi;unit"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+                ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepMPI $<TARGET_FILE:${solver}> mpi)
+  set_tests_properties(SharedStepMPI PROPERTIES PROCESSORS 2)
 endif()
 
 # ===========================================================================
