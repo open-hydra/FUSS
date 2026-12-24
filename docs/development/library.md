@@ -45,9 +45,11 @@ end do
 call Shared_Step_End(domain)
 ```
 
-The three calls take the same step as `Explicit_Step`, bit for bit, with every model of the solid: the tests `SharedStep`
-(the oscillating rod) and `SharedStepFeatures` (pyrolysis of both gas closures, a restart, the ablating walls `306` and
-`307`) run each path in its own process and compare the state after every step and every output file. They act on one
+The three calls take the same step as `Explicit_Step`, bit for bit: each stage runs `Explicit_Step`'s own stage routine,
+so every model of the solid takes the same code. The tests `SharedStep` (the oscillating rod, in the primitive variables)
+and `SharedStepFeatures` (pyrolysis of both gas closures, a restart, the ablating walls `306` and `307`) run each path in
+its own process and compare the state after every step and every output file; no test runs this path with chimera
+connections, coupled faces (`103`, `104`) or implicit residual smoothing. They act on one
 grid level, the one being computed, and take a step of physical time: `Shared_Step_Begin` stops a run that is neither
 time-accurate nor under a time-accurate coupler.
 
@@ -66,4 +68,14 @@ evaluates the same stage again for the exchange values written since, from the s
 surface energy balances' start, their clamp counts, the energy budget), any number of times, and
 `Shared_Step_Stage_Update(domain, i_rk)` takes the update from the last evaluation. `Open` + `Update` is
 `Shared_Step_Stage`; after retries the stage is what `Open` alone makes of the last values, bit for bit (test
-`SharedStepRetry`). Calls out of this order stop the run. `hook` runs at every evaluation.
+`SharedStepRetry`), under three conditions. `hook` runs at every evaluation: a hook whose effect outlasts the evaluation
+(one that changes the state or its own records, not one that only adds to the residual) undoes it before each retry.
+Every rank makes the same calls: each evaluation exchanges ghost cells between the ranks, so a convergence test made on a
+rank's own values is reduced over the ranks before it decides a retry (a rank that retried alone would pair its
+exchanges with the wrong ones of the other ranks). The calls come from serial code, outside any parallel region.
+
+A call in a wrong order within a stage stops the run: `Shared_Step_Stage`, `Shared_Step_Stage_Open`, `Shared_Step_Begin`
+or `Shared_Step_End` while a stage is open; `Shared_Step_Stage_Retry` or `_Update` of a stage that is not open; a stage
+index outside 1 .. n_RK. The order of the steps and of the stages is the caller's and is not checked: a call before
+`Shared_Step_Begin` or after `Shared_Step_End`, a stage skipped or taken twice, a second `Shared_Step_Begin` before
+`Shared_Step_End`.

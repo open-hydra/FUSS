@@ -38,7 +38,7 @@ folder.
 | `verification/convergence-order` | Observed order of accuracy on non-smooth meshes; FAS against single grid | `run.sh` |
 | `mesh-checks` | Set-up checks: thin blocks, wedges, folded cells, turned ghost layers | `run.sh`, `thin-blocks.sh` |
 | `input-io` | Input errors, runtime input, restart, decomposition maps | scripts |
-| `unit/*` | Cell volume, rounding order, table reader, the step a coupler drives stage by stage (each path in its own process, against `Explicit_Step`: `SharedStep` on the oscillating rod, `SharedStepFeatures` with pyrolysis and the ablating walls, `SharedStepRetry` a stage evaluated again before its update, `SharedStepRed` its failing cases and the order of the calls, `SharedStepMPI` on 2 ranks), the geometry the mesh library keeps after the set-up, the sizes of the memory model's types against the compiler's, the count of an MPI message | unit programs |
+| `unit/*` | Cell volume, rounding order, table reader, the step a coupler drives stage by stage (each path in its own process, against `Explicit_Step`: `SharedStep` on the oscillating rod, `SharedStepFeatures` with pyrolysis and the ablating walls, `SharedStepRetry` a stage evaluated again before its update, `SharedStepRed` its failing cases, the order of the calls and the stage index, `SharedStepMPI` on 2 ranks), the geometry the mesh library keeps after the set-up, the sizes of the memory model's types against the compiler's, the count of an MPI message | unit programs |
 | `pyrolysis/kinetics_isothermal`, `adiabatic0d`, `heated0d`, `conduction` | Pyrolysis of a charring solid on a static mesh: the closed-form kinetics propagator, the 0-D decomposition ODE (adiabatic and volumetrically heated), pure conduction on the graded mesh with the kinetics stripped | `verify.py` |
 | `pyrolysis/energy_audit` | Discrete energy and solid-mass balances of the pyrolysis update, closed to round-off; the independent state sum and a vnn refinement | `verify.py` |
 | `pyrolysis/ATC1`, `ATC2-chemistryOff` | Ablation Test Cases 1 and 2 (chemistry off) on the TACOT tables, against local PATO runs | `verify.py`, `ref/` |
@@ -79,7 +79,7 @@ The labels are those of MOSE, plus `smoke`:
 
 | Label | Tests |
 |---|---|
-| `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `NullWallFace`, `PeriodicSector`, `VnnStability`; the unit programs but `SharedStepFeatures`, `SharedStepRed` and `SharedStepRetry`; the source check `OmpAssociateNames`; the input tests without MPI |
+| `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `NullWallFace`, `PeriodicSector`, `VnnStability`; the unit programs but `SharedStepFeatures`, `SharedStepRed`, `SharedStepRetry` and `SharedStepMPI` (`needs-mpi`); the source check `OmpAssociateNames`; the input tests without MPI |
 | `validation` | the 10 verification cases (with `convective_Plate`, about two minutes), `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `PatchTest`, `PeriodicSector`, `MirrorLeftHanded`, `OppositeHanded` |
 | `verification` | `ConvergenceOrder` (6 cores) and `MultigridSolution`, and every `gate` test; on request only |
 | `gate` | the [gate scripts](#gate-scripts): one test per physics gate, one per other script; all also labelled `verification`, which keeps them out of the pull-request check |
