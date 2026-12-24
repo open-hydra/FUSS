@@ -30,9 +30,9 @@ stage's state of both solvers.
 
 | Call | What it does |
 |---|---|
-| `Shared_Step_Begin(domain)` | counts the iteration, puts the coupler's `dtglobal` in every cell, saves the state for the stages |
-| `Shared_Step_Stage(domain, i_rk, hook)` | stage `i_rk` at the stage time $t_n + c_{i}\,\Delta t$: ghost cells, fluxes, boundary fluxes, `hook(domain)`, the update |
-| `Shared_Step_End(domain)` | the time $t_n + \Delta t$, then the residual monitor and the controls of an ordinary step |
+| `Shared_Step_Begin(domain[, hook])` | counts the iteration, puts the coupler's `dtglobal` in every cell, then what an ordinary step does before its stages: the values of the ablating walls at $t_n + \Delta t$, the Darcy pressure of the step (on a new run's first step after a provisional pass, which calls `hook`, when given, at its stages), the state saved for the stages |
+| `Shared_Step_Stage(domain, i_rk, hook)` | stage `i_rk` at the stage time $t_n + c_{i}\,\Delta t$: a coupled ablating wall (`307`) takes the exchange values of the stage, then ghost cells, fluxes, boundary fluxes (the surface energy balances), the pyrolysis stage, `hook(domain)`, the update |
+| `Shared_Step_End(domain)` | the gas-mass closure of a type-2 step, the time $t_n + \Delta t$, then the residual monitor and the controls of an ordinary step |
 
 ```fortran
 ! the coupler has set dtglobal on the level being computed
@@ -45,8 +45,16 @@ end do
 call Shared_Step_End(domain)
 ```
 
-The three calls take the same step as `Explicit_Step`, bit for bit: the test `SharedStep` checks it on the
-oscillating rod. They act on one grid level, the one being computed. The step is that of a conducting solid: with
-pyrolysis or an ablating wall (`306`, `307`) `Shared_Step_Begin` stops the run with a message, and the coupler takes
-`solve`'s step instead. `hook` is checked at compile time, as `my_hook`: a subroutine of one argument,
+The three calls take the same step as `Explicit_Step`, bit for bit, with every model of the solid: the tests `SharedStep`
+(the oscillating rod) and `SharedStepFeatures` (pyrolysis of both gas closures, a restart, the ablating walls `306` and
+`307`) run each path in its own process and compare the state after every step and every output file. They act on one
+grid level, the one being computed, and take a step of physical time: `Shared_Step_Begin` stops a run that is neither
+time-accurate nor under a time-accurate coupler.
+
+A coupled ablating wall (`307`) reads its exchange values `bc%env_now` = (p_w, rho_e u_e C_H, h_r, q_rad) twice: the
+coupler writes all four before `Shared_Step_Begin`, whose Darcy pressure solve opens the face at that p_w for the whole
+step, and the last three again before each `Shared_Step_Stage`, whose surface energy balance uses them. After a stage the
+face holds that stage's wall temperature (`bc%Tw_prev`) and heat flux (`bc%qw_last`); the gas mass flux leaving it
+(`bc%mdot_pg`) is the step's under `gas-closure = type2`, and under `type1` the line integral of the stage is
+`blk%mdot_pg` of the face's cell. `hook` is checked at compile time, as `my_hook`: a subroutine of one argument,
 `type(FUSS_domain_type), intent(inout) :: domain` (`external_function_if`, module `FUSS_Hook_Interface_m`).

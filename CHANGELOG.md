@@ -29,6 +29,12 @@ In this branch only; upstream `main` up to `937b8cc` (release 1.2.0) is merged i
   type-2 pyrolysis across periodic faces when the permeability tensors are invariant under the pair's rotation.
 - The hook that a coupling driver (hydra) passes to the solve has an explicit interface: one argument,
   `type(FUSS_domain_type), intent(inout) :: domain`.
+- The step a coupler drives stage by stage (`Shared_Step_Begin`, `_Stage`, `_End`) takes pyrolysis (both gas closures, a
+  new run's provisional first pass, a restart) and the ablating walls `306` and `307`: it is `Explicit_Step`'s, bit for bit
+  (tests `SharedStep`, `SharedStepFeatures`, `SharedStepMPI`). `Shared_Step_Begin` takes an optional hook (the
+  provisional pass calls it); a `307` face reads `bc%env_now` before Begin (its p_w, for the whole step) and before each
+  Stage (the coefficient, h_r, q_rad of the stage). Begin stops a run that is neither time-accurate nor under a
+  time-accurate coupler; before, it stopped every run with pyrolysis or an ablating wall.
 - A coupled face (`103`) is accepted under pyrolysis: type 1 may end its outflow lines there, type 2 opens it by default
   (`open-bc-types` default `303 305 306 103`, pressure `p-wall`); the gas leaves it at the cell temperature. The gas is
   not passed to the gas solver: its mass and enthalpy leave FUSS's energy budget only, and a notice at set-up says so.
@@ -53,8 +59,6 @@ Where this branch behaves differently from upstream:
   at the end of the run); as upstream, the last iterate is used and the run goes on.
 - Build: `-fno-underscoring` is set only without MPI (the MPI Fortran library exports the underscored names);
   `install.sh` takes `--include-morph=<path>` with `build` and `--preset=NAME` with `compile`.
-- The step a coupler drives stage by stage (`Shared_Step_Begin`, `_Stage`, `_End`) is a conduction step: it stops with
-  pyrolysis, an ablating wall or mesh motion.
 - Built with ifx 2023.1 and OpenMP, a pyrolysis run on a receding mesh stopped at its first step: ifx (2023.1 and
   2024.1.0) compiles wrong an associate name used inside an OpenMP `do` or `single` construct that begins after the
   association and is not inside a `parallel` construct of the same procedure (conforming code, which gfortran
