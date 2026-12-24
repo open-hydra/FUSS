@@ -261,4 +261,54 @@ report "$work/plant-unequal.log" 2 2 50.0 1 1
 owns_all "$work/plant-unequal.log" 2 > "$work/accept.log" 2>&1 \
   || { echo "FAIL: planted very unequal blocks, both ranks exchanging: refused"; cat "$work/accept.log"; exit 1; }
 echo "planted very unequal blocks (2 over 2 ranks, balance 50.0%, rank 0 exchanges with 1): accepted"
+
+# mirror_deck.py on a code of bc.txt it does not keep (102, 103, 104, 307), each set on the first record of face 5 of a
+# copy of the free stream's deck: exit 2, that code in its message, and every file of the deck as it was (md5). Code
+# 200 (no data line, no flux; mirror_deck.py's header) on every record of faces 5 and 6: kept, bc.txt as it was, and
+# the deck and its mirror image run to the mirror image as the other decks do.
+fs_code() {  # fs_code <dir> <code> one|all: the free stream's deck in <dir>, face 5's first record or faces 5 and 6
+  rm -rf "$1"; mkdir -p "$1/OUTPUT"
+  cp -r "$root/test/moving-mesh/freestream/INPUT" "$root/test/moving-mesh/freestream/MESH" \
+    "$root/test/moving-mesh/freestream/input.ini" "$1/"
+  python3 - "$1/INPUT/bc.txt" "$2" "$3" <<'PY'
+import sys
+p, code, which = sys.argv[1], sys.argv[2], sys.argv[3]
+L, n = open(p).read().split("\n"), 0
+for i, l in enumerate(L):
+    t = l.split()
+    if len(t) == 6 and t[5] == "0" and (t[4] == "5" or (which == "all" and t[4] == "6")):
+        L[i] = "".join("%8s" % x for x in t[:5] + [code])
+        n += 1
+        if which == "one":
+            break
+if n == 0:
+    sys.exit("no record of code 0 on face 5")
+open(p, "w").write("\n".join(L))
+PY
+}
+deck_md5() { (cd "$1" && find INPUT MESH input.ini -type f | sort | xargs md5sum | md5sum); }
+for code in 102 103 104 307; do
+  d="$work/code-$code"
+  fs_code "$d" $code one || { echo "FAIL: code $code: the deck copy"; exit 1; }
+  sum=$(deck_md5 "$d")
+  python3 "$src/mirror_deck.py" "$d" --axis z > "$work/code-$code.log" 2>&1; rc=$?
+  [[ $rc -eq 2 ]] || { echo "FAIL: code $code: exit $rc, 2 expected"; cat "$work/code-$code.log"; exit 1; }
+  grep -q "REFUSED, nothing written: INPUT/bc.txt: code $code (face line" "$work/code-$code.log" \
+    || { echo "FAIL: code $code: refused for another reason"; cat "$work/code-$code.log"; exit 1; }
+  [[ $(deck_md5 "$d") == "$sum" ]] || { echo "FAIL: code $code: a file of the deck changed"; exit 1; }
+  echo "code $code: refused (exit 2), \"$(grep -o 'code [0-9]* (face line [0-9]*): a record [^(]*' \
+       "$work/code-$code.log" | sed 's/ *$//')\", the deck unchanged"
+done
+d="$work/code-200-right"; m="$work/code-200-mirror"
+fs_code "$d" 200 all && fs_code "$m" 200 all || { echo "FAIL: code 200: the deck copies"; exit 1; }
+bc=$(md5sum < "$m/INPUT/bc.txt")
+python3 "$src/mirror_deck.py" "$m" --axis z --check > "$work/code-200.log" 2>&1 \
+  || { echo "FAIL: code 200: mirror_deck.py refused the deck"; cat "$work/code-200.log"; exit 1; }
+[[ $(md5sum < "$m/INPUT/bc.txt") == "$bc" ]] || { echo "FAIL: code 200: bc.txt changed"; exit 1; }
+deck_check "$d" "$m" z code-200
+run "$d" 1
+run "$m" 1
+output_check "$d" "$m" z z code-200
+echo "code 200 on the $(grep -c ' 200$' "$m/INPUT/bc.txt") records of faces 5 and 6: kept (bc.txt unchanged), the run" \
+     "the mirror image of the original's"
 echo "PASS: the four decks give their mirror image"

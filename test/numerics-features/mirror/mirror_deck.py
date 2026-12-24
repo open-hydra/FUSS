@@ -32,15 +32,18 @@ What is mirrored:
     (INPUT/pyrolysis.dat, virgin.dat, char.dat, gas.dat) and the tables bc.txt names. Any other file under MESH/ or
     INPUT/: REFUSED.
   * INPUT/bc.txt, kept as written: each record is a cell face's indices and code, then (IO_BC.f90) a line of indices,
-    scalars or file names: 0 and 300 none; 101 and 201 the partner cell and the orientation's index steps; 301 q_wall
-    or a time table; 302 T_wall or a time table; 303 h, q_rad, T_ref, p_w; 304 eps, T_ref; 305 h, eps, T_ref, p_w;
-    306 lambda, T_inf, a B' table and an env table. No position and no direction: a mirror of the nodes moves a face
-    and keeps its record. A periodic pair's (201) rotation is not in the file: FUSS fits it to the nodes of the two
-    faces (Lib_Periodic), so the mirrored nodes give the mirrored rotation (a sector about the x axis mirrored in z:
-    the rotation about +x becomes the same angle about -x, run.log's "Periodic faces" lines). Any other code (102 and
-    104 hold a chimera's donor cells, 103 and 307 couple the face to another solver's mesh, which is not mirrored
-    here): REFUSED. A table it names (301/302 in time; 306: B'(p, B'g, T), env(t)) is kept: no position in it; a
-    named table missing: REFUSED.
+    scalars or file names: 0, 200 and 300 none; 101 and 201 the partner cell and the orientation's index steps; 301
+    q_wall or a time table; 302 T_wall or a time table; 303 h, q_rad, T_ref, p_w; 304 eps, T_ref; 305 h, eps, T_ref,
+    p_w; 306 lambda, T_inf, a B' table and an env table. No position and no direction: a mirror of the nodes moves a
+    face and keeps its record. 200 (ATLAS's axisymmetric face) has no data line and no flux (Mod_BC_Fluxes); the T
+    of its ghost cell is the cell's (Lib_Ghost), its ghost metrics are extrapolated from the nodes as those of 0
+    (Mod_Metrics), and its ghost centre is the cell centre (Lib_Stencil_Metrics, where 0 and 300 take the mirror
+    image across the face): each a mirror image when the nodes are, so it is kept. A periodic pair's (201) rotation
+    is not in the file: FUSS fits it to the nodes of the two faces (Lib_Periodic), so the mirrored nodes give the
+    mirrored rotation (a sector about the x axis mirrored in z: the rotation about +x becomes the same angle about
+    -x, run.log's "Periodic faces" lines). Any other code (102 and 104 hold a chimera's donor cells, 103 and 307
+    couple the face to another solver's mesh, which is not mirrored here): REFUSED. A table it names (301/302 in
+    time; 306: B'(p, B'g, T), env(t)) is kept: no position in it; a named table missing: REFUSED.
   * The pyrolysis files: pyrolysis.dat kept when its tensors K_v, K_c, B_v, B_c (nine numbers each) have zero entries
     between `axis` and the two other directions: a mirror M changes a tensor T to M T M, which flips the sign of those
     entries only (their zeros may keep the sign written); any other key with more than one number REFUSED. virgin.dat
@@ -82,7 +85,7 @@ PYRO_VARS = {"INPUT/virgin.dat": ["T", "cp", "h", "ki", "kj", "kk", "emissivity"
              "INPUT/gas.dat": ["T", "p", "M", "h", "mu"]}
 PYRO_TENSORS = ("K_v", "K_c", "B_v", "B_c")
 # bc.txt: the codes whose record a mirror keeps, and those with one line after the face line (IO_BC.f90)
-BC_KEPT = {0, 101, 201, 300, 301, 302, 303, 304, 305, 306}
+BC_KEPT = {0, 101, 200, 201, 300, 301, 302, 303, 304, 305, 306}
 BC_ONE_LINE = {101, 201, 301, 302, 303, 304, 305, 306}
 PHASE = [0.0, 2.0943951023931953, 4.1887902047863905]     # Morph_Motion_Prescribed defaults
 PI_MORPH = 3.14159265358979323846
