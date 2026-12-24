@@ -62,14 +62,14 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 `build/test/runs/`, with one thread, so the source tree is never written.
 
 ```bash
-ctest --test-dir build -L fast                        # 30 tests (31 with TecIO), about a minute
-ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 48 tests
+ctest --test-dir build -L fast                        # 31 tests (32 with TecIO), about a minute
+ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 49 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
 ctest --test-dir build -R Qvol -V                     # one test, with its output
 ```
 
-A build without MPI and TecIO registers the 48 tests of the pull-request check (30 `fast`,
+A build without MPI and TecIO registers the 49 tests of the pull-request check (31 `fast`,
 17 `validation`, 15 `smoke`; a test can carry several labels), the 2 full verification cases and
 the [gate scripts](#gate-scripts) (`ctest --test-dir build -N -L gate` lists them).
 
@@ -79,7 +79,7 @@ The labels are those of MOSE, plus `smoke`:
 
 | Label | Tests |
 |---|---|
-| `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `NullWallFace`, `PeriodicSector`, `VnnStability`; the unit programs; the input tests without MPI |
+| `fast` | the 9 verification cases under a minute; `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `ThinBlocks`, `PatchTest`, `ConnectionSplit`, `NullWallFace`, `PeriodicSector`, `VnnStability`; the unit programs; the source check `OmpAssociateNames`; the input tests without MPI |
 | `validation` | the 10 verification cases (with `convective_Plate`, about two minutes), `ChimeraEdge`, `Skewed3D`, `MetricChecks`, `PatchTest`, `PeriodicSector`, `MirrorLeftHanded`, `OppositeHanded` |
 | `verification` | `ConvergenceOrder` (6 cores) and `MultigridSolution`, and every `gate` test; on request only |
 | `gate` | the [gate scripts](#gate-scripts): one test per physics gate, one per other script; all also labelled `verification`, which keeps them out of the pull-request check |
@@ -105,6 +105,13 @@ the discretisation), `implementation` (inputs, stops, restart, parallel runs) or
   value is the fill or NaN. Blocks of 32 and 64 B (a face's wall values here are 64 B), each allocated,
   zeroed, freed and allocated again under the same settings, must come filled, else the test is
   *Not Run*: the check is glibc's.
+- **`OmpAssociateNames`**: in `src/`, in MORPH's `src/` and in `test/unit/`, no associate name (the
+  name an `ASSOCIATE`, `SELECT TYPE` or `SELECT RANK` statement gives its selector) is referenced
+  inside an OpenMP construct when its association began outside the construct, and none is
+  associated inside a construct. Such code conforms, but ifx compiles some of it wrong
+  (see [Installation](../getting-started/installation.md#prerequisites)); the pull-request check
+  builds with gfortran only, so `test/check_associate_omp.py` reads the sources, after checking
+  itself on planted cases.
 - **`MPIBitIdentity`**: 1×4, 2×1, 4×1 and 2×2 (ranks × threads) write the files of 1×1, on a box of
   four blocks and a chimera pair, steady with IRS and time-accurate.
 - **`MPIThreadFunnel`**: a probe library preloaded into the solver counts the MPI calls made by any
@@ -180,6 +187,7 @@ By hand, each script runs from any folder, on `bin/FUSS` of the tree unless `-b`
 | `run_morph_guards.sh` | The MORPH component FUSS builds (`MORPH_PATH`) uses no FUSS module, stops nowhere and does no I/O, and exactly one FUSS file uses MORPH's modules; MORPH's library compiles `-Wall` clean and its unit programs give the same output at 1 and 8 threads (MORPH's own `test/run_morph_guards.sh`) | `./test/run_morph_guards.sh` | `Gate_MorphGuards` |
 | `check_build_config.sh` | `build/` was configured the way `CMakePresets.json` says (a serial or TecIO-linked build would otherwise run silently) | `./test/check_build_config.sh [--quiet] [--preset NAME]` | `Gate_BuildConfig` (`--preset mpi` in a tree with `USE_MPI`, else `default`); also run by `run_regression.sh`, `run_physics_gates.sh`, `run_mpi_gate.sh --preset mpi` |
 | `check_mpi_tags.py` | Every point-to-point MPI call in `src/` carries a named, distinct tag constant in `0..32767` (and below `7001`, which hydra-MF's own tags use) | `python3 -I check_mpi_tags.py --dir <src directory>` or `check_mpi_tags.py <repo> <tree-ish>` | `Gate_MPITags` (`--dir src`); also run by `run_mpi_gate.sh`, before its cases |
+| `check_associate_omp.py` | No associate name of the Fortran sources crosses an OpenMP construct (see `OmpAssociateNames` under [Pass criteria](#pass-criteria)); one line per violation, with the file, the line and the procedure | `python3 -I check_associate_omp.py <folder>...`; `--selftest` alone prints its planted cases | `OmpAssociateNames` (label `fast`, not a gate: `src/`, MORPH's `src/`, `test/unit/`) |
 
 Two runs are not registered: `run_determinism_gate.sh` without `-X` (its two full passes) and
 `run_init_sweep.sh`. Both run every case in place through `run_regression.sh`, which deletes and

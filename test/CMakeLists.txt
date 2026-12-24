@@ -199,6 +199,14 @@ add_fortran_executable(message_count_check unit/message_count_check.f90)
 add_test(NAME MessageCount COMMAND message_count_check)
 set_tests_properties(MessageCount PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
 
+# Associate names and OpenMP (OmpAssociateNames): in this tree's src/, in MORPH_PATH's and in the unit programs no name of
+# an ASSOCIATE or SELECT TYPE construct crosses an OpenMP construct (check_associate_omp.py, which runs its self-test
+# first). Such code conforms, and ifx 2023.1 and 2024.1.0 compile some of it wrong (docs/getting-started/installation.md);
+# the pull-request check builds with gfortran only, so it reads the sources instead
+fuss_register(OmpAssociateNames 60 "fast;implementation"
+              python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/check_associate_omp.py
+              ${CMAKE_SOURCE_DIR}/src ${MORPH_PATH}/src ${CMAKE_CURRENT_SOURCE_DIR}/unit)
+
 # ===========================================================================
 #  Smoke runs of the cases without a verifier
 # ===========================================================================
