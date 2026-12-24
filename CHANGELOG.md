@@ -38,7 +38,6 @@ Where this branch behaves differently from upstream:
 
 - An unknown key in a FUSS section of `input.ini` stops the run:
   `[ERROR] unknown option in input.ini: [<section>] <key>`.
-- A block whose cells are all left-handed stops the run, with a message that names the block (upstream accepts it).
 - Under pyrolysis a face takes the mean of the two cells' conductivities `k_s` within one material and the two half
   cells in series between two materials, inside a block and at a block connection alike; the cell step stays, and
   it is stable up to the nominal `vnn` limits at a material jump. Test `pyrolysis_two_layer`: second order against
