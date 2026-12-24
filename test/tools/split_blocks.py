@@ -2,7 +2,7 @@
 """
 Split the single block of a FUSS case into nbi x nbj blocks.
 
-    usage: split_blocks.py [--set SECTION:KEY=VALUE]... <case_dir> <nbi> <nbj> <out_dir>
+    usage: split_blocks.py [--set SECTION:KEY=VALUE]... [--reverse B:AXIS] <case_dir> <nbi> <nbj> <out_dir>
 
 --set replaces the value of KEY in the kept section [SECTION] (the key must be
 there): a twin with a fixed cadence, say, where the source stops on its residual
@@ -74,12 +74,44 @@ Files the tool does not write in out_dir (verify.py, README.md) are left alone.
 WHAT IT REFUSES
 ---------------
 A source with more than one zone; records that already carry connectivity
-(101, 102, 103, 104: their targets would need re-mapping); a bc.txt that
-does not cover every boundary cell exactly once, face by face in order 1..6;
-INPUT files it does not know how to split (st.tec, multigrid bcN.txt, ...);
+(101, 102, 103, 104 and the periodic 201: their targets would need
+re-mapping); a bc.txt that does not cover every boundary cell exactly once,
+face by face in order 1..6; INPUT files it does not know how to split
+(st.tec, multigrid bcN.txt, ...);
 a coupled-env-file of "// face b i j k f" blocks (they name the source's bc
 records); multigrid sections (coarse-level files); time or probe files at the
 case root.
+
+REVERSAL (--reverse B:AXIS)
+---------------------------
+Block B of the split (1..nbi*nbj) is written with its index along AXIS (i, j or k) running the other way: its nodes
+and cells keep their coordinates and values, the cell c of n along AXIS becoming n + 1 - c and the node m becoming
+n - m. A block reversed along one axis is left-handed, so the face it shares with an unreversed block joins a
+right-handed and a left-handed block; a run of the deck must give the results of the deck written without --reverse
+under the inverse renumbering. Text and indices are rearranged, no value is computed. What a reversal changes:
+  ic.tec, mesh.tec   zone B: the values of every variable (nodal and cell-centred) permuted; the header kept.
+  bc.txt, the records of block B, of every kind: the cell index along AXIS reversed, the face swapped (1 and 2,
+                     3 and 4, 5 and 6) when AXIS is its normal, the records grouped again by face 1..6 (each face
+                     holds the records of the face it comes from, in their order). Then by kind:
+    0, 200, 300      (no data line) nothing else;
+    301 to 306       the data line (scalars, file names of time tables, a B' table and an env table: no index and
+                     no direction) copied as it is;
+    101              the data line "bs is js ks fs d11 d12 d21 d22": the partner (another block) kept, and the
+                     index step of the tangent of the face that is AXIS negated: (d11, d12) when AXIS is the first
+                     tangent of the face (j for faces 1 and 2, i for 3 to 6), (d21, d22) when the second (k for faces
+                     1 to 4, j for 5 and 6); nothing when AXIS is the normal of the face.
+  bc.txt, the 101 records of the other blocks whose data line names block B: the partner cell's index along AXIS
+                     reversed, fs swapped when AXIS is its normal, and the component along AXIS of both index steps
+                     negated: d11 and d21 when AXIS is the first tangent of face fs, d12 and d22 when the second.
+  input.ini          an index-position of [FUSS-Probes] in block B: its index along AXIS reversed. The rest as
+                     without --reverse (the permeability tensors of pyrolysis.dat are in the global axes).
+Refused, before any file is written: in block B a record of any other kind, 307 (its data line names the coupled
+solver's cell and the index steps toward it, which only that solver's records could follow) or a code the solver does
+not document; [FUSS-Pyrolysis] outflow-direction set (an index direction, the other way in block B); a block outside
+1..nbi*nbj, an AXIS other than i, j or k, a second --reverse.
+Self-check, with or without --reverse, before any file is written: every 101 record names a 101 record that names it
+back with the inverse index steps, and the four nodes of its face, followed through the steps, are the four nodes of
+the partner's face, the coordinate strings of ic.tec equal.
 
 Python 3.6, standard library only.
 """
@@ -99,7 +131,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))          # test/tools -> repositor
 ONE_VALUE_LINE = (101, 103, 301, 302, 303, 304, 305, 306, 307)
 # (307 is not here: its value line names the coupled solver's cell, not a FUSS one)
 CONNECTIVITY = {101: "block connection", 102: "chimera", 103: "coupled wall",
-                104: "coupled chimera"}
+                104: "coupled chimera",
+                201: "periodic connection: its value line names the image cell, in the source's block numbering"}
 
 KNOWN_INPUT = ("ic.tec", "bc.txt", "phase.txt", "properties.dat")
 # copied verbatim: tables of the whole case, not of a block or a cell
@@ -396,6 +429,174 @@ def split_bc(recs, ni, nj, nk, nbi, nbj):
     return out
 
 
+# ------------------------------------------------------------------ reversal
+
+AXES = {"i": 0, "j": 1, "k": 2}
+# the record kinds a reversal re-indexes (docstring, REVERSAL), besides the 101 faces of the cut
+REVERSIBLE = (0, 200, 300, 301, 302, 303, 304, 305, 306)
+# the two tangents of each face, in the order of the index steps of a 101 data line (Lib_Ghost.f90,
+# Fill_BC_Ghost_Connection): j, k for faces 1 and 2; i, k for 3 and 4; i, j for 5 and 6
+TANGENTS = {1: (1, 2), 2: (1, 2), 3: (0, 2), 4: (0, 2), 5: (0, 1), 6: (0, 1)}
+
+
+def reverse_spec(spec, nb):
+    """(block, axis 0..2) of a --reverse B:AXIS"""
+    m = re.match(r"^(\d+):([ijk])$", spec)
+    if not m:
+        die("--reverse %s: expected B:AXIS, AXIS one of i, j, k" % spec)
+    b = int(m.group(1))
+    if not 1 <= b <= nb:
+        die("--reverse %s: block %d, the split has blocks 1..%d" % (spec, b, nb))
+    return b, AXES[m.group(2)]
+
+
+def mirror_position(n, dims, a):
+    """The BLOCK-order position (i fastest) of the image along axis a of position n of an array of dims"""
+    I, J, _ = dims
+    ijk = [n % I, (n // I) % J, n // (I * J)]
+    ijk[a] = dims[a] - 1 - ijk[a]
+    return ijk[0] + I * (ijk[1] + J * ijk[2])
+
+
+def reverse_zone(lines, b, cell, a):
+    """The lines of a split Tecplot file (split_tec) with the values of zone b permuted along axis a"""
+    zs = [n for n, line in enumerate(lines) if line.lstrip().upper().startswith("ZONE")]
+    z, end = zs[b - 1], (zs[b] if b < len(zs) else len(lines))
+    nodes = [int(re.findall(r"\b%s\s*=\s*(\d+)" % key, lines[z])[0]) for key in "IJK"]
+    cells = [d - 1 for d in nodes]
+    body, out, off = lines[z + 1:end], [], 0
+    for c in cell:
+        dims = cells if c else nodes
+        n = dims[0] * dims[1] * dims[2]
+        vals = body[off:off + n]
+        out += [vals[mirror_position(m, dims, a)] for m in range(n)]
+        off += n
+    if off != len(body) or sorted(out) != sorted(body):
+        die("internal: zone %d of %d values is not a permutation of its %d values" % (b, len(out), len(body)))
+    return lines[:z + 1] + out + lines[end:]
+
+
+def bc_records(lines):
+    """[b, i, j, k, f, type, data line or None] of the lines split_bc writes"""
+    recs, n = [], 0
+    while n < len(lines):
+        b, i, j, k, f, ty = (int(t) for t in lines[n].split())
+        if ty in ONE_VALUE_LINE:
+            recs.append([b, i, j, k, f, ty, lines[n + 1]])
+            n += 2
+        else:
+            recs.append([b, i, j, k, f, ty, None])
+            n += 1
+    return recs
+
+
+def swap_face(f, a):
+    """Face f of a block reversed along axis a"""
+    if (f - 1) // 2 != a:
+        return f
+    return f + 1 if f % 2 else f - 1
+
+
+def reverse_bc(lines, rb, a, size):
+    """The lines of split_bc with block rb reversed along axis a (docstring, REVERSAL); size: cells of a block"""
+    recs = bc_records(lines)
+    bad = sorted(set(r[5] for r in recs if r[0] == rb and r[5] not in REVERSIBLE + (101,)))
+    if 307 in bad:
+        die("--reverse: block %d has a 307 face: its data line names the coupled solver's cell and the index steps "
+            "toward it, which only that solver's records could follow" % rb)
+    if bad:
+        die("--reverse: block %d has records of type %s, not a code the solver documents (0, 200, 300-307 here)"
+            % (rb, " ".join(str(t) for t in bad)))
+    n = size[a]
+    for r in recs:
+        if r[0] == rb:
+            r[1 + a] = n + 1 - r[1 + a]
+            t = TANGENTS[r[4]]
+            r[4] = swap_face(r[4], a)
+        if r[5] != 101:
+            continue
+        bs, i_s, js, ks, fs, d11, d12, d21, d22 = (int(x) for x in r[6].split())
+        if bs == r[0]:
+            die("internal: block %d connected to itself" % bs)
+        if r[0] == rb:                       # a step along our tangent a: the other way
+            if a == t[0]:
+                d11, d12 = -d11, -d12
+            elif a == t[1]:
+                d21, d22 = -d21, -d22
+        if bs == rb:                         # the partner's component along a: the other way
+            cs = [i_s, js, ks]
+            cs[a] = n + 1 - cs[a]
+            i_s, js, ks = cs
+            u = TANGENTS[fs]
+            fs = swap_face(fs, a)
+            if a == u[0]:
+                d11, d21 = -d11, -d21
+            elif a == u[1]:
+                d12, d22 = -d12, -d22
+        r[6] = "%8d%8d%8d%8d%8d%8d%8d%8d%8d" % (bs, i_s, js, ks, fs, d11, d12, d21, d22)
+    recs.sort(key=lambda r: (r[0], r[4]))     # stable: each face keeps the order of its records
+    out = []
+    for r in recs:
+        out.append("%8d%8d%8d%8d%8d%8d" % tuple(r[:6]))
+        if r[6] is not None:
+            out.append(r[6])
+    return out
+
+
+def check_connections(bc_lines, ic_lines):
+    """Every 101 record names a 101 record that names it back with the inverse index steps, and the four nodes of its
+    face, followed through the steps, are the partner face's nodes (coordinate strings of ic_lines equal)."""
+    zs = [n for n, line in enumerate(ic_lines) if line.lstrip().upper().startswith("ZONE")]
+    zone = []
+    for z, end in zip(zs, zs[1:] + [len(ic_lines)]):
+        dims = [int(re.findall(r"\b%s\s*=\s*(\d+)" % key, ic_lines[z])[0]) for key in "IJK"]
+        nn = dims[0] * dims[1] * dims[2]
+        v = [s.strip() for s in ic_lines[z + 1:z + 1 + 3 * nn]]
+        zone.append((dims, v[:nn], v[nn:2 * nn], v[2 * nn:]))
+
+    def node(b, ijk):
+        dims, x, y, z = zone[b - 1]
+        if not all(0 <= ijk[c] < dims[c] for c in range(3)):
+            die("internal: node %s outside block %d" % (ijk, b))
+        n = ijk[0] + dims[0] * (ijk[1] + dims[1] * ijk[2])
+        return x[n], y[n], z[n]
+
+    table = {}
+    for r in bc_records(bc_lines):
+        if r[5] == 101:
+            v = [int(x) for x in r[6].split()]
+            table[tuple(r[:5])] = (tuple(v[:5]), [[v[5], v[6]], [v[7], v[8]]])
+    for key, (tgt, M) in table.items():
+        back = table.get(tgt)
+        if back is None or back[0] != key:
+            die("internal: 101 record %s -> %s is not paired" % (key, tgt))
+        N = back[1]
+        prod = [[sum(M[r][q] * N[q][c] for q in range(2)) for c in range(2)] for r in range(2)]
+        if prod != [[1, 0], [0, 1]]:
+            die("internal: 101 records %s and %s: index steps %s and %s are not inverse" % (key, tgt, M, N))
+        b, f, bs, fs = key[0], key[4], tgt[0], tgt[4]
+        c, cs = list(key[1:4]), list(tgt[1:4])
+        t, u = TANGENTS[f], TANGENTS[fs]
+        lo = [x - 1 for x in c]                          # the cell's lowest node
+        lo[(f - 1) // 2] = c[(f - 1) // 2] - (1 if f % 2 else 0)
+        base = [x - 1 for x in cs]
+        base[(fs - 1) // 2] = cs[(fs - 1) // 2] - (1 if fs % 2 else 0)
+        for q in range(2):                               # the partner's node of our lowest one
+            if M[0][q] + M[1][q] < 0:
+                base[u[q]] += 1
+        for s in (0, 1):
+            for r in (0, 1):
+                ours = list(lo)
+                ours[t[0]] += s
+                ours[t[1]] += r
+                theirs = list(base)
+                for q in range(2):
+                    theirs[u[q]] += s * M[0][q] + r * M[1][q]
+                if node(b, ours) != node(bs, theirs):
+                    die("internal: 101 record %s: node %s of block %d is not node %s of block %d (%s vs %s)"
+                        % (key, ours, b, theirs, bs, node(b, ours), node(bs, theirs)))
+
+
 # ----------------------------------------------------------------- input.ini
 
 def probe_names(sections, path):
@@ -412,8 +613,8 @@ def probe_names(sections, path):
     return names
 
 
-def reindex_probe(body, path, si, sj, nbi):
-    """A probe section with its index-position "1 i j k" moved to the split block."""
+def reindex_probe(body, path, si, sj, nbi, rev=None, nk=1):
+    """A probe section with its index-position "1 i j k" moved to the split block (and reversed with it, rev)."""
     out = []
     for line in body:
         m = re.match(r"^(\s*index-position\s*=\s*)([^;!#]*)(.*)$", line)
@@ -427,12 +628,15 @@ def reindex_probe(body, path, si, sj, nbi):
         if b != 1:
             die("%s: index-position on block %d, the source must be single-block" % (path, b))
         bi, bj = (i - 1) // si, (j - 1) // sj
-        new = "%d %d %d %d" % (1 + bi + nbi * bj, i - bi * si, j - bj * sj, k)
+        loc = [i - bi * si, j - bj * sj, k]
+        if rev is not None and rev[0] == 1 + bi + nbi * bj:
+            loc[rev[1]] = (si, sj, nk)[rev[1]] + 1 - loc[rev[1]]
+        new = "%d %d %d %d" % (1 + bi + nbi * bj, loc[0], loc[1], loc[2])
         out.append(m.group(1) + new + (" " + m.group(3).lstrip() if m.group(3).strip() else ""))
     return out
 
 
-def fuss_sections(text, path, si=1, sj=1, nbi=1):
+def fuss_sections(text, path, si=1, sj=1, nbi=1, rev=None, nk=1):
     """The [FUSS-*] sections of an INI file, verbatim, as one string each, and the
     section of every probe [FUSS-Probes] names, its index-position re-indexed."""
     sections, cur = [], None
@@ -449,7 +653,7 @@ def fuss_sections(text, path, si=1, sj=1, nbi=1):
         if name in ("FUSS-Multigrid", "HYDRA-Multigrid"):
             die("%s: [%s] is not supported (coarse-level bc files)" % (path, name))
         if name in probes:
-            body = reindex_probe(body, path, si, sj, nbi)
+            body = reindex_probe(body, path, si, sj, nbi, rev, nk)
         elif not name.startswith("FUSS-"):
             continue
         # trailing blank and comment-only lines separate this section from the next
@@ -494,7 +698,7 @@ def apply_sets(sections, sets):
 
 
 def main(argv):
-    sets, rest = [], [argv[0]]
+    sets, rest, revs = [], [argv[0]], []
     a = 1
     while a < len(argv):
         if argv[a] == "--set":
@@ -504,6 +708,11 @@ def main(argv):
             if not m:
                 die("--set %s: expected SECTION:KEY=VALUE" % argv[a + 1])
             sets.append((m.group(1).strip(), m.group(2).strip(), m.group(3).strip()))
+            a += 2
+        elif argv[a] == "--reverse":
+            if a + 1 >= len(argv):
+                die("--reverse needs B:AXIS")
+            revs.append(argv[a + 1])
             a += 2
         else:
             rest.append(argv[a])
@@ -519,6 +728,9 @@ def main(argv):
         die("nbi and nbj are integers")
     if nbi < 1 or nbj < 1 or nbi * nbj < 2:
         die("nbi x nbj = %d x %d: at least two blocks" % (nbi, nbj))
+    if len(revs) > 1:
+        die("--reverse given %d times: one block, one axis" % len(revs))
+    rev = reverse_spec(revs[0], nbi * nbj) if revs else None
     if not os.path.isdir(src):
         die("no case directory %s" % src)
     if os.path.realpath(src) == os.path.realpath(out):
@@ -561,19 +773,38 @@ def main(argv):
     recs = read_bc(os.path.join(src, "INPUT", "bc.txt"), ni, nj, nk)
 
     with open(os.path.join(src, "input.ini")) as fh:
-        sections = fuss_sections(fh.read(), os.path.join(src, "input.ini"), ni // nbi, nj // nbj, nbi)
+        sections = fuss_sections(fh.read(), os.path.join(src, "input.ini"), ni // nbi, nj // nbj, nbi, rev, nk)
+    if rev is not None:
+        for s in sections:
+            if not re.match(r"^\s*\[FUSS-Pyrolysis\]", s):
+                continue
+            for line in s.split("\n"):
+                m = re.match(r"^\s*outflow-direction\s*=\s*([^;!#\s]*)", line)
+                if m and m.group(1).lower() != "none":
+                    die("--reverse: [FUSS-Pyrolysis] outflow-direction = %s is an index direction, the other way "
+                        "in block %d" % (m.group(1), rev[0]))
     with open(os.path.join(src, "FUSS.sh")) as fh:
         sh = fh.read()
     if len(re.findall(r"^MASTERDIR=", sh, re.M)) != 1:
         die("FUSS.sh: expected exactly one MASTERDIR= line")
 
-    # ---- everything read and checked: write
+    # ---- every file computed and checked, then written
+    ic_lines = split_tec(ic, nbi, nbj, "B%d-SP")
+    mesh_lines = split_tec(mesh, nbi, nbj, "Block%d") if mesh is not None else None
+    bc_lines = split_bc(recs, ni, nj, nk, nbi, nbj)
+    if rev is not None:
+        bc_lines = reverse_bc(bc_lines, rev[0], rev[1], (ni // nbi, nj // nbj, nk))
+        ic_lines = reverse_zone(ic_lines, rev[0], ic["cell"], rev[1])
+        if mesh_lines is not None:
+            mesh_lines = reverse_zone(mesh_lines, rev[0], mesh["cell"], rev[1])
+    check_connections(bc_lines, ic_lines)
+    sections = apply_sets(sections, sets)
     os.makedirs(os.path.join(out, "INPUT"), exist_ok=True)
-    write_lines(os.path.join(out, "INPUT", "ic.tec"), split_tec(ic, nbi, nbj, "B%d-SP"))
-    if mesh is not None:
+    write_lines(os.path.join(out, "INPUT", "ic.tec"), ic_lines)
+    if mesh_lines is not None:
         os.makedirs(os.path.join(out, "MESH"), exist_ok=True)
-        write_lines(os.path.join(out, "MESH", "mesh.tec"), split_tec(mesh, nbi, nbj, "Block%d"))
-    write_lines(os.path.join(out, "INPUT", "bc.txt"), split_bc(recs, ni, nj, nk, nbi, nbj))
+        write_lines(os.path.join(out, "MESH", "mesh.tec"), mesh_lines)
+    write_lines(os.path.join(out, "INPUT", "bc.txt"), bc_lines)
     for name in sorted(os.listdir(os.path.join(src, "INPUT"))):
         if copied_input(name):
             shutil.copyfile(os.path.join(src, "INPUT", name), os.path.join(out, "INPUT", name))
@@ -590,11 +821,12 @@ def main(argv):
         fh.write(sh)
     os.chmod(dst, os.stat(dst).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-    sections = apply_sets(sections, sets)
     header = ("; Written by test/tools/split_blocks.py from %s, cut into %d x %d blocks"
               " (only its FUSS sections are kept)." % (label(src), nbi, nbj))
     for sec, key, val in sets:
         header += "\n; set by --set: [%s] %s %s" % (sec, key, val)
+    if rev is not None:
+        header += "\n; block %d reversed along %s by --reverse" % (rev[0], "ijk"[rev[1]])
     if "=" in header:
         die("internal: the header comment holds '=' (%s)" % header)
     with open(os.path.join(out, "input.ini"), "w") as fh:
@@ -602,9 +834,10 @@ def main(argv):
 
     si, sj = ni // nbi, nj // nbj
     nconn = 2 * nk * ((nbi - 1) * nj + (nbj - 1) * ni)
-    print("%s -> %s: %d x %d blocks of %d x %d x %d cells, %d boundary records (%d of type 101)"
+    print("%s -> %s: %d x %d blocks of %d x %d x %d cells, %d boundary records (%d of type 101)%s"
           % (label(src), label(out), nbi, nbj, si, sj, nk,
-             nbi * nbj * (2 * sj * nk + 2 * si * nk + 2 * si * sj), nconn))
+             nbi * nbj * (2 * sj * nk + 2 * si * nk + 2 * si * sj), nconn,
+             "" if rev is None else ", block %d reversed along %s" % (rev[0], "ijk"[rev[1]])))
     return 0
 
 
