@@ -394,27 +394,35 @@ contains
 
 
   ! ---------------------------------------------------------------------------------------------------------------------
-  !  A step of physical time that a coupler drives stage by stage, interleaving the stages of another solver: the stages
-  !  of Explicit_Step, one call each, so that before each stage the coupler can set the coupled boundaries from the
-  !  stage's state of both solvers (a partitioned Runge-Kutta scheme). The coupler has set dtglobal; one grid level.
-  !  Begin, then Stage for i_rk = 1 .. n_RK, then End.
+  !  A step of physical time that a coupler drives stage by stage, interleaving the stages of another solver: the step of
+  !  Explicit_Step (Step_Open, Step_Prepare, Step_Stage at each stage, Step_Close), one call each, so that before each
+  !  stage the coupler can set the coupled boundaries from the stage's state of both solvers (a partitioned Runge-Kutta
+  !  scheme). The coupler has set dtglobal and, on a coupled ablating wall (307), env_now: before Begin (its p_w opens the
+  !  face in the pressure solve of the step) and before each Stage (the coefficient, h_r and q_rad of the stage). One grid
+  !  level. Begin, then Stage for i_rk = 1 .. n_RK, then End.
   ! ---------------------------------------------------------------------------------------------------------------------
 
-  !> The start of the step: the iteration counted, the coupler's dtglobal in every cell, the state saved for the stages
-  subroutine Shared_Step_Begin ( domain )
+  !> The start of the step: the iteration counted, the coupler's dtglobal in every cell, then the operations of
+  !> Explicit_Step before its stages (Step_Open, Step_Prepare). External_Function, optional: the hook of a new type-2
+  !> run's provisional pass (no hook without it)
+  subroutine Shared_Step_Begin ( domain, External_Function )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m
     use FUSS_Mod_dt,     only: Set_Global_dt
     use FUSS_Mod_Timers, only: timer_iter_begin
     use FUSS_Mod_MPI,    only: mpi_stop_all
+    use FUSS_Hook_Interface_m, only: external_function_if
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
-    integer :: level
+    procedure(external_function_if), optional :: External_Function
+    integer  :: level
+    real(R8) :: t_np1
 
-    ! The stages below are those of a conduction step: the pyrolysis stage, the Darcy pressure solve, the ablating
-    ! walls and the mesh motion of Explicit_Step are not in them
-    if ( obj_pyrolysis%enabled .or. obj_ablation%enabled .or. obj_mesh_motion%enabled ) &
-      call mpi_stop_all('the stage-by-stage coupled step (Shared_Step) does not take pyrolysis, ablating walls or mesh motion')
+    ! A step of physical time: its stages run at t0 + c dt and its clock advances, which Explicit_Step does only for a
+    ! time-accurate run (its local time steps of a steady run are not a coupler's step)
+    if ( .not. ( obj_sim_param%HYDRA_time_accurate .or. obj_time_scheme%time_accurate ) ) &
+      call mpi_stop_all('the stage-by-stage coupled step (Shared_Step) is a step of physical time: [FUSS-Numerics] '// &
+                        'time-accurate = true, or a time-accurate coupler')
 
     call timer_iter_begin()
 
@@ -426,22 +434,29 @@ contains
 
     shared_t0 = domain(level) % time
     call Set_Global_dt ( domain(level) )
+    t_np1 = shared_t0 + domain(level) % dtglobal
+
+    call Step_Open ( domain, level, shared_t0, t_np1 )
 
     !$omp parallel
-    call Copy_State ( domain(level) )
+    if ( present(External_Function) ) then
+      call Step_Prepare ( domain, level, shared_t0, t_np1, .true., External_Function )
+    else
+      call Step_Prepare ( domain, level, shared_t0, t_np1, .true., No_Hook )
+    endif
     !$omp end parallel
+    ! a fatal error that a worker thread recorded in the region (the pressure solve)
+    call fuss_abort_check ()
 
   end subroutine Shared_Step_Begin
 
 
-  !> Stage i_rk of the step: the residual of the current state at the stage time, and the update
+  !> Stage i_rk of the step: a coupled ablating wall (307) takes the exchange values of the stage (Ablation_Stage_Env),
+  !> then the stage of Explicit_Step at the stage time (Step_Stage)
   subroutine Shared_Step_Stage ( domain, i_rk, External_Function )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m
-    use FUSS_Lib_Ghost,     only: Fill_Ghost_Cell
-    use FUSS_Mod_Fluxes,    only: Fluxes
-    use FUSS_Mod_BC_Fluxes, only: BC_Fluxes
-    use FUSS_Mod_Newstate,  only: RK_Newstate
+    use FUSS_Mod_Recession, only: Ablation_Stage_Env
     use FUSS_Hook_Interface_m, only: external_function_if
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
@@ -450,14 +465,10 @@ contains
     integer :: level
 
     level = obj_multigrid%MG_level
-    domain(level) % time = shared_t0 + c_stage(obj_time_scheme%n_RK, i_rk) * domain(level) % dtglobal
+    call Ablation_Stage_Env ( domain(level) )
 
     !$omp parallel
-    call Fill_Ghost_Cell ( domain(level) )
-    call Fluxes ( domain(level) )
-    call BC_Fluxes ( domain(level) )
-    call External_Function ( domain(level) )
-    call RK_Newstate ( domain(level), i_rk )
+    call Step_Stage ( domain, level, i_rk, shared_t0, .true., External_Function )
     !$omp end parallel
     ! a fatal error that a worker thread recorded in the region
     call fuss_abort_check ()
@@ -465,7 +476,8 @@ contains
   end subroutine Shared_Step_Stage
 
 
-  !> The end of the step: the time t0 + dtglobal, then the residual monitor and the controls of Explicit_Step
+  !> The end of the step: the gas-mass closure of a type-2 step (Step_Close), the time t0 + dtglobal, then the residual
+  !> monitor and the controls of Explicit_Step
   subroutine Shared_Step_End ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m
@@ -474,10 +486,23 @@ contains
     integer :: level
 
     level = obj_multigrid%MG_level
+    !$omp parallel
+    call Step_Close ( domain, level )
+    !$omp end parallel
+    ! a fatal error that a worker thread recorded in the region (the gas-mass closure)
+    call fuss_abort_check ()
     domain(level) % time = shared_t0 + domain(level) % dtglobal
     call End_Of_Step ( domain, level, .true. )
 
   end subroutine Shared_Step_End
+
+
+  !> The hook of a new type-2 run's provisional pass when the coupler gives Shared_Step_Begin none
+  subroutine No_Hook ( domain )
+    use FUSS_Advanced_Types_m, only: FUSS_domain_type
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+  end subroutine No_Hook
 
 
   !> Residual of the current state of one level, with no update: ghost fill, interior and boundary

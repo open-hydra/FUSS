@@ -58,7 +58,7 @@ module FUSS_Mod_Recession
 
   implicit none
   private
-  public :: Ablation_Update_Env, Setup_Ablation, Write_Ablation_Outputs
+  public :: Ablation_Update_Env, Ablation_Stage_Env, Setup_Ablation, Write_Ablation_Outputs
   public :: Setup_Recession, Setup_Recession_Seams, Compute_Node_Recession, Assert_Interface_Nodes, Write_Interface_Flux
   public :: recede_dir, recede_side
 
@@ -191,6 +191,36 @@ contains
     enddo
 
   end subroutine Ablation_Update_Env
+
+
+  !> At each stage of the step a coupler drives stage by stage (Shared_Step_Stage; serial, outside the parallel region):
+  !> every 307 face of this rank takes the exchange values the coupler wrote for the stage, env_now(2:4) = rhoeUeCH, h_r,
+  !> q_rad. Its p_w, env_now(1), is taken once per step by Ablation_Update_Env, before the type-2 pressure solve: the gas
+  !> mass and enthalpy fluxes of the face in the step are those of that solve, and its B' lookup keeps that p_w. A run
+  !> whose env_now changes once per step (a standalone one, coupled-env-file) copies here what Ablation_Update_Env copied.
+  subroutine Ablation_Stage_Env ( domain )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_ablation
+#ifdef USE_MPI
+    use FUSS_Mod_MPI,        only: mpi_size_, is_local_block
+#endif
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    ! Local
+    integer :: i
+
+    if ( .not. obj_ablation%enabled ) return
+    do i = 1, domain%nbound
+      if ( domain%bc(i)%type /= 307 ) cycle
+#ifdef USE_MPI
+      if ( mpi_size_ > 1 .and. .not. is_local_block( domain%bc(i)%b ) ) cycle
+#endif
+      domain%bc(i)%rhoeUeCH0 = domain%bc(i)%env_now(2)
+      domain%bc(i)%hr        = domain%bc(i)%env_now(3)
+      domain%bc(i)%qrad_env  = domain%bc(i)%env_now(4)
+    enddo
+
+  end subroutine Ablation_Stage_Env
 
 
   !> Once at setup, after Setup_BC: on a restart, the faces' state from
