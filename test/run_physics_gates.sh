@@ -11,7 +11,7 @@
 #               scripts. The only automated correctness check in this tree was
 #               md5 identity to test/baseline/manifest.txt -- and a manifest
 #               is re-recordable on request (run_regression.sh -B). A change
-#               that breaks conservation, or halves bc%Mg, or removes mg3's
+#               that breaks conservation, or halves bc%Mg1, or removes mg3's
 #               coarse work, and is then baselined, passes every other gate in
 #               test/ without complaint. This script is the one that actually
 #               checks the physics, not just that the bytes did not move.
@@ -42,9 +42,9 @@
 #                                        the exact (piecewise-linear) interface
 #                                        temperature to 1e-6 K. This is the
 #                                        only case in the suite where the
-#                                        answer depends on bc%Mg being the
+#                                        answer depends on bc%Mg1 being the
 #                                        NEIGHBOUR's metric and not the local
-#                                        one -- halving bc%Mg moves the answer
+#                                        one -- halving bc%Mg1 moves the answer
 #                                        by 28 K here and changes nothing on
 #                                        any equal-spacing case.
 #                 receding              -- a receding surface

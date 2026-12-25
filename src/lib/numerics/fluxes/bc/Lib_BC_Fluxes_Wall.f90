@@ -25,40 +25,41 @@ contains
   !> Wall BCs 301-305: heat flux into the solid through the boundary face. The wall temperature
   !> stays in bc%Tw_face: the type-2 gas-enthalpy flux of an open face (Mod_Darcy) and the exit
   !> temperature of the type-1 gas (Mod_Pyrolysis) read it later in the same stage.
-  subroutine BC_Wall ( Im, Jm, Km, Fm, Blk, bc )
+  subroutine BC_Wall ( Im, Jm, Km, Fm, Blk, bc, w )
     implicit none
     integer, intent(in) :: Im, Jm, Km, Fm
     type(FUSS_block_type), intent(inout) :: Blk
     type(FUSS_bc_type), intent(inout) :: bc
+    type(bc_wall_type), intent(in) :: w      ! the record's row of the wall table
     ! Local
     integer  :: Dir, Face_i, Face_j, Face_k
     real(R8) :: Tw, q_in
 
     call Face_Index ( Fm, Dir, Im, Jm, Km, Face_i, Face_j, Face_k )
-    call Wall_Temperature ( Im, Jm, Km, Fm, Blk, bc, .true., Tw, q_in )
+    call Wall_Temperature ( Im, Jm, Km, Fm, Blk, bc, w, .true., Tw, q_in )
     Blk % r (Im,Jm,Km) = Blk % r (Im,Jm,Km) - Blk % dir(Dir) % f(Face_i,Face_j,Face_k) % a * q_in
     bc % Tw_face = Tw
 
   end subroutine BC_Wall
 
 
-  !> Wall temperature Tw and heat flux into the solid q_in of a wall BC (301-307).
+  !> Wall temperature Tw and heat flux into the solid q_in of a wall BC (301-305; w: the record's row of the wall table).
   !> The face gradient takes its normal part from Tw - T across the half cell and its tangential
   !> parts from the cells along the face, so q_in = G (Tw - T) + C (Wall_Conduction).
   !> 302 prescribes Tw; 301, 303, 304, 305 prescribe q_in = q + hconv (Tref - Tw) + eps sigma (Tref^4 - Tw^4),
-  !> with q = qw (301) or qrad (303). 306, 307 (the ablating walls) give the Tw of the face's last
-  !> converged surface energy balance (bc%Tw_prev; the cell's before the first one): their balance is
-  !> FUSS_Lib_BC_Fluxes_Wall_Ablating's, this routine serves their ghost cells. Tangential differences use
+  !> with q = qw (301) or qrad (303). The ablating walls (306, 307) have their own balance
+  !> (FUSS_Lib_BC_Fluxes_Wall_Ablating) and their own ghost fill (Ghost_Wall_Ablating). Tangential differences use
   !> the ghost cells (ghosts = .true.) or stay inside the block, one-sided at the face edges
   !> (ghosts = .false., used to fill the ghosts).
   !> The metric M is that of the same differences of the positions (blk%bm(Fm)%wM, Lib_Stencil_Metrics, one variant per
   !> value of ghosts): D = J g for a linear field, so Tw balances the prescribed flux at T(x_f) exactly.
-  subroutine Wall_Temperature ( Im, Jm, Km, Fm, Blk, bc, ghosts, Tw, q_in )
+  subroutine Wall_Temperature ( Im, Jm, Km, Fm, Blk, bc, w, ghosts, Tw, q_in )
     use FUSS_Parameters_m, only: sigma_SB
     implicit none
     integer, intent(in) :: Im, Jm, Km, Fm
     type(FUSS_block_type), intent(in) :: Blk
     type(FUSS_bc_type), intent(in) :: bc
+    type(bc_wall_type), intent(in) :: w
     logical, intent(in) :: ghosts
     real(R8), intent(out) :: Tw, q_in
     ! Local
@@ -69,22 +70,17 @@ contains
 
     select case ( bc % type )
       case (302)
-        Tw = bc % Tw
-        q_in = G * (Tw - T) + C
-        return
-      case (306, 307)
-        Tw = bc % Tw_prev
-        if ( .not. ( Tw > 0d0 ) ) Tw = T
+        Tw = w % Tw
         q_in = G * (Tw - T) + C
         return
       case (301)
-        q = bc % qw;   h = 0d0;        es = 0d0;                 Tref = 0d0
+        q = w % qw;   h = 0d0;       es = 0d0;                Tref = 0d0
       case (303)
-        q = bc % qrad; h = bc % hconv; es = 0d0;                 Tref = bc % Tref
+        q = w % qrad; h = w % hconv; es = 0d0;                Tref = w % Tref
       case (304)
-        q = 0d0;       h = 0d0;        es = sigma_SB * bc % eps; Tref = bc % Tref
+        q = 0d0;      h = 0d0;       es = sigma_SB * w % eps; Tref = w % Tref
       case (305)
-        q = 0d0;       h = bc % hconv; es = sigma_SB * bc % eps; Tref = bc % Tref
+        q = 0d0;      h = w % hconv; es = sigma_SB * w % eps; Tref = w % Tref
       case default
         Tw = T
         q_in = 0d0

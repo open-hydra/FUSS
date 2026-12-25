@@ -51,17 +51,10 @@ module FUSS_Advanced_Types_m
     integer                    :: type                                      ! BC type (1,9)
     integer                    :: bs, is, js, ks, fs, d11, d12, d21, d22    ! BC 1 (connection) specifications
     integer                    :: rec = 0                                   ! the record's number in bc.txt (its messages)
-    type(FUSS_tensor_3D_type)  :: Mg(2)                                     ! Ghost cell metric tensor
-    type(FUSS_vector_3D_type)  :: dlg(2)                                    ! Ghost cell average cell length
+    type(FUSS_tensor_3D_type)  :: Mg1                                       ! Metric tensor of the first ghost cell
     ! The reals default to 0: a stencil or a flux that no branch filled reads 0,
     ! not whatever the heap held (BC 303's never-assigned qw was such a read).
-    real(R8)                   :: volg(2) = 0d0                             ! Ghost cell volume
     real(R8)                   :: Tg(6) = 0d0, matIDg = 0d0                 ! Ghost cell primitive stencil
-    real(R8), allocatable      :: chig(:)                                   ! Ghost chi stencil (nsub): with pyrolysis, allocated and zeroed on 101 records only
-    real(R8)                   :: pg(6) = 0d0                               ! Ghost gas-pressure stencil: filled by Fill_Ghost_p as Tg is
-    integer                    :: ni(2)                                     ! BC chimera
-    integer, allocatable       :: donorID(:,:)                              ! BC chimera
-    real(R8), allocatable      :: volume_fraction(:)                        ! BC chimera
     real(R8)                   :: ext_flux = 0d0                            ! Multi-Solver Coupling
   end type bc_type
   !! ------------------------------------------------------
@@ -108,11 +101,74 @@ module FUSS_Advanced_Types_m
     real(R8), dimension(:,:,:), allocatable :: fas_h0          ! h of the restricted state w0
   end type FUSS_block_type
 
-  type, extends(bc_type) :: FUSS_bc_type
-    ! Wall BC specifications. Each wall type reads only its own subset: the default 0 makes a
-    ! component a type does not set read as 0, not as whatever the allocation left there
-    ! (-finit-derived does not reach allocatable arrays of this type).
+  !> The values of a wall record (301-305): one row per such record, in the order of the records (domain%bcw, the row
+  !> bc%aux). Each wall type reads only its own subset: the default 0 makes a component a type does not set read as 0,
+  !> not as whatever the allocation left there (-finit-derived does not reach allocatable arrays of this type).
+  !> BCtime: the time table of a 301/302 record whose line names a file; it gives qw / Tw at the time of each stage
+  type :: bc_wall_type
     real(R8) :: qw = 0d0, Tw = 0d0, hconv = 0d0, qrad = 0d0, Tref = 0d0, eps = 0d0
+    type(time_series_type) :: BCtime
+  end type bc_wall_type
+
+  !> The values of a block connection (101; a periodic face 201 is one): one row per such record (domain%bcc, the row
+  !> bc%aux). chig: the ghost chi stencil (nsub), allocated and zeroed under pyrolysis (Setup_BC), filled by
+  !> Fill_Ghost_chi, read by Connection_Fluxes. q_if, qm_if, qh_if: TEST ONLY dump of the face, the conduction flux
+  !> BC_Connection put into the residual and (type 2) the Darcy mass and enthalpy fluxes of the face, written to
+  !> interface-flux.txt
+  type :: bc_conn_type
+    real(R8), allocatable :: chig(:)
+    real(R8) :: q_if = 0d0, qm_if = 0d0, qh_if = 0d0
+  end type bc_conn_type
+
+  !> The donors of a chimera face (102; 104, a coupled wall whose donors are cells of the other solver): one row per
+  !> such record (domain%bch, the row bc%aux). ni: the donors of the first and of the second ghost cell;
+  !> donorID(c,1:4): the block and the cell of donor c; volume_fraction(c): its weight
+  type :: bc_chim_type
+    integer               :: ni(2) = 0
+    integer, allocatable  :: donorID(:,:)
+    real(R8), allocatable :: volume_fraction(:)
+  end type bc_chim_type
+
+  !> The values and the state of an ablating wall (306; 307, the coupled one): one row per such record (domain%bca,
+  !> the row bc%aux)
+  type :: bc_abl_type
+    ! Ablating wall 306. Line 2 of bc.txt: lambda, T_inf
+    ! and the two INPUT/ files (the B' table, registry index ibprime, 0 for
+    ! none; the env table). The current env values are set once per step by
+    ! Ablation_Update_Env (the env p_w goes into the record's pw); then the state of
+    ! the last converged surface energy balance: T_w (also in the record's Tw_face, which
+    ! the type-2 open-face gas enthalpy reads), the conduction flux, the
+    ! recession rate, the char mass flux, B' = B'_pg + B'_ch, the recession,
+    ! the blowing correction beta (the Picard start of the next solve) and the
+    ! B'_pg of the last chem = 1 solve (the fractional-chem rule); seb(1:8) =
+    ! conduction, convection, pyrolysis-gas advection, char advection,
+    ! alpha q_rad, eps sigma T_inf^4, -eps sigma T_w^4, residual F (seb.txt).
+    real(R8) :: lambda = 0d0, Tinf = 0d0, rhoeUeCH0 = 0d0, hr = 0d0, qrad_env = 0d0, hconv_env = 0d0, &
+                Tedge = 0d0, chem = 0d0
+    real(R8) :: Tw_prev = 0d0, qw_last = 0d0, sdot = 0d0, mdot_ch = 0d0, Bprime = 0d0, s_total = 0d0
+    real(R8) :: seb(8) = 0d0, beta = 1d0, hw = 0d0, Bpg = 0d0, Bch = 0d0, Bpg_lag = 0d0
+    integer  :: seb_iter = 0, ibprime = 0, nclamp(4) = 0
+    type(time_table_t) :: env
+    ! Coupled ablating wall 307: line 2 is the 103
+    ! connectivity record, T_inf and the B' table (lambda = 0: the CFD's
+    ! coefficient is already blown); env_now = p_w, rhoeUeCH, h_r, q_rad of
+    ! the exchange, written by hydra before every FUSS step (standalone: by
+    ! the TEST ONLY [FUSS-Ablation] coupled-env-file); p_w = 0 = never written
+    real(R8) :: env_now(4) = 0d0
+    ! time-scheme = tr-bdf2, a 307 face: its last two exchange values p_w, their times and how many it holds (the
+    ! wall value of the step's middle state is taken from them; restarted with the face's state)
+    real(R8) :: pwh(2) = 0d0, twh(2) = 0d0
+    integer  :: nwh = 0
+  end type bc_abl_type
+
+  type, extends(bc_type) :: FUSS_bc_type
+    ! The row of this record in the table of its code, 0 when the code has none. The values that only the records of
+    ! some codes use are kept in tables beside the records (FUSS_domain_type: bcw, bcc, bch, bca). The rows of
+    ! the tables are numbered in one sequence, so that a row of one table is outside the bounds of every other one
+    integer  :: aux = 0
+    ! time-scheme = tr-bdf2: the row of an open face in the table of the step's wall values (domain%bctr), 0 for a
+    ! record that is not an open face and in every other run
+    integer  :: tro = 0
     ! Darcy closure: pw the Dirichlet gas pressure
     ! of an open face (the optional 4th real of a 303/305 line, else p-wall),
     ! mdot_pg / edot_pg the gas mass [kg/m2/s] and enthalpy [W/m2] fluxes
@@ -133,46 +189,16 @@ module FUSS_Advanced_Types_m
     ! file until Setup_Periodic. Every value of the record is that of a 101: only the positions of the cells of the
     ! other face are moved by the motion of the pair (the ghost nodes, the ghost centre and its neighbours)
     integer  :: per = 0
-    type(time_series_type) :: BCtime
-    ! Ablating wall 306. Line 2 of bc.txt: lambda, T_inf
-    ! and the two INPUT/ files (the B' table, registry index ibprime, 0 for
-    ! none; the env table). The current env values are set once per step by
-    ! Ablation_Update_Env (the env p_w goes into pw above); then the state of
-    ! the last converged surface energy balance: T_w (also in Tw_face, which
-    ! the type-2 open-face gas enthalpy reads), the conduction flux, the
-    ! recession rate, the char mass flux, B' = B'_pg + B'_ch, the recession,
-    ! the blowing correction beta (the Picard start of the next solve) and the
-    ! B'_pg of the last chem = 1 solve (the fractional-chem rule); seb(1:8) =
-    ! conduction, convection, pyrolysis-gas advection, char advection,
-    ! alpha q_rad, eps sigma T_inf^4, -eps sigma T_w^4, residual F (seb.txt).
-    real(R8) :: lambda = 0d0, Tinf = 0d0, rhoeUeCH0 = 0d0, hr = 0d0, qrad_env = 0d0, hconv_env = 0d0, &
-                Tedge = 0d0, chem = 0d0
-    real(R8) :: Tw_prev = 0d0, qw_last = 0d0, sdot = 0d0, mdot_ch = 0d0, Bprime = 0d0, s_total = 0d0
-    real(R8) :: seb(8) = 0d0, beta = 1d0, hw = 0d0, Bpg = 0d0, Bch = 0d0, Bpg_lag = 0d0
-    integer  :: seb_iter = 0, ibprime = 0, nclamp(4) = 0
-    type(time_table_t) :: env
-    ! Coupled ablating wall 307: line 2 is the 103
-    ! connectivity record, T_inf and the B' table (lambda = 0: the CFD's
-    ! coefficient is already blown); env_now = p_w, rhoeUeCH, h_r, q_rad of
-    ! the exchange, written by hydra before every FUSS step (standalone: by
-    ! the TEST ONLY [FUSS-Ablation] coupled-env-file); p_w = 0 = never written
-    real(R8) :: env_now(4) = 0d0
-    ! TEST ONLY dump of a 101 face: the conduction
-    ! flux BC_Connection put into the residual, and (type 2) the Darcy mass
-    ! and enthalpy fluxes of the face, written to interface-flux.txt
-    real(R8) :: q_if = 0d0, qm_if = 0d0, qh_if = 0d0
   end type FUSS_bc_type
 
-  !> time-scheme = tr-bdf2: the per-face values of the pressure step, one row per boundary record at the record's
-  !> index (domain%bctr(i) beside domain%bc(i)), allocated only when the tr-bdf2 step runs (obj_darcy%trbdf2:
-  !> time-scheme = tr-bdf2 without quasi-steady; Allocate_BC), so that it costs no memory per record otherwise.
-  !> An open face's wall value and wall tensor of the step's three states n, gamma, n+1 (qst, gw), its b-weighted
-  !> inflow over the step [kg/s] (mbar); a 101 record's b-weighted halves of the face flow (aif: this cell's Gamma,
-  !> the neighbour's); a 307 face's last two exchange values, their times and how many it holds (pwh, twh, nwh).
-  !> The allocation gives every row these default values
+  !> time-scheme = tr-bdf2: the values of the pressure step of an open face (Darcy_Is_Open: 306, 307 and the codes of
+  !> open-bc-types), one row per such record (domain%bctr, the row bc%tro), allocated only when the tr-bdf2 step runs
+  !> (obj_darcy%trbdf2: time-scheme = tr-bdf2 without quasi-steady; Setup_BC), so that it costs no memory otherwise.
+  !> The face's wall value and wall tensor of the step's three states n, gamma, n+1 (qst, gw) and its b-weighted
+  !> inflow over the step [kg/s] (mbar). The allocation gives every row these default values. The step's values of a
+  !> 101 record are in domain%bcaif, those of a 307 face (pwh, twh, nwh) in its row of the ablating walls' table
   type :: FUSS_bc_tr_type
-    real(R8) :: qst(3) = 0d0, gw(9,3) = 0d0, mbar = 0d0, aif(2) = 0d0, pwh(2) = 0d0, twh(2) = 0d0
-    integer  :: nwh = 0
+    real(R8) :: qst(3) = 0d0, gw(9,3) = 0d0, mbar = 0d0
   end type FUSS_bc_tr_type
 
   !> A null face (type 0 in bc.txt: a face of a direction a 2-D mesh does not resolve) kept apart from the records:
@@ -207,9 +233,24 @@ module FUSS_Advanced_Types_m
     integer, dimension(:,:), allocatable             :: n_bf             ! Number of bc elements per faces per block
     type(FUSS_block_type), dimension(:), allocatable :: blk              ! Allocatable block type
     type(FUSS_bc_type),    dimension(:), allocatable :: bc               ! Allocatable bc object
+    ! The tables beside the records: the values that only the records of some codes use, one row per such record in
+    ! the order of the records; bc%aux is the row of a record. nrow: the rows of each table, 1 the walls 301-305
+    ! (bcw), 2 the connections 101, 3 the chimera faces 102 and 104, 4 the ablating walls 306 and 307; table t holds
+    ! the rows sum(nrow(1:t-1)) + 1 to sum(nrow(1:t))
+    integer                                          :: nrow(4) = 0
+    type(bc_wall_type),    dimension(:), allocatable :: bcw              ! the walls 301-305
+    type(bc_conn_type),    dimension(:), allocatable :: bcc              ! the connections 101
+    type(bc_chim_type),    dimension(:), allocatable :: bch              ! the chimera faces 102 and 104
+    type(bc_abl_type),     dimension(:), allocatable :: bca              ! the ablating walls 306 and 307
+    ! The ghost gas-pressure stencil of the connections, bcpg(1:6, row) with the rows of bcc, filled by Fill_Ghost_p as
+    ! bc%Tg is by the ghost fill; allocated under the Darcy closure only
+    real(R8), dimension(:,:), allocatable            :: bcpg
+    ! The tr-bdf2 step only: the b-weighted halves of the face flow of the connections over the step, bcaif(1:2, row)
+    ! with the rows of bcc (1 this cell's Gamma, 2 the neighbour's)
+    real(R8), dimension(:,:), allocatable            :: bcaif
     integer                                          :: n_nul = 0        ! the null faces of bc.txt (type 0), kept apart
     type(bc_null_type),    dimension(:), allocatable :: nul              ! from bc: block, cell and face of each
-    type(FUSS_bc_tr_type), dimension(:), allocatable :: bctr             ! the tr-bdf2 step only: per bc record
+    type(FUSS_bc_tr_type), dimension(:), allocatable :: bctr             ! the tr-bdf2 step only: per open face
     type(periodic_pair_type), dimension(:), allocatable :: per           ! Pairs of periodic faces (201), Setup_Periodic
     ! MPI local BC indices (built by build_local_bc_index)
     integer                                          :: n_local_bc = 0

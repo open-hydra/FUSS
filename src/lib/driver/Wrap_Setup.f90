@@ -1120,9 +1120,9 @@ contains
             if ( usable ) usable = x >= 0.5d0 .and. x < size( obj_pyrolysis%mat ) + 0.5d0
             if ( usable ) m = nint( x )
           endif
-          do r = 1, bc%env%nrow
-            v(1) = bc%env%time(r)
-            v(2:8) = bc%env%var(:,r)
+          do r = 1, domain%bca(bc%aux)%env%nrow
+            v(1) = domain%bca(bc%aux)%env%time(r)
+            v(2:8) = domain%bca(bc%aux)%env%var(:,r)
             if ( v(2) <= 0.0d0 .or. v(3) < 0.0d0 .or. v(7) < 0.0d0 .or. v(6) < 0.0d0 .or. v(6) > 1.0d0 &
                  .or. v(8) <= 0.0d0 ) then
               write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': env row ', r, &
@@ -1135,7 +1135,7 @@ contains
                 'without [FUSS-Pyrolysis] (kinematic mode) has no pyrolysis gas and no B'' table: every row needs chem = 0.'
               bad = .true.
             endif
-            if ( v(6) > 0.0d0 .and. bc%ibprime == 0 ) then
+            if ( v(6) > 0.0d0 .and. domain%bca(bc%aux)%ibprime == 0 ) then
               write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': env row ', r, &
                 ' has chem > 0 and the face has no B'' table (none).'
               bad = .true.

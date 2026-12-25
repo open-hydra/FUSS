@@ -12,7 +12,7 @@ block interface (its pinned face 2); block 2 does not move.
 
 The base runs steady with IRS, which a moving mesh refuses, so: time-accurate, no IRS, vnn 0.25 (an earlier version used 0.5), 200 steps, a solution
 output every 50 steps. dump-interface-flux = true writes, at every output, the flux each 101 face put into the
-residual (OUTPUT/interface-flux.txt): the two sides of a face must cancel to round-off when bc%Mg (the neighbour's
+residual (OUTPUT/interface-flux.txt): the two sides of a face must cancel to round-off when bc%Mg1 (the neighbour's
 metric, rebuilt after every move) is current -- verify.py. The red control (run_physics_gates.sh) sets the TEST ONLY
 [FUSS-MeshMotion] skip-bc-metrics-refresh = true on a staged copy; the pairing must then fail.
 

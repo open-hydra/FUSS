@@ -56,20 +56,21 @@ contains
             case (101) ! block connection: the share of the flux of the face that its owner left in this cell (Connection_Fluxes)
               domain % blk(Bm) % R(Im,Jm,Km) = domain % blk(Bm) % R(Im,Jm,Km) + domain % bc(i) % Fc
               ! TEST ONLY interface-flux.txt: the heat into the cell, the opposite of its residual share
-              domain % bc(i) % q_if = - domain % bc(i) % Fc
+              domain % bcc(domain % bc(i) % aux) % q_if = - domain % bc(i) % Fc
 
             case (102) ! chimera: two-sided balance with the cell metric and the ghost metric
-              call BC_Connection ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i) % Mg(1), &
+              call BC_Connection ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i) % Mg1, &
                                    domain % bc(i) % Tg , domain % bc(i) % matIDg )
 
             ! 300 (symmetry) and 0 (null): no flux across the face
 
             case (301:305) ! walls: heat flux (301), temperature (302), convection (303), radiation (304, 305)
-              call BC_Wall ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i) )
+              call BC_Wall ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), domain % bcw(domain % bc(i) % aux) )
 
             case (306, 307) ! wall: ablating, surface energy balance with the B' table and the env
                             ! table (307: the env of the hydra exchange, lambda = 0)
-              call BC_Wall_Ablating ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), Ovar, count_clamps )
+              call BC_Wall_Ablating ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), &
+                                      domain % bca(domain % bc(i) % aux), Ovar, count_clamps )
               domain % bc(i) % Tw_face = Ovar(1)
             
             case(103,104) ! Multi-Solver Coupling (104 = with chimera)

@@ -131,7 +131,7 @@ contains
                                 ! which runs at the stage times inside a time-accurate step
     logical, intent(in), optional :: setup
     ! Local
-    integer  :: i
+    integer  :: i, ia
     real(R8) :: v(7)
     logical  :: at_setup, early
 
@@ -142,16 +142,17 @@ contains
 #ifdef USE_MPI
       if ( mpi_size_ > 1 .and. .not. is_local_block( domain%bc(i)%b ) ) cycle
 #endif
+      ia = domain%bc(i)%aux   ! the record's row of the ablating walls' table (read below for 306 and 307 only)
       select case ( domain%bc(i)%type )
         case (306)
-          v = domain%bc(i)%env%eval( t )
+          v = domain%bca(ia)%env%eval( t )
           domain%bc(i)%pw        = v(1)
-          domain%bc(i)%rhoeUeCH0 = v(2)
-          domain%bc(i)%hr        = v(3)
-          domain%bc(i)%qrad_env  = v(4)
-          domain%bc(i)%chem      = v(5)
-          domain%bc(i)%hconv_env = v(6)
-          domain%bc(i)%Tedge     = v(7)
+          domain%bca(ia)%rhoeUeCH0 = v(2)
+          domain%bca(ia)%hr        = v(3)
+          domain%bca(ia)%qrad_env  = v(4)
+          domain%bca(ia)%chem      = v(5)
+          domain%bca(ia)%hconv_env = v(6)
+          domain%bca(ia)%Tedge     = v(7)
         case (307)
           early = .false.
 #ifdef USE_MPI
@@ -159,15 +160,15 @@ contains
           ! of the face's block only
           if ( mpi_size_ == 1 .or. is_local_block( domain%bc(i)%b ) ) then
 #endif
-          if ( coupled_env%nrow > 0 ) domain%bc(i)%env_now = coupled_env%eval( t )
+          if ( coupled_env%nrow > 0 ) domain%bca(ia)%env_now = coupled_env%eval( t )
           if ( allocated(env_face) ) then
-            domain%bc(i)%env_now = env_face(i)%eval( t )
+            domain%bca(ia)%env_now = env_face(i)%eval( t )
             early = env_face(i)%var(1,1) == 0.0d0 .and. t < env_face(i)%time(2)
           endif
 #ifdef USE_MPI
           endif
 #endif
-          if ( early .or. .not. ( domain%bc(i)%env_now(1) > 0.0d0 ) ) then
+          if ( early .or. .not. ( domain%bca(ia)%env_now(1) > 0.0d0 ) ) then
             if ( at_setup ) cycle
             write(*,'(A,I0,A)') ' [ERROR] coupled ablating wall (307), bc.txt record ', domain%bc(i)%rec, &
               ': no exchange values (p_w = 0) at this step.'
@@ -180,13 +181,13 @@ contains
             endif
             call fuss_abort ( 1 )
           endif
-          domain%bc(i)%pw        = domain%bc(i)%env_now(1)
-          domain%bc(i)%rhoeUeCH0 = domain%bc(i)%env_now(2)
-          domain%bc(i)%hr        = domain%bc(i)%env_now(3)
-          domain%bc(i)%qrad_env  = domain%bc(i)%env_now(4)
-          domain%bc(i)%chem      = 1.0d0
-          domain%bc(i)%hconv_env = 0.0d0
-          domain%bc(i)%Tedge     = domain%bc(i)%Tinf
+          domain%bc(i)%pw        = domain%bca(ia)%env_now(1)
+          domain%bca(ia)%rhoeUeCH0 = domain%bca(ia)%env_now(2)
+          domain%bca(ia)%hr        = domain%bca(ia)%env_now(3)
+          domain%bca(ia)%qrad_env  = domain%bca(ia)%env_now(4)
+          domain%bca(ia)%chem      = 1.0d0
+          domain%bca(ia)%hconv_env = 0.0d0
+          domain%bca(ia)%Tedge     = domain%bca(ia)%Tinf
       end select
     enddo
 
@@ -207,7 +208,7 @@ contains
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     ! Local
-    integer :: i
+    integer :: i, ia
 
     if ( .not. obj_ablation%enabled ) return
     do i = 1, domain%nbound
@@ -215,9 +216,10 @@ contains
 #ifdef USE_MPI
       if ( mpi_size_ > 1 .and. .not. is_local_block( domain%bc(i)%b ) ) cycle
 #endif
-      domain%bc(i)%rhoeUeCH0 = domain%bc(i)%env_now(2)
-      domain%bc(i)%hr        = domain%bc(i)%env_now(3)
-      domain%bc(i)%qrad_env  = domain%bc(i)%env_now(4)
+      ia = domain%bc(i)%aux
+      domain%bca(ia)%rhoeUeCH0 = domain%bca(ia)%env_now(2)
+      domain%bca(ia)%hr        = domain%bca(ia)%env_now(3)
+      domain%bca(ia)%qrad_env  = domain%bca(ia)%env_now(4)
     enddo
 
   end subroutine Ablation_Stage_Env
@@ -237,7 +239,7 @@ contains
     logical,                intent(in)    :: newrun
     ! Local
     character(len=512) :: file, line
-    integer  :: u, ios, ln, i, b, ii, jj, kk, f, nrows, nval, q
+    integer  :: u, ios, ln, i, b, ii, jj, kk, f, nrows, nval, q, ia
     real(R8) :: v(5), vh(5)
     logical  :: blocks, nohist, behist
     character(len=4), parameter :: hname(5) = [ 'nwh ', 'pw_1', 'pw_2', 't_1 ', 't_2 ' ]
@@ -299,11 +301,12 @@ contains
       if ( i > domain%nbound ) call Fail( 'no 306 or 307 face of bc.txt matches this row' )
       if ( seen(i) ) call Fail( 'a second row for the same face' )
       seen(i) = .true.
-      domain%bc(i)%s_total = v(1)
-      domain%bc(i)%Tw_prev = v(2)
-      domain%bc(i)%sdot    = v(3)
-      domain%bc(i)%beta    = v(4)
-      domain%bc(i)%Bpg_lag = v(5)
+      ia = domain%bc(i)%aux
+      domain%bca(ia)%s_total = v(1)
+      domain%bca(ia)%Tw_prev = v(2)
+      domain%bca(ia)%sdot    = v(3)
+      domain%bca(ia)%beta    = v(4)
+      domain%bca(ia)%Bpg_lag = v(5)
       domain%bc(i)%Tw_face = v(2)
       ! a 307 row holds the ten values, or fifteen with the exchange history nwh pw_1 pw_2 t_1 t_2 that
       ! time-scheme = tr-bdf2 writes; time-scheme = tr-bdf2 reads it (a row without it, of a backward-euler run: none,
@@ -326,10 +329,10 @@ contains
             enddo
             if ( vh(1) /= 0.0d0 .and. vh(1) /= 1.0d0 .and. vh(1) /= 2.0d0 ) &
               call Fail( 'nwh, the count of the tr-bdf2 exchange history, is not 0, 1 or 2' )
-            domain%bctr(i)%nwh = nint( vh(1) )
-            domain%bctr(i)%pwh = vh(2:3) ; domain%bctr(i)%twh = vh(4:5)
+            domain%bca(ia)%nwh = nint( vh(1) )
+            domain%bca(ia)%pwh = vh(2:3) ; domain%bca(ia)%twh = vh(4:5)
           else
-            domain%bctr(i)%nwh = 0
+            domain%bca(ia)%nwh = 0
             nohist = .true.
           endif
         endif
@@ -565,11 +568,11 @@ contains
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
       n = n + 1
-      associate ( bc => domain%bc(i) )
+      associate ( bc => domain%bc(i), ab => domain%bca(domain%bc(i)%aux) )
         if ( is_local_block(bc%b) ) tc(n) = domain%blk(bc%b)%T(bc%i,bc%j,bc%k)
         write(u,'(ES24.16,5I8,10ES24.16,5I8,8ES24.16)') domain%time, bc%b, bc%i, bc%j, bc%k, bc%f, &
-          bc%Tw_prev, tc(n), bc%beta, bc%Bpg, bc%Bch, bc%hw, bc%rhoeUeCH0, bc%hr, &
-          bc%mdot_pg, bc%mdot_ch, bc%seb_iter, bc%nclamp, bc%seb
+          ab%Tw_prev, tc(n), ab%beta, ab%Bpg, ab%Bch, ab%hw, ab%rhoeUeCH0, ab%hr, &
+          bc%mdot_pg, ab%mdot_ch, ab%seb_iter, ab%nclamp, ab%seb
       end associate
     enddo
     close(u)
@@ -589,13 +592,13 @@ contains
     write(u,'(A,ES24.16)') '# min-thickness ', min_thick
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
-      associate ( bc => domain%bc(i) )
+      associate ( bc => domain%bc(i), ab => domain%bca(domain%bc(i)%aux) )
         if ( obj_darcy%trbdf2 .and. bc%type == 307 ) then
           ! the exchange history of the face (nwh pw_1 pw_2 t_1 t_2) for a continuous restart
-          write(u,'(5I8,10ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, bc%s_total, bc%Tw_prev, bc%sdot, bc%beta, bc%Bpg_lag, &
-            real(domain%bctr(i)%nwh, R8), domain%bctr(i)%pwh, domain%bctr(i)%twh
+          write(u,'(5I8,10ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, ab%s_total, ab%Tw_prev, ab%sdot, ab%beta, ab%Bpg_lag, &
+            real(ab%nwh, R8), ab%pwh, ab%twh
         else
-          write(u,'(5I8,5ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, bc%s_total, bc%Tw_prev, bc%sdot, bc%beta, bc%Bpg_lag
+          write(u,'(5I8,5ES24.16)') bc%b, bc%i, bc%j, bc%k, bc%f, ab%s_total, ab%Tw_prev, ab%sdot, ab%beta, ab%Bpg_lag
         endif
       end associate
     enddo
@@ -782,7 +785,7 @@ contains
     type(FUSS_domain_type), intent(inout) :: domain
     real(R8),               intent(in)    :: dt
     ! Local
-    integer  :: i, b, n, q, r, dr, fi, fj, fk, inc(4), nb_idx(3)
+    integer  :: i, b, n, q, r, dr, fi, fj, fk, inc(4), nb_idx(3), ia
     real(R8) :: A, sum_a, sum_as, sdn, nrm(3), e(3), xs(3), cosang, disp(3), L
     real(R8), allocatable :: sdn_n(:)
 #ifdef USE_MPI
@@ -799,8 +802,9 @@ contains
     ! the recession rates (TEST ONLY override) and the recession so far
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 306 ) cycle
-      if ( obj_ablation%sdot_override >= 0.0d0 ) domain%bc(i)%sdot = obj_ablation%sdot_override
-      domain%bc(i)%s_total = domain%bc(i)%s_total + domain%bc(i)%sdot * dt
+      ia = domain%bc(i)%aux
+      if ( obj_ablation%sdot_override >= 0.0d0 ) domain%bca(ia)%sdot = obj_ablation%sdot_override
+      domain%bca(ia)%s_total = domain%bca(ia)%s_total + domain%bca(ia)%sdot * dt
     enddo
 
     do b = 1, domain%nb
@@ -820,7 +824,7 @@ contains
           call Face_Index ( bc%f, dr, bc%i, bc%j, bc%k, fi, fj, fk )
           A = domain%blk(bc%b)%dir(dr)%f(fi,fj,fk)%A
           sum_a  = sum_a  + A
-          sum_as = sum_as + A * bc%sdot
+          sum_as = sum_as + A * domain%bca(bc%aux)%sdot
         end associate
       enddo
       sdn_n(n) = sum_as / sum_a
@@ -937,7 +941,7 @@ contains
         n = n + 1
         if ( .not. is_local_block(b) ) cycle
         call Face_Index ( domain%bc(i)%f, dr, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, fi, fj, fk )
-        v(o+1)   = domain%bc(i)%sdot
+        v(o+1)   = domain%bca(domain%bc(i)%aux)%sdot
         v(o+2)   = domain%blk(b)%dir(dr)%f(fi,fj,fk)%A
         v(o+3:o+5) = domain%blk(b)%dir(dr)%f(fi,fj,fk)%N
       enddo
@@ -951,7 +955,7 @@ contains
       b = domain%bc(i)%b
       if ( is_local_block(b) ) cycle
       call Face_Index ( domain%bc(i)%f, dr, domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k, fi, fj, fk )
-      domain%bc(i)%sdot = v(o+1)
+      domain%bca(domain%bc(i)%aux)%sdot = v(o+1)
       domain%blk(b)%dir(dr)%f(fi,fj,fk)%A = v(o+2)
       domain%blk(b)%dir(dr)%f(fi,fj,fk)%N = v(o+3:o+5)
     enddo
@@ -962,7 +966,7 @@ contains
   !> The state of every 306 / 307 face (nv = 25 values) and the TEST ONLY 101 interface
   !> fluxes (3 values) from the rank that owns the face's block to root, for root's
   !> seb.txt, bc306-state.dat and interface-flux.txt. Exact copies,
-  !> unpacked into root's bc entries of the other ranks' blocks. Collective. The buffer
+  !> unpacked into root's records and table rows of the other ranks' blocks. Collective. The buffer
   !> holds the records of the output only (306 and 307, or 101), in bc order.
   !> With the faces' state, the temperature of each face's cell too: into tc on root, one entry per 306 / 307
   !> record in bc order (root holds no temperature of the other ranks' blocks).
@@ -1007,12 +1011,14 @@ contains
         if ( .not. is_local_block(b) ) cycle
         associate ( bc => domain%bc(i) )
           if ( which == 1 ) then
-            v(o+1:o+25) = [ bc%Tw_prev, bc%beta, bc%Bpg, bc%Bch, bc%hw, bc%mdot_pg, bc%mdot_ch, real(bc%seb_iter, R8), &
-                            real(bc%nclamp, R8), bc%seb, bc%Bpg_lag, bc%sdot, bc%s_total, bc%rhoeUeCH0, bc%hr ]
-            if ( obj_darcy%trbdf2 ) v(o+26:o+30) = [ real(domain%bctr(i)%nwh, R8), domain%bctr(i)%pwh, domain%bctr(i)%twh ]
+            associate ( ab => domain%bca(bc%aux) )
+              v(o+1:o+25) = [ ab%Tw_prev, ab%beta, ab%Bpg, ab%Bch, ab%hw, bc%mdot_pg, ab%mdot_ch, real(ab%seb_iter, R8), &
+                              real(ab%nclamp, R8), ab%seb, ab%Bpg_lag, ab%sdot, ab%s_total, ab%rhoeUeCH0, ab%hr ]
+              if ( obj_darcy%trbdf2 ) v(o+26:o+30) = [ real(ab%nwh, R8), ab%pwh, ab%twh ]
+            end associate
             v(o+nv) = domain%blk(b)%T(bc%i,bc%j,bc%k)
           else
-            v(o+1:o+3) = [ bc%q_if, bc%qm_if, bc%qh_if ]
+            v(o+1:o+3) = [ domain%bcc(bc%aux)%q_if, domain%bcc(bc%aux)%qm_if, domain%bcc(bc%aux)%qh_if ]
           endif
         end associate
       enddo
@@ -1028,15 +1034,17 @@ contains
         if ( is_local_block( domain%bc(i)%b ) ) cycle
         associate ( bc => domain%bc(i) )
           if ( which == 1 ) then
-            bc%Tw_prev = v(o+1) ; bc%beta = v(o+2) ; bc%Bpg = v(o+3) ; bc%Bch = v(o+4) ; bc%hw = v(o+5)
-            bc%mdot_pg = v(o+6) ; bc%mdot_ch = v(o+7) ; bc%seb_iter = nint(v(o+8)) ; bc%nclamp = nint(v(o+9:o+12))
-            bc%seb = v(o+13:o+20) ; bc%Bpg_lag = v(o+21) ; bc%sdot = v(o+22) ; bc%s_total = v(o+23)
-            bc%rhoeUeCH0 = v(o+24) ; bc%hr = v(o+25)          ! the env values seb.txt prints (Ablation_Update_Env)
-            if ( obj_darcy%trbdf2 ) then
-              domain%bctr(i)%nwh = nint(v(o+26)) ; domain%bctr(i)%pwh = v(o+27:o+28) ; domain%bctr(i)%twh = v(o+29:o+30)
-            endif
+            associate ( ab => domain%bca(bc%aux) )
+              ab%Tw_prev = v(o+1) ; ab%beta = v(o+2) ; ab%Bpg = v(o+3) ; ab%Bch = v(o+4) ; ab%hw = v(o+5)
+              bc%mdot_pg = v(o+6) ; ab%mdot_ch = v(o+7) ; ab%seb_iter = nint(v(o+8)) ; ab%nclamp = nint(v(o+9:o+12))
+              ab%seb = v(o+13:o+20) ; ab%Bpg_lag = v(o+21) ; ab%sdot = v(o+22) ; ab%s_total = v(o+23)
+              ab%rhoeUeCH0 = v(o+24) ; ab%hr = v(o+25)        ! the env values seb.txt prints (Ablation_Update_Env)
+              if ( obj_darcy%trbdf2 ) then
+                ab%nwh = nint(v(o+26)) ; ab%pwh = v(o+27:o+28) ; ab%twh = v(o+29:o+30)
+              endif
+            end associate
           else
-            bc%q_if = v(o+1) ; bc%qm_if = v(o+2) ; bc%qh_if = v(o+3)
+            domain%bcc(bc%aux)%q_if = v(o+1) ; domain%bcc(bc%aux)%qm_if = v(o+2) ; domain%bcc(bc%aux)%qh_if = v(o+3)
           endif
         end associate
       enddo
@@ -1292,7 +1300,7 @@ contains
       if ( domain%bc(i)%type /= 101 ) cycle
       associate ( bc => domain%bc(i) )
         write(u,'(ES24.16,10I8,3ES24.16)') domain%time, bc%b, bc%i, bc%j, bc%k, bc%f, bc%bs, bc%is, bc%js, bc%ks, &
-          bc%fs, bc%q_if, bc%qm_if, bc%qh_if
+          bc%fs, domain%bcc(bc%aux)%q_if, domain%bcc(bc%aux)%qm_if, domain%bcc(bc%aux)%qh_if
       end associate
     enddo
     close( u )

@@ -6,8 +6,8 @@ blocks of 25 × 2 cells along x. Block 4 holds the two 307 faces. Equal blocks g
 (`partition_blocks`, greedy on the least load), so the faces live on rank 3 at four ranks and on rank 1 at two.
 
 This is hydra's contract for a split coupled run, with FUSS standalone. hydra writes a 307 face's exchange values
-(`bc%env_now`) on the rank of the face's block only, and the TEST ONLY table is read the same
-way. The run therefore needs the following:
+(`env_now` of the face's row in `domain%bca`) on the rank of the face's block only, and the TEST ONLY table is read the
+same way. The run therefore needs the following:
 - `Ablation_Update_Env` skips the faces of another rank's blocks. Without the skip, ranks 0 to 2 stop at the first
   step: "no exchange values (p_w = 0)".
 - root's `seb.txt` gets the faces' rhoeUeCH0 and h_r from their rank, among the 25 values per face of

@@ -396,7 +396,7 @@ contains
     ! Initialise everything.
     !
     ! Setup_Metrics fills only the INTERIOR cells 1..n of vol/M/dl (ghost-cell
-    ! metrics are stored separately in bc%Mg/dlg/volg), so the ghost entries of
+    ! metric is stored separately in bc%Mg1), so the ghost entries of
     ! these arrays were previously left as whatever the allocator handed back.
     ! That was observable: adding fields to this derived type -- which shifts the
     ! heap layout and therefore the garbage -- changed the results of 254 of 262
@@ -567,10 +567,10 @@ contains
     mask = .false.
     do i = 1, domain%nbound
       if (domain%bc(i)%type /= 102) cycle
-      if (.not. allocated(domain%bc(i)%donorID)) cycle
+      if (.not. allocated(domain%bch(domain%bc(i)%aux)%donorID)) cycle
       if (.not. Owns(domain%bc(i)%b)) cycle
-      do c = 1, size(domain%bc(i)%donorID, 1)
-        b = domain%bc(i)%donorID(c, 1)
+      do c = 1, size(domain%bch(domain%bc(i)%aux)%donorID, 1)
+        b = domain%bch(domain%bc(i)%aux)%donorID(c, 1)
         if (b < 1 .or. b > domain%nb) cycle
         if (.not. Owns(b)) mask(b) = .true.
       end do

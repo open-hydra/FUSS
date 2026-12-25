@@ -191,7 +191,7 @@ program shared_step_check
     associate ( bc => simulation%domain(1) % bc(b1) )
       if (bc%type /= 306 .and. bc%type /= 307) cycle
       if (.not. is_local_block(bc%b)) cycle
-      tw0(b1) = bc%Tw_prev
+      tw0(b1) = simulation%domain(1) % bca(bc%aux) % Tw_prev
       if (.not. (tw0(b1) > 0._R8)) tw0(b1) = simulation%domain(1) % blk(bc%b) % T(bc%i, bc%j, bc%k)
     end associate
   enddo
@@ -283,15 +283,18 @@ contains
     associate ( d => simulation%domain(1) )
       if (.not. allocated(env_keep)) allocate ( env_keep(4, d % nbound) )
       do i = 1, d % nbound
-        env_keep(:,i) = d % bc(i) % env_now
+        if (d % bc(i) % type /= 306 .and. d % bc(i) % type /= 307) cycle   ! the records with exchange values
+        env_keep(:,i) = d % bca(d % bc(i) % aux) % env_now
         if (perturb .and. d % bc(i) % type == 307 .and. nretry > 0) &
-          d % bc(i) % env_now(2:4) = [ 1.1_R8 * env_keep(2,i), 1.05_R8 * env_keep(3,i), env_keep(4,i) + 1._R8 ]
+          d % bca(d % bc(i) % aux) % env_now(2:4) = [ 1.1_R8 * env_keep(2,i), 1.05_R8 * env_keep(3,i), &
+                                                      env_keep(4,i) + 1._R8 ]
       enddo
       nrec0 = nrec
       call Shared_Step_Stage_Open ( simulation%domain, k, Record )
       do r = 1, nretry
         do i = 1, d % nbound
-          d % bc(i) % env_now = env_keep(:,i)
+          if (d % bc(i) % type /= 306 .and. d % bc(i) % type /= 307) cycle
+          d % bca(d % bc(i) % aux) % env_now = env_keep(:,i)
         enddo
         nrec = nrec0
         call Shared_Step_Stage_Retry ( simulation%domain, k, Record )
@@ -415,7 +418,7 @@ contains
         if (simulation%domain(1) % bc(i) % type /= 306 .and. simulation%domain(1) % bc(i) % type /= 307) cycle
         if (.not. is_local_block(simulation%domain(1) % bc(i) % b)) cycle
         nloc = nloc + 1._R8
-        if (simulation%domain(1) % bc(i) % Tw_prev /= tw0(i)) ploc = ploc + 1._R8
+        if (simulation%domain(1) % bca(simulation%domain(1) % bc(i) % aux) % Tw_prev /= tw0(i)) ploc = ploc + 1._R8
       enddo
       call mpi_allreduce_sum_r8 ( nloc, nglob )
       call mpi_allreduce_sum_r8 ( ploc, pglob )
@@ -425,7 +428,7 @@ contains
         if (simulation%domain(1) % bc(i) % type /= 307) cycle
         if (.not. is_local_block(simulation%domain(1) % bc(i) % b)) cycle
         nloc = nloc + 1._R8
-        if (simulation%domain(1) % bc(i) % env_now(1) > 0._R8) ploc = ploc + 1._R8
+        if (simulation%domain(1) % bca(simulation%domain(1) % bc(i) % aux) % env_now(1) > 0._R8) ploc = ploc + 1._R8
       enddo
       call mpi_allreduce_sum_r8 ( nloc, nglob )
       call mpi_allreduce_sum_r8 ( ploc, pglob )
@@ -437,6 +440,7 @@ contains
   subroutine Dump_State ( istep )
     integer, intent(in) :: istep
     integer :: b, i, j, kk, m
+    real(R8) :: ab5(5)
     associate ( d => simulation%domain(1) )
       write(ust) istep, d % time, d % iter, obj_sim_param%TODO, obj_sim_param%residuotot, nrec, wall_newton_capped
       m = min(nrec, MAXREC)
@@ -465,8 +469,14 @@ contains
       ! writes it)
       do i = 1, d % nbound
         if (.not. is_local_block(d % bc(i) % b)) cycle
-        write(ust) d % bc(i) % Tw_prev, d % bc(i) % qw_last, d % bc(i) % sdot, d % bc(i) % mdot_pg, d % bc(i) % edot_pg, &
-                   d % bc(i) % Tw_face, d % bc(i) % beta, d % bc(i) % rhoeUeCH0, d % bc(i) % pw
+        ! Tw_prev, qw_last, sdot, beta, rhoeUeCH0 of the record's row of the ablating walls' table; a record without
+        ! such a row writes the default values of a row, so that the record of a step keeps one layout
+        ab5 = [ 0._R8, 0._R8, 0._R8, 1._R8, 0._R8 ]
+        if (d % bc(i) % type == 306 .or. d % bc(i) % type == 307) &
+          ab5 = [ d % bca(d % bc(i) % aux) % Tw_prev, d % bca(d % bc(i) % aux) % qw_last, d % bca(d % bc(i) % aux) % sdot, &
+                  d % bca(d % bc(i) % aux) % beta, d % bca(d % bc(i) % aux) % rhoeUeCH0 ]
+        write(ust) ab5(1), ab5(2), ab5(3), d % bc(i) % mdot_pg, d % bc(i) % edot_pg, &
+                   d % bc(i) % Tw_face, ab5(4), ab5(5), d % bc(i) % pw
       enddo
     end associate
   end subroutine Dump_State
@@ -560,7 +570,7 @@ contains
     integer :: q
     do q = 1, nf_d
       if (.not. is_local_block(simulation%domain(1) % bc(f_bc(q)) % b)) cycle
-      simulation%domain(1) % bc(f_bc(q)) % env_now = env(1:4, kk, nn, q)
+      simulation%domain(1) % bca(simulation%domain(1) % bc(f_bc(q)) % aux) % env_now = env(1:4, kk, nn, q)
     enddo
   end subroutine Set_Env
 

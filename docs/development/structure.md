@@ -295,6 +295,12 @@ classDiagram
         +n_bf(:,:) : integer
         +blk(:) FUSS_block_type
         +bc(:) FUSS_bc_type
+        +nrow(4) : integer
+        +bcw(:) bc_wall_type
+        +bcc(:) bc_conn_type
+        +bch(:) bc_chim_type
+        +bca(:) bc_abl_type
+        +bcpg(:,:), bcaif(:,:) : real64
         +nul(:) bc_null_type
         +bctr(:) FUSS_bc_tr_type
         +per(:) periodic_pair_type
@@ -314,22 +320,39 @@ classDiagram
     class FUSS_bc_type {
         +b, i, j, k, f, type, rec : integer
         +bs, is, js, ks, fs, d11..d22 : integer
-        +per : integer
-        +Tg, matIDg, Mg
-        +ni, donorID, volume_fraction
+        +per, aux, tro : integer
+        +Tg, matIDg, Mg1
         +ext_flux
-        +qw, Tw, hconv, qrad, Tref, eps
         +pw, mdot_pg, edot_pg : real64
+    }
+    class bc_wall_type {
+        +qw, Tw, hconv, qrad, Tref, eps : real64
+        +BCtime : time_series_type
+    }
+    class bc_conn_type {
+        +chig(:) : real64
+        +q_if, qm_if, qh_if : real64
+    }
+    class bc_chim_type {
+        +ni(2) : integer
+        +donorID(:,:) : integer
+        +volume_fraction(:) : real64
+    }
+    class bc_abl_type {
         +lambda, Tinf, rhoeUeCH0, hr, qrad_env, hconv_env, Tedge, chem : real64
         +Tw_prev, qw_last, sdot, mdot_ch, Bprime, s_total : real64
         +env : time_table_t
         +env_now(4) : real64
-        +BCtime : time_series_type
+        +pwh(2), twh(2) : real64
     }
 
     FUSS_simulation_type "1" --> "levels" FUSS_domain_type : domain
     FUSS_domain_type "1" --> "nb" FUSS_block_type : blk
     FUSS_domain_type "1" --> "nbound" FUSS_bc_type : bc
+    FUSS_domain_type "1" --> "nrow(1)" bc_wall_type : bcw
+    FUSS_domain_type "1" --> "nrow(2)" bc_conn_type : bcc
+    FUSS_domain_type "1" --> "nrow(3)" bc_chim_type : bch
+    FUSS_domain_type "1" --> "nrow(4)" bc_abl_type : bca
     FUSS_domain_type "1" --> "n_nul" bc_null_type : nul
     FUSS_domain_type "1" --> "pairs" periodic_pair_type : per
 ```
@@ -338,6 +361,16 @@ classDiagram
 faces (type 0), in the order of `bc.txt`, and `bc(i)%rec` is the entry's record number in the file (the messages give
 it); `nul(:)` holds the null faces, block, cell and face each, in file order (their ghost cells mirror the cell, and
 nothing else reads them). `n_bf(b, f)` counts the entries of `bc(:)` on face `f` of block `b`.
+
+An entry of `bc(:)` holds what a face of any code has. The values that only the faces of some codes use are rows of
+four tables beside the records, one row per record of those codes, in the order of the records: `bcw(:)` for the walls
+301 to 305 (the values of the data line and the time table of a 301 or 302), `bcc(:)` for the connections (101, and a
+periodic face 201, which is stored as one), `bch(:)` for the chimera faces 102 and 104 (their donors), `bca(:)` for the
+ablating walls 306 and 307 (their values and their state). `bc(i)%aux` is the row of entry `i` in the table of its
+code, 0 for a code without a table (300, 103). The rows of the four tables are numbered in one sequence: table `t` has
+`nrow(t)` rows, from `sum(nrow(1:t-1)) + 1` to `sum(nrow(1:t))`, so that the row of one table lies outside the bounds
+of every other one. `bcpg(1:6, :)`, on the rows of `bcc(:)`, is the ghost gas-pressure stencil of the connections and
+is allocated under `gas-closure = type2` only.
 
 | Array | Bounds | Content |
 |-------|--------|---------|
@@ -356,7 +389,7 @@ nothing else reads them). `n_bf(b, f)` counts the entries of `bc(:)` on face `f`
 | `p_pg`, `eta_prev`, `eta_st`, `T_prev` | `1-gc:n+gc` (`p_pg`) or `1:n` | Gas pressure (restart/output field) and the extrapolation history of the Darcy pressure solve (`gas-closure = type2`) |
 | `u_pg` | `1:n` (3 components) | Cell gas velocity, written for output |
 
-`bctr(:)` is allocated only when the tr-bdf2 pressure step runs (`[FUSS-Darcy] time-scheme = tr-bdf2` without `quasi-steady = true`): one row per entry of `bc(:)`, at the same index, holding the values of the tr-bdf2 pressure step for that face (the wall pressure and conductance tensor of an open face at the step's three states, the step's weighted face flows, a coupled ablating wall's last exchange values).
+`bctr(:)` is allocated only when the tr-bdf2 pressure step runs (`[FUSS-Darcy] time-scheme = tr-bdf2` without `quasi-steady = true`): one row per open face (306, 307 and the codes of `open-bc-types`), `bc(i)%tro` being the row of entry `i` (0 for any other entry, and in every other run), holding the values of the tr-bdf2 pressure step for that face (its wall pressure and conductance tensor at the step's three states and the step's weighted inflow). The two halves of a connection's face flow over the step are `bcaif(1:2, :)` on the rows of `bcc(:)`, allocated with the step only; a coupled ablating wall's last exchange values are in its row of `bca(:)`.
 
 `bc%per` is 0 for a block connection, the index into `domain%per(:)` for a periodic face (201), -1 read from `bc.txt` before `Setup_Periodic` resolves it.
 

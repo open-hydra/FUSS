@@ -104,7 +104,7 @@ contains
 
 
   !> Positions of the cell centres (every block) and the face metrics of the blocks of this rank, for every multigrid
-  !> level (Setup_Metrics calls it with the domain of the level, after the ghost metrics bc%Mg).
+  !> level (Setup_Metrics calls it with the domain of the level, after the ghost metrics bc%Mg1).
   subroutine Setup_Face_Metrics ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Lib_BC_Fluxes_Connection, only: Pair_Connections
@@ -417,12 +417,12 @@ contains
       if ( domain % bc(r) % per > 0 ) xg(:,q) = Periodic_Move ( domain % per(domain % bc(r) % per), xg(:,q) )
     enddo
 
-    ! Face Jacobian: the cells in the order L, R of block b (the ghost metric is that of the ghost cell, bc%Mg(1))
+    ! Face Jacobian: the cells in the order L, R of block b (the ghost metric is that of the ghost cell, bc%Mg1)
     Mc = domain % blk(b) % M(Im,Jm,Km) % c
     if ( mod(Fm,2) == 0 ) then
-      JT = Mean_Edges ( Mc, domain % bc(r) % Mg(1) % c )
+      JT = Mean_Edges ( Mc, domain % bc(r) % Mg1 % c )
     else
-      JT = Mean_Edges ( domain % bc(r) % Mg(1) % c, Mc )
+      JT = Mean_Edges ( domain % bc(r) % Mg1 % c, Mc )
     end if
     do q = 1, 2
       t = tb(q)

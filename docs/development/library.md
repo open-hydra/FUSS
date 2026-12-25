@@ -54,11 +54,12 @@ solved in the primitive variables with implicit residual smoothing. No test runs
 grid level, the one being computed, and take a step of physical time: `Shared_Step_Begin` stops a run that is neither
 time-accurate nor under a time-accurate coupler.
 
-A coupled ablating wall (`307`) reads its exchange values `bc%env_now` = (p_w, rho_e u_e C_H, h_r, q_rad) twice: the
-coupler writes all four before `Shared_Step_Begin`, whose Darcy pressure solve opens the face at that p_w for the whole
-step, and the last three again before each `Shared_Step_Stage`, whose surface energy balance uses them. After a stage the
-face holds that stage's wall temperature (`bc%Tw_prev`) and heat flux (`bc%qw_last`); the gas mass flux leaving it
-(`bc%mdot_pg`) is the step's under `gas-closure = type2`, and under `type1` the line integral of the stage is
+A coupled ablating wall (`307`) reads its exchange values `env_now` = (p_w, rho_e u_e C_H, h_r, q_rad), in the face's
+row of the ablating walls' table (`domain%bca(bc%aux)`), twice: the coupler writes all four before
+`Shared_Step_Begin`, whose Darcy pressure solve opens the face at that p_w for the whole step, and the last three again
+before each `Shared_Step_Stage`, whose surface energy balance uses them. After a stage the face's row holds that
+stage's wall temperature (`Tw_prev`) and heat flux (`qw_last`); the gas mass flux leaving it (`bc%mdot_pg`, in the
+record) is the step's under `gas-closure = type2`, and under `type1` the line integral of the stage is
 `blk%mdot_pg` of the face's cell. `hook` is checked at compile time, as `my_hook`: a subroutine of one argument,
 `type(FUSS_domain_type), intent(inout) :: domain` (`external_function_if`, module `FUSS_Hook_Interface_m`).
 

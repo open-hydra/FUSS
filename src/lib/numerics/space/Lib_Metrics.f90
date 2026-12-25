@@ -584,7 +584,7 @@ contains
   !> its edges along the face are extrapolated too, and turn a layer over where they change sharply across the first
   !> cell (on a plane 2-D mesh, growing 3 times or more turns the first layer, 5/3 times the second). Behind a chimera
   !> face (chimera true) the first layer must keep the sign and the size of the first cell (Compute_Metric_Tensor
-  !> stops otherwise): its metric is the ghost metric of the flux of chimera faces (BC_Connection takes bc % Mg(1)), the
+  !> stops otherwise): its metric is the ghost metric of the flux of chimera faces (BC_Connection takes bc % Mg1), the
   !> one flux that reads the metric of an extrapolated ghost cell. Behind the other faces no flux reads it (the walls take
   !> the metric of the cell, symmetry copies it, a connection takes the cell across): only a zero size stops there. The
   !> first layer is centred at 2 x_f - x_1 (x_f the mean of the nodes of the face, x_1 that of the cell): the position of

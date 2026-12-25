@@ -566,7 +566,7 @@ contains
   ! ---------------------------------------------------------------------------
 
   !> The p instance of Fill_Ghost_Cell: connections copy the
-  !> neighbour's cells into the ghost layer and bc%pg(1:2) (block-Jacobi
+  !> neighbour's cells into the ghost layer and bcpg(1:2) of the record's row (block-Jacobi
   !> across blocks, the value of the previous sweep); every other face mirrors
   !> (zero normal gradient, the impermeable default; open faces take p_w in
   !> the flux, not in the ghost). pg(3:6) is the neighbour's tangential
@@ -624,7 +624,7 @@ contains
             domain%blk(Bm)%p_pg(Ig,Jg,Kg) = domain%blk(Bs)%p_pg( Is + guide(Fs,1)*(g-1), &
                                                                  Js + guide(Fs,2)*(g-1), &
                                                                  Ks + guide(Fs,3)*(g-1) )
-            domain%bc(i)%pg(g) = domain%blk(Bm)%p_pg(Ig,Jg,Kg)
+            domain%bcpg(g,domain%bc(i)%aux) = domain%blk(Bm)%p_pg(Ig,Jg,Kg)
           enddo
         case (102)
           write(*,'(A)') ' [ERROR] Darcy: chimera (102) faces are refused under gas-closure = type2'
@@ -661,7 +661,7 @@ contains
         Bm = domain%bc(i)%b ; Im = domain%bc(i)%i ; Jm = domain%bc(i)%j ; Km = domain%bc(i)%k ; Fm = domain%bc(i)%f
         do g = 1, gc
           Ig = Im - guide(Fm,1)*g ; Jg = Jm - guide(Fm,2)*g ; Kg = Km - guide(Fm,3)*g
-          domain%bc(i)%pg(g) = domain%blk(Bm)%p_pg(Ig,Jg,Kg)
+          domain%bcpg(g,domain%bc(i)%aux) = domain%blk(Bm)%p_pg(Ig,Jg,Kg)
         enddo
       enddo
       !$omp end do
@@ -685,10 +685,10 @@ contains
           ia = Is - d11s ; ja = Js - d12s ; ka = Ks ; ib = Is + d11s ; jb = Js + d12s ; kb = Ks
           icc = Is - d21s ; jcc = Js - d22s ; kcc = Ks ; id = Is + d21s ; jd = Js + d22s ; kd = Ks
       end select
-      domain%bc(i)%pg(3) = domain%blk(Bs)%p_pg(ia,ja,ka)
-      domain%bc(i)%pg(4) = domain%blk(Bs)%p_pg(ib,jb,kb)
-      domain%bc(i)%pg(5) = domain%blk(Bs)%p_pg(icc,jcc,kcc)
-      domain%bc(i)%pg(6) = domain%blk(Bs)%p_pg(id,jd,kd)
+      domain%bcpg(3,domain%bc(i)%aux) = domain%blk(Bs)%p_pg(ia,ja,ka)
+      domain%bcpg(4,domain%bc(i)%aux) = domain%blk(Bs)%p_pg(ib,jb,kb)
+      domain%bcpg(5,domain%bc(i)%aux) = domain%blk(Bs)%p_pg(icc,jcc,kcc)
+      domain%bcpg(6,domain%bc(i)%aux) = domain%blk(Bs)%p_pg(id,jd,kd)
     enddo
 
 #ifdef USE_MPI
@@ -1126,8 +1126,9 @@ contains
             ! blocks' data -- face metric (M + Mg)/2, face tensor from the two
             ! cells' own lagged coefficients, both tangential stencils -- so
             ! the two sides evaluate one flux and the gas mass is conserved
-            q = domain%bc(ii)%pg(1)
-            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%blk(b)%gam_pg(:,Im,Jm,Km), &
+            q = domain%bcpg(1,domain%bc(ii)%aux)
+            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcpg(:,domain%bc(ii)%aux), &
+                                   domain%blk(b)%gam_pg(:,Im,Jm,Km), &
                                    domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
                                    domain%bc(ii)%ks), Cw, Ew, A )
             ccon(c101(ii)) = Cw
@@ -1894,22 +1895,23 @@ contains
 
   !> C and E of the block-connection (101) face of bc entry bcf: the interior
   !> kernel Darcy_Face with the face metric
-  !> (M + Mg)/2 -- Mg the neighbour cell's, bcf%Mg(1) --, the face tensor
+  !> (M + Mg)/2 -- Mg the neighbour cell's, bcf%Mg1 --, the face tensor
   !> (gloc + gnb)/2 of the two cells' own coefficients and the tangential pairs
-  !> of both sides (this cell's row and the source block's, bcf%pg(3:6), as
-  !> BC_Connection reads Tg(3:6)); the inflow into the cell is C (pg(1) - p) +
+  !> of both sides (this cell's row and the source block's, pgf(3:6), the ghost
+  !> pressure stencil of the record's row, as BC_Connection reads Tg(3:6)); the inflow into the cell is C (pg(1) - p) +
   !> s E, s = +1 on a high face. Both blocks evaluate the same expression, so
   !> the face conserves what it carries. An earlier version of the row used this
   !> cell's metric alone at a full-cell distance and the neighbour's tensor
   !> re-evaluated at its ghost state: on unequal spacing the two sides'
   !> conductances differed (by the spacing ratio at R5's dx2/dx1 = 4).
-  subroutine Connection_Terms ( blk, bcf, gloc, gnb, C, E, A )
+  subroutine Connection_Terms ( blk, bcf, pgf, gloc, gnb, C, E, A )
     use FUSS_Advanced_Types_m,     only: FUSS_block_type, FUSS_bc_type
     use FUSS_Lib_BC_Fluxes,        only: Face_Index
     use FUSS_Lib_Diffusive_Tensor, only: Darcy_Face
     implicit none
     type(FUSS_block_type), intent(in) :: blk
     type(FUSS_bc_type),    intent(in) :: bcf
+    real(R8), intent(in)  :: pgf(6)
     real(R8), intent(in)  :: gloc(9), gnb(9)
     real(R8), intent(out) :: C, E, A
     ! Local
@@ -1935,8 +1937,8 @@ contains
         lc = [ blk%p_pg(Im,Jm-1,Km), blk%p_pg(Im,Jm+1,Km) ]
     end select
     Gf = 0.5d0 * ( Tensor9( gloc ) + Tensor9( gnb ) )
-    call Darcy_Face( Gf, n, A, lb(1), lb(2), bcf%pg(3), bcf%pg(4), lc(1), lc(2), bcf%pg(5), bcf%pg(6), &
-                     blk%M(Im,Jm,Km)%c, bcf%Mg(1)%c, Dir, bb, cc, C, E )
+    call Darcy_Face( Gf, n, A, lb(1), lb(2), pgf(3), pgf(4), lc(1), lc(2), pgf(5), pgf(6), &
+                     blk%M(Im,Jm,Km)%c, bcf%Mg1%c, Dir, bb, cc, C, E )
 
   end subroutine Connection_Terms
 
@@ -1960,10 +1962,11 @@ contains
       if ( .not. is_local_block(b) ) cycle
       Im = domain%bc(ii)%i ; Jm = domain%bc(ii)%j ; Km = domain%bc(ii)%k
       s = real( 1 - 2 * mod(domain%bc(ii)%f,2), R8 )
-      call Connection_Terms( domain%blk(b), domain%bc(ii), domain%blk(b)%gam_pg(:,Im,Jm,Km), &
+      call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcpg(:,domain%bc(ii)%aux), &
+                             domain%blk(b)%gam_pg(:,Im,Jm,Km), &
                              domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
                              domain%bc(ii)%ks), Cw, Ew, A )
-      domain%bc(ii)%qm_if = Cw * ( domain%bc(ii)%pg(1) - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
+      domain%bcc(domain%bc(ii)%aux)%qm_if = Cw * ( domain%bcpg(1,domain%bc(ii)%aux) - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
     enddo
     !$omp end do
 
@@ -2213,13 +2216,13 @@ contains
           elseif ( domain%bc(ii)%type == 101 ) then
             ! the gas enthalpy flux of the connection: Connection_Terms on the
             ! two cells' h Gamma of this stage
-            q = domain%bc(ii)%pg(1)
-            call Connection_Terms( domain%blk(b), domain%bc(ii), wk(b)%g(:,Im,Jm,Km), &
+            q = domain%bcpg(1,domain%bc(ii)%aux)
+            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcpg(:,domain%bc(ii)%aux), wk(b)%g(:,Im,Jm,Km), &
                                    wk(domain%bc(ii)%bs)%g(:,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks), &
                                    Cw, Ew, A )
             inflow = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
             domain%blk(b)%R(Im,Jm,Km) = domain%blk(b)%R(Im,Jm,Km) - inflow
-            domain%bc(ii)%qh_if = inflow
+            domain%bcc(domain%bc(ii)%aux)%qh_if = inflow
           endif
         enddo
         !$omp end do
@@ -2326,25 +2329,25 @@ contains
       select case ( domain%bc(i)%type )
         case (306)
           ! the env table at the three times (Ablation_Update_Env evaluated it at t^(n+1) into pw)
-          v = domain%bc(i)%env%eval( t_n )
-          domain%bctr(i)%qst(1) = v(1)
-          v = domain%bc(i)%env%eval( tg )
-          domain%bctr(i)%qst(2) = v(1)
-          domain%bctr(i)%qst(3) = domain%bc(i)%pw
+          v = domain%bca(domain%bc(i)%aux)%env%eval( t_n )
+          domain%bctr(domain%bc(i)%tro)%qst(1) = v(1)
+          v = domain%bca(domain%bc(i)%aux)%env%eval( tg )
+          domain%bctr(domain%bc(i)%tro)%qst(2) = v(1)
+          domain%bctr(domain%bc(i)%tro)%qst(3) = domain%bc(i)%pw
         case (307)
           ! the exchange values of the last two steps with their times (without the times the
           ! quadratic is first order): none -> the step-end value (one step), one -> the line, two -> the quadratic
-          associate ( bc => domain%bc(i), tr => domain%bctr(i) )
-            ta = tr%twh(1) ; tb = tr%twh(2)
+          associate ( bc => domain%bc(i), tr => domain%bctr(domain%bc(i)%tro), ab => domain%bca(domain%bc(i)%aux) )
+            ta = ab%twh(1) ; tb = ab%twh(2)
             tr%qst(1) = bc%pw ; qg = bc%pw
-            if ( tr%nwh >= 1 ) then
-              tr%qst(1) = tr%pwh(2)
-              if ( t1 > tb ) qg = tr%pwh(2) + ( tg - tb ) / ( t1 - tb ) * ( bc%pw - tr%pwh(2) )
+            if ( ab%nwh >= 1 ) then
+              tr%qst(1) = ab%pwh(2)
+              if ( t1 > tb ) qg = ab%pwh(2) + ( tg - tb ) / ( t1 - tb ) * ( bc%pw - ab%pwh(2) )
             endif
-            if ( tr%nwh >= 2 .and. ta < tb .and. tb < t1 ) then
+            if ( ab%nwh >= 2 .and. ta < tb .and. tb < t1 ) then
               ! difference form about pw (the weights sum to one): exact for equal exchange values
-              qg = bc%pw + ( tr%pwh(1) - bc%pw ) * ( tg - tb ) * ( tg - t1 ) / ( ( ta - tb ) * ( ta - t1 ) ) &
-                         + ( tr%pwh(2) - bc%pw ) * ( tg - ta ) * ( tg - t1 ) / ( ( tb - ta ) * ( tb - t1 ) )
+              qg = bc%pw + ( ab%pwh(1) - bc%pw ) * ( tg - tb ) * ( tg - t1 ) / ( ( ta - tb ) * ( ta - t1 ) ) &
+                         + ( ab%pwh(2) - bc%pw ) * ( tg - ta ) * ( tg - t1 ) / ( ( tb - ta ) * ( tb - t1 ) )
             endif
             ! inside the gas table of the face cell's material (Gas_State reads the wall tensor's pressure)
             m  = nint( domain%blk(bc%b)%matID(bc%i,bc%j,bc%k) )
@@ -2352,14 +2355,14 @@ contains
             tr%qst(3) = bc%pw
             ! the history of the next step: once per step (this routine runs once, before the doubled first step),
             ! and only when the clock moved (the times of the quadratic stay distinct)
-            if ( tr%nwh == 0 .or. t1 > tb ) then
-              tr%pwh(1) = tr%pwh(2) ; tr%twh(1) = tr%twh(2)
-              tr%pwh(2) = bc%pw     ; tr%twh(2) = t1
-              tr%nwh    = min( tr%nwh + 1, 2 )
+            if ( ab%nwh == 0 .or. t1 > tb ) then
+              ab%pwh(1) = ab%pwh(2) ; ab%twh(1) = ab%twh(2)
+              ab%pwh(2) = bc%pw     ; ab%twh(2) = t1
+              ab%nwh    = min( ab%nwh + 1, 2 )
             endif
           end associate
         case default
-          domain%bctr(i)%qst(:) = domain%bc(i)%pw
+          domain%bctr(domain%bc(i)%tro)%qst(:) = domain%bc(i)%pw
       end select
     enddo
 
@@ -2653,16 +2656,16 @@ contains
       dt = domain%blk(b)%dtlocal(Im,Jm,Km)
       select case ( ic )
         case (1)
-          call Darcy_Cell_Coeffs( m, domain%bctr(n)%qst(1), domain%blk(b)%TO(Im,Jm,Km), domain%blk(b)%chiO(:,Im,Jm,Km), &
-                                  [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
+          call Darcy_Cell_Coeffs( m, domain%bctr(domain%bc(n)%tro)%qst(1), domain%blk(b)%TO(Im,Jm,Km), &
+                                  domain%blk(b)%chiO(:,Im,Jm,Km), [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
         case (4)
           call Darcy_Cell_Coeffs( m, domain%bc(n)%pw, domain%blk(b)%TO(Im,Jm,Km), domain%blk(b)%chiO(:,Im,Jm,Km), &
                                   [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
         case default
           call TR_Predict ( domain%blk(b), m, Im, Jm, Km, merge( TR_G, 1.0d0, ic == 2 ), dt, ph, Th, chh, dG )
-          call Darcy_Cell_Coeffs( m, domain%bctr(n)%qst(ic), Th, chh, [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
+          call Darcy_Cell_Coeffs( m, domain%bctr(domain%bc(n)%tro)%qst(ic), Th, chh, [b, Im, Jm, Km], eta, Gam, eps, rho_g, h )
       end select
-      domain%bctr(n)%gw(:,sl) = Pack9( Gam )
+      domain%bctr(domain%bc(n)%tro)%gw(:,sl) = Pack9( Gam )
     enddo
     !$omp end do
 
@@ -3040,8 +3043,8 @@ contains
           Dir = ( Fm + 1 ) / 2
           s = real( 1 - 2 * mod(Fm,2), R8 )
           if ( Darcy_Is_Open( domain%bc(ii)%type ) ) then
-            q  = domain%bctr(ii)%qst(ic)
-            Gw = Tensor9( domain%bctr(ii)%gw(:,ic) )
+            q  = domain%bctr(domain%bc(ii)%tro)%qst(ic)
+            Gw = Tensor9( domain%bctr(domain%bc(ii)%tro)%gw(:,ic) )
             call Wall_Terms( domain%blk(b), 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw ), &
                              Im, Jm, Km, Fm, .true., Cw, Ew, A )
           elseif ( domain%bc(ii)%type == 101 ) then
@@ -3050,8 +3053,9 @@ contains
             ! blocks' data -- face metric (M + Mg)/2, face tensor from the two
             ! cells' own lagged coefficients, both tangential stencils -- so
             ! the two sides evaluate one flux and the gas mass is conserved
-            q = domain%bc(ii)%pg(1)
-            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%blk(b)%gam_pg(:,Im,Jm,Km), &
+            q = domain%bcpg(1,domain%bc(ii)%aux)
+            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcpg(:,domain%bc(ii)%aux), &
+                                   domain%blk(b)%gam_pg(:,Im,Jm,Km), &
                                    domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
                                    domain%bc(ii)%ks), Cw, Ew, A )
             ccon(c101(ii)) = Cw
@@ -3290,7 +3294,7 @@ contains
 
 
   !> Zero the step's b-weighted face sums of this rank's blocks -- af of the interior
-  !> faces, bctr%mbar of the open faces, bctr%aif of the connections; masked: of the blocks of the components that fell
+  !> faces, bctr%mbar of the open faces, bcaif of the connections; masked: of the blocks of the components that fell
   !> back only (their sums restart with the backward-Euler re-solve). Inside the parallel region.
   subroutine Face_Sums_Zero ( domain, masked )
     use FUSS_Advanced_Types_m
@@ -3323,8 +3327,8 @@ contains
       skip = masked
       if ( skip ) skip = .not. act(b)
       if ( skip ) cycle
-      domain%bctr(n)%mbar = 0.0d0
-      domain%bctr(n)%aif  = 0.0d0
+      if ( Darcy_Is_Open( domain%bc(n)%type ) ) domain%bctr(domain%bc(n)%tro)%mbar = 0.0d0
+      if ( domain%bc(n)%type == 101 ) domain%bcaif(:,domain%bc(n)%aux) = 0.0d0
     enddo
     !$omp end do
 
@@ -3400,21 +3404,23 @@ contains
       Im = domain%bc(n)%i ; Jm = domain%bc(n)%j ; Km = domain%bc(n)%k ; Fm = domain%bc(n)%f
       s = real( 1 - 2 * mod(Fm,2), R8 )
       if ( Darcy_Is_Open( domain%bc(n)%type ) ) then
-        q  = domain%bctr(n)%qst(ic)
-        Gw = Tensor9( domain%bctr(n)%gw(:,ic) )
+        q  = domain%bctr(domain%bc(n)%tro)%qst(ic)
+        Gw = Tensor9( domain%bctr(domain%bc(n)%tro)%gw(:,ic) )
         call Wall_Terms( domain%blk(b), 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw ), &
                          Im, Jm, Km, Fm, .true., Cw, Ew, A )
-        domain%bctr(n)%mbar = domain%bctr(n)%mbar + bwt * ( Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew )
+        domain%bctr(domain%bc(n)%tro)%mbar = domain%bctr(domain%bc(n)%tro)%mbar &
+                                           + bwt * ( Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew )
       elseif ( domain%bc(n)%type == 101 ) then
-        q = domain%bc(n)%pg(1)
-        call Connection_Terms( domain%blk(b), domain%bc(n), domain%blk(b)%gam_pg(:,Im,Jm,Km), zero9, Cw, Ew, A )
+        q = domain%bcpg(1,domain%bc(n)%aux)
+        call Connection_Terms( domain%blk(b), domain%bc(n), domain%bcpg(:,domain%bc(n)%aux), &
+                               domain%blk(b)%gam_pg(:,Im,Jm,Km), zero9, Cw, Ew, A )
         aL = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
-        call Connection_Terms( domain%blk(b), domain%bc(n), zero9, &
+        call Connection_Terms( domain%blk(b), domain%bc(n), domain%bcpg(:,domain%bc(n)%aux), zero9, &
                                domain%blk(domain%bc(n)%bs)%gam_pg(:,domain%bc(n)%is,domain%bc(n)%js,domain%bc(n)%ks), &
                                Cw, Ew, A )
         aR = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
-        domain%bctr(n)%aif(1) = domain%bctr(n)%aif(1) + bwt * aL
-        domain%bctr(n)%aif(2) = domain%bctr(n)%aif(2) + bwt * aR
+        domain%bcaif(1,domain%bc(n)%aux) = domain%bcaif(1,domain%bc(n)%aux) + bwt * aL
+        domain%bcaif(2,domain%bc(n)%aux) = domain%bcaif(2,domain%bc(n)%aux) + bwt * aR
       endif
     enddo
     !$omp end do
@@ -3444,9 +3450,9 @@ contains
       if ( Darcy_Is_Open( domain%bc(n)%type ) ) then
         Im = domain%bc(n)%i ; Jm = domain%bc(n)%j ; Km = domain%bc(n)%k
         call Face_Index( domain%bc(n)%f, Dir, Im, Jm, Km, Fi, Fj, Fk )
-        domain%bc(n)%mdot_pg = - domain%bctr(n)%mbar / domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A
+        domain%bc(n)%mdot_pg = - domain%bctr(domain%bc(n)%tro)%mbar / domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A
       elseif ( domain%bc(n)%type == 101 .and. obj_ablation%dump_interface_flux ) then
-        domain%bc(n)%qm_if = domain%bctr(n)%aif(1) + domain%bctr(n)%aif(2)
+        domain%bcc(domain%bc(n)%aux)%qm_if = domain%bcaif(1,domain%bc(n)%aux) + domain%bcaif(2,domain%bc(n)%aux)
       endif
     enddo
     !$omp end do
@@ -3559,7 +3565,9 @@ contains
           Im = domain%bc(ii)%i ; Jm = domain%bc(ii)%j ; Km = domain%bc(ii)%k ; Fm = domain%bc(ii)%f
           s = real( 1 - 2 * mod(Fm,2), R8 )
           if ( Darcy_Is_Open( domain%bc(ii)%type ) ) then
-            q = domain%bctr(ii)%qst(1) + cin * ( domain%bctr(ii)%qst(3) - domain%bctr(ii)%qst(1) )   ! q_s
+            ! q_s
+            q = domain%bctr(domain%bc(ii)%tro)%qst(1) &
+              + cin * ( domain%bctr(domain%bc(ii)%tro)%qst(3) - domain%bctr(domain%bc(ii)%tro)%qst(1) )
             m = nint( domain%blk(b)%matID(Im,Jm,Km) )
             ! The gas crosses the face at the wall temperature its BC routine
             ! computed this stage (bc%Tw_face; the cell's where no wall BC set
@@ -3574,16 +3582,17 @@ contains
             call Gas_State( m, q, Tf, W, h, mu, [b, Im, Jm, Km] )
             call Face_Index( Fm, Dir, Im, Jm, Km, Fi, Fj, Fk )
             A = domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A
-            inflow = h * domain%bctr(ii)%mbar
+            inflow = h * domain%bctr(domain%bc(ii)%tro)%mbar
             domain%blk(b)%R(Im,Jm,Km) = domain%blk(b)%R(Im,Jm,Km) - inflow
             domain%bc(ii)%edot_pg = - inflow / A
           elseif ( domain%bc(ii)%type == 101 ) then
             ! the gas enthalpy flux of the connection: Connection_Terms on the
             ! two cells' h Gamma of this stage
-            inflow = wk(b)%g(1,Im,Jm,Km) * domain%bctr(ii)%aif(1) &
-                   + wk(domain%bc(ii)%bs)%g(1,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks) * domain%bctr(ii)%aif(2)
+            inflow = wk(b)%g(1,Im,Jm,Km) * domain%bcaif(1,domain%bc(ii)%aux) &
+                   + wk(domain%bc(ii)%bs)%g(1,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks) &
+                     * domain%bcaif(2,domain%bc(ii)%aux)
             domain%blk(b)%R(Im,Jm,Km) = domain%blk(b)%R(Im,Jm,Km) - inflow
-            domain%bc(ii)%qh_if = inflow
+            domain%bcc(domain%bc(ii)%aux)%qh_if = inflow
           endif
         enddo
         !$omp end do

@@ -203,7 +203,7 @@ contains
       call co_Kappa( Blk % matID(Im,Jm,Km), 0.5d0 * ( T1 + T2 ), kappa )
     else
       Mi_loc = Inverse3 ( Blk % M(Im,Jm,Km) % c )
-      Mi_con = Inverse3 ( bc % Mg(1) % c )
+      Mi_con = Inverse3 ( bc % Mg1 % c )
       h_loc = dot_product ( Mi_loc(:,aa), Normal )
       h_con = dot_product ( Mi_con(:,aa), Normal )
       if ( present(kappa_pair) ) then
@@ -368,14 +368,14 @@ contains
         ! k_s(T, chi) on both sides: this cell's from the cache, the neighbour's from Solid_State at
         ! the ghost state Tg(1), chig (Fill_Ghost_Cell, Fill_Ghost_chi: both run before Fluxes)
         kp(1) = domain % blk(Bm) % k_s ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k )
-        call Solid_State ( nint(domain % bc(i) % matIDg), domain % bc(i) % Tg(1), domain % bc(i) % chig, &
+        call Solid_State ( nint(domain % bc(i) % matIDg), domain % bc(i) % Tg(1), domain % bcc(domain % bc(i) % aux) % chig, &
                            rho_s, cp_s, kp(2), tau, eps_pg )
         if ( obj_space_scheme % stencil_metric ) then
           call Connection_Face_Flux ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k, domain % bc(i) % f, &
                                       domain % blk(Bm), domain % bc(i), Flux, kappa_pair = kp )
         else
           call Connection_Face_Flux_Tint ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k, domain % bc(i) % f, &
-                                           domain % blk(Bm), domain % bc(i) % Mg(1), domain % bc(i) % Tg, &
+                                           domain % blk(Bm), domain % bc(i) % Mg1, domain % bc(i) % Tg, &
                                            domain % bc(i) % matIDg, Flux, kappa_pair = kp )
         end if
       else if ( obj_space_scheme % stencil_metric ) then
@@ -383,7 +383,7 @@ contains
                                     domain % blk(Bm), domain % bc(i), Flux )
       else
         call Connection_Face_Flux_Tint ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k, domain % bc(i) % f, &
-                                         domain % blk(Bm), domain % bc(i) % Mg(1), domain % bc(i) % Tg, &
+                                         domain % blk(Bm), domain % bc(i) % Mg1, domain % bc(i) % Tg, &
                                          domain % bc(i) % matIDg, Flux )
       end if
       s = 1 - 2 * mod(domain % bc(i) % f, 2)     ! +1: the cell is on the low side of the face

@@ -26,7 +26,7 @@
 !> ------------
 !> Only cells 1..dim are copied back, which is exactly the range the original
 !> Setup_Metrics filled -- the ghost entries of blk%M / blk%dl / blk%vol were
-!> never written by it (ghost-cell metrics live separately in bc%Mg/dlg/volg).
+!> never written by it (the metric of the first ghost cell lives separately in bc%Mg1).
 !> Leaving them untouched is what lets the zero-motion regression reproduce the
 !> Phase 0 results bit-identically.
 module FUSS_Adapter_Morph

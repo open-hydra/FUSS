@@ -72,8 +72,11 @@ Where this branch behaves differently from upstream:
 - Memory of MPI runs: a rank allocates the whole arrays of its own blocks only and, of a block of another rank, only
   what it reads. With one grid level rank 0 alone reads the initial field and sends each rank its blocks (a run
   launched with one working folder per rank therefore takes every block's initial field from rank 0's folder); for
-  the output rank 0 holds the fields of one block of another rank at a time. `test/run_memory_gate.sh` checks every
-  rank's peak memory against a model of its arrays.
+  the output rank 0 holds the fields of one block of another rank at a time. A boundary record holds what every face
+  has (264 B, from 1320): the values of the walls, of the connections, of the chimera faces and of the ablating walls
+  are rows of tables beside the records, one per record of their codes (`domain%bcw`, `bcc`, `bch`, `bca`; a coupling
+  driver reads a 307 face's exchange values and state in its row `domain%bca(bc%aux)`). `test/run_memory_gate.sh`
+  checks every rank's peak memory against a model of its arrays.
 
 ## [1.2.0] - 2026-12-11
 

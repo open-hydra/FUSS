@@ -206,6 +206,13 @@ add_test(NAME TypeSizes COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/che
          --fuss ${CMAKE_SOURCE_DIR}/src/lib/base --morph ${MORPH_PATH}/src/lib/base --model ${CMAKE_CURRENT_SOURCE_DIR}/tools/memmodel.py)
 set_tests_properties(TypeSizes PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
 
+# Rows of the tables beside the boundary records (TableRows): Allocate_BC numbers the rows of the four tables in one
+# sequence and Next_Row gives a record the next row of the table of its code, so the row of a record lies inside its
+# own table and outside every other one (a build with bounds checking stops on a row asked of another code's table)
+add_fortran_executable(table_rows_check unit/table_rows_check.f90)
+add_test(NAME TableRows COMMAND table_rows_check)
+set_tests_properties(TableRows PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
+
 # Count of an MPI message (MessageCount): message_count multiplies the factors in 64 bits; the count is returned at
 # 2**31 - 1 and below, and the run stops with exit code 1 and the message just above it, on a negative factor and past
 # 64 bits

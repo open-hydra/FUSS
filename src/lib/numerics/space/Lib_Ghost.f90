@@ -89,8 +89,11 @@ contains
           call Ghost_Connection ( Im, Jm, Km, Fm, domain % blk(Bm), &
                                   Is, Js, Ks, Fs, domain % blk(Bs), &
                                   domain % bc(i) % Tg, domain % bc(i) % matIDg )
-        case(301:307)   ! 306, 307: the T_w of the last converged surface balance (Wall_Temperature)
-          call Ghost_Wall ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), domain % time )
+        case(301:305)
+          call Ghost_Wall ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), domain % bcw(domain % bc(i) % aux), &
+                            domain % time )
+        case(306, 307)  ! the T_w of the last converged surface balance
+          call Ghost_Wall_Ablating ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bca(domain % bc(i) % aux) % Tw_prev )
         case(102)
           ! Chimera: processed after the donor-cell MPI exchange completes (below)
           continue
@@ -132,7 +135,7 @@ contains
     do ii = 1, domain % n_local_bc
       i = domain % local_bc_idx(ii)
       if (domain % bc(i) % type /= 102) cycle
-      call Ghost_Chimera ( domain % nb, domain % blk, domain % bc(i) )
+      call Ghost_Chimera ( domain % nb, domain % blk, domain % bc(i), domain % bch(domain % bc(i) % aux) )
     enddo
 
     ! Chimera Tg(3:6): reads the ghost row written just above, so it must stay
@@ -207,7 +210,7 @@ contains
   !> Ghost reaction state: mirrored at wall, symmetry
   !> and null faces exactly as Ghost_Symmetry mirrors T; across a block
   !> connection (101, type 2 only: guard 9) the neighbour's chi, as
-  !> Fill_Ghost_p copies p, with bc%chig = the first ghost layer (the
+  !> Fill_Ghost_p copies p, with chig of the record's row (domain%bcc) = the first ghost layer (the
   !> conductivity of the connection kernel). Chimera
   !> (102) is refused under pyrolysis. A neighbour block on another rank
   !> sends its chi in the chi halo, posted before the local
@@ -264,7 +267,8 @@ contains
                                                                            Js + guide(Fs,2)*(g-1), &
                                                                            Ks + guide(Fs,3)*(g-1) )
           enddo
-          domain % bc(i) % chig = domain % blk(Bm) % chi(:, Im - guide(Fm,1), Jm - guide(Fm,2), Km - guide(Fm,3))
+          domain % bcc(domain % bc(i) % aux) % chig = &
+            domain % blk(Bm) % chi(:, Im - guide(Fm,1), Jm - guide(Fm,2), Km - guide(Fm,3))
         case (102)
           write(*,'(A)') ' [ERROR] pyrolysis: chimera (102) faces are refused'
 #ifdef USE_MPI
@@ -302,7 +306,8 @@ contains
         Jm = domain % bc(i) % j
         Km = domain % bc(i) % k
         Fm = domain % bc(i) % f
-        domain % bc(i) % chig = domain % blk(Bm) % chi(:, Im - guide(Fm,1), Jm - guide(Fm,2), Km - guide(Fm,3))
+        domain % bcc(domain % bc(i) % aux) % chig = &
+          domain % blk(Bm) % chi(:, Im - guide(Fm,1), Jm - guide(Fm,2), Km - guide(Fm,3))
       enddo
       !$omp end do
       !$omp master
@@ -406,24 +411,54 @@ contains
   end subroutine Ghost_Symmetry
 
 
-  !> Wall ghosts: the cells mirrored through the wall temperature, 2 Tw - T, exact for a linear field.
-  !> Time tables of 301/302 are evaluated here, before the fluxes of the stage.
-  subroutine Ghost_Wall ( Im, Jm, Km, Fm, blk, bc, time )
+  !> Wall ghosts (301-305; w: the record's row of the wall table): the cells mirrored through the wall temperature,
+  !> 2 Tw - T, exact for a linear field. Time tables of 301/302 are evaluated here, before the fluxes of the stage.
+  subroutine Ghost_Wall ( Im, Jm, Km, Fm, blk, bc, w, time )
     use FUSS_Lib_BC_Fluxes_Wall, only: Wall_Temperature
     implicit none
     integer, intent(in) :: Im, Jm, Km, Fm
     type(FUSS_block_type), intent(inout) :: blk
-    type(FUSS_bc_type), intent(inout) :: bc
+    type(FUSS_bc_type), intent(in) :: bc
+    type(bc_wall_type), intent(inout) :: w
     real(R8), intent(in) :: time
     ! Local
-    integer :: g
     real(R8) :: Tw, q_in
 
-    if (bc % BCtime % exists) then
-      if (bc % type == 301) bc % qw = bc % BCtime % update(time)
-      if (bc % type == 302) bc % Tw = bc % BCtime % update(time)
+    if (w % BCtime % exists) then
+      if (bc % type == 301) w % qw = w % BCtime % update(time)
+      if (bc % type == 302) w % Tw = w % BCtime % update(time)
     endif
-    call Wall_Temperature ( Im, Jm, Km, Fm, blk, bc, .false., Tw, q_in )
+    call Wall_Temperature ( Im, Jm, Km, Fm, blk, bc, w, .false., Tw, q_in )
+    call Mirror_Through_Wall ( Im, Jm, Km, Fm, blk, Tw )
+
+  end subroutine Ghost_Wall
+
+
+  !> Ghosts of an ablating wall (306, 307): the cells mirrored through the wall temperature of the face's last converged
+  !> surface energy balance (Tw_prev; the cell's temperature before the first one).
+  subroutine Ghost_Wall_Ablating ( Im, Jm, Km, Fm, blk, Tw_prev )
+    implicit none
+    integer, intent(in) :: Im, Jm, Km, Fm
+    type(FUSS_block_type), intent(inout) :: blk
+    real(R8), intent(in) :: Tw_prev
+    ! Local
+    real(R8) :: Tw
+
+    Tw = Tw_prev
+    if ( .not. ( Tw > 0d0 ) ) Tw = blk % T(Im,Jm,Km)
+    call Mirror_Through_Wall ( Im, Jm, Km, Fm, blk, Tw )
+
+  end subroutine Ghost_Wall_Ablating
+
+
+  !> The ghost cells behind face Fm of cell (Im,Jm,Km): the mirror of the cells (Ghost_Symmetry), then 2 Tw - T.
+  subroutine Mirror_Through_Wall ( Im, Jm, Km, Fm, blk, Tw )
+    implicit none
+    integer, intent(in) :: Im, Jm, Km, Fm
+    type(FUSS_block_type), intent(inout) :: blk
+    real(R8), intent(in) :: Tw
+    ! Local
+    integer :: g
 
     call Ghost_Symmetry ( Im, Jm, Km, Fm, blk )
     do g = 1, gc
@@ -443,15 +478,17 @@ contains
       end select
     enddo
 
-  end subroutine Ghost_Wall
+  end subroutine Mirror_Through_Wall
 
 
-  subroutine Ghost_Chimera ( nb, Blk, bc )
+  !> The ghost cells of a chimera face (102) from its donors (ch: the record's row of the chimera table).
+  subroutine Ghost_Chimera ( nb, Blk, bc, ch )
     use FUSS_Lib_Solid
     implicit none
     integer, intent(in)                  :: nb
     type(FUSS_block_type), intent(inout) :: Blk(nb)
     type(FUSS_bc_type), intent(inout)    :: bc
+    type(bc_chim_type), intent(in)       :: ch
     ! Local
     integer  :: Bm, Im, Jm, Km, Fm, Ig, Jg, Kg, Ig2, Jg2, Kg2, Bs, Is, Js, Ks, c 
     real(R8) :: consi, consg
@@ -472,13 +509,13 @@ contains
           
     ! Ghost T from the volume-weighted enthalpy of the donors. First ghost row:
     consg = 0.d0
-    do c = 1, bc % ni(1)
-      Bs = bc % donorID(c,1)
-      Is = bc % donorID(c,2)
-      Js = bc % donorID(c,3)
-      Ks = bc % donorID(c,4)
+    do c = 1, ch % ni(1)
+      Bs = ch % donorID(c,1)
+      Is = ch % donorID(c,2)
+      Js = ch % donorID(c,3)
+      Ks = ch % donorID(c,4)
       call co_H ( blk(Bs) % matID (Is,Js,Ks), blk(Bs) % T (Is,Js,Ks), consi )
-      consg = consg + consi * bc % volume_fraction(c)
+      consg = consg + consi * ch % volume_fraction(c)
       blk(Bm) % matID (Ig,Jg,Kg) = blk(Bs) % matID (Is,Js,Ks)  ! the donors of a ghost must share one material
     enddo
     call co_T ( blk(Bm) % matID (Ig,Jg,Kg), consg, blk(Bm) % T (Ig,Jg,Kg) )
@@ -487,13 +524,13 @@ contains
           
     ! Second row of ghost cell coordinates
     consg = 0.d0
-    do c = bc % ni(1)+1, sum ( bc % ni )
-      Bs = bc % donorID(c,1)
-      Is = bc % donorID(c,2)
-      Js = bc % donorID(c,3)
-      Ks = bc % donorID(c,4)
+    do c = ch % ni(1)+1, sum ( ch % ni )
+      Bs = ch % donorID(c,1)
+      Is = ch % donorID(c,2)
+      Js = ch % donorID(c,3)
+      Ks = ch % donorID(c,4)
       call co_H ( blk(Bs) % matID (Is,Js,Ks), blk(Bs) % T (Is,Js,Ks), consi )
-      consg = consg + consi * bc % volume_fraction(c)
+      consg = consg + consi * ch % volume_fraction(c)
       blk(Bm) % matID (Ig2,Jg2,Kg2) = blk(Bs) % matID (Is,Js,Ks)  ! as for the first row: nothing else sets it
     enddo
     call co_T ( blk(Bm) % matID (Ig2,Jg2,Kg2), consg, blk(Bm) % T (Ig2,Jg2,Kg2) )

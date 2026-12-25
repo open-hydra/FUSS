@@ -57,7 +57,9 @@ of the ones before it; test/memory-bounds.txt names the state its tree is in, on
                       the 306/307 buffers and the wall copies sized by their records, chig on 101 records only;
   partition-first     the partition before the block arrays, root alone reads the initial field;
   compact-null-faces  the null faces stored apart as 20 B entries;
-  blockwise-writes    MORPH's geometry bundle freed on a static mesh, root writes block by block.
+  blockwise-writes    MORPH's geometry bundle freed on a static mesh, root writes block by block;
+  slim-records        a record keeps what every face has, the values of the walls, the connections, the chimera faces
+                      and the ablating walls are rows of tables beside the records, one per record of their codes.
 Each state is made of items, one per commit (ITEMS); a tree between two states holds the items of the next one up to
 its commit and names them on its code-state line, STATE+ITEM+... (--bounds and --gate then add its rows).
 
@@ -76,18 +78,33 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TYPES = TL.load(os.path.join(HERE, "..", "..", "src", "lib", "base"))
 _memo = {}
 def tsize(n): return TL.type_size(n, TYPES, _memo)[0]
-BC = tsize("fuss_bc_type")          # the boundary record (derived from the declarations: 1320 B)
-def _without(typ, comp, of):        # the size of type `of` with component `comp` of type `typ` left out
-    T2 = copy.deepcopy(TYPES); T2[typ]["comps"] = [c for c in T2[typ]["comps"] if c["name"] != comp]
+BC = tsize("fuss_bc_type")          # the boundary record (derived from the declarations: 264 B)
+def _without(typ, comps, of):       # the size of type `of` with the components `comps` of type `typ` left out
+    T2 = copy.deepcopy(TYPES); T2[typ]["comps"] = [c for c in T2[typ]["comps"] if c["name"] not in comps]
     return TL.type_size(of, T2, {})[0]
 # compact-null-faces: the record's number in bc.txt (bc_type's rec) is in every stored record; before compact-null-faces
 # the record without it. rec fills a 4-byte gap of the record (after the nine integers of a connection): REC_ORD = 0 B
-BC0 = _without("bc_type", "rec", "fuss_bc_type") if any(c["name"] == "rec" for c in TYPES["bc_type"]["comps"]) else BC
+BC0 = _without("bc_type", ("rec",), "fuss_bc_type") if any(c["name"] == "rec" for c in TYPES["bc_type"]["comps"]) else BC
 REC_ORD = BC - BC0
-TR_REC = tsize("fuss_bc_tr_type")   # a row of the tr-bdf2 per-face table bctr, allocated under that option only (304 B)
 TENS = tsize("fuss_tensor_3d_type") # 72
 VEC = tsize("fuss_vector_3d_type")  # 24
 FMET = tsize("fuss_f_metrics_type") # 32
+# slim-records: a row of each table beside the records (Advanced_Types_m.f90: the walls 301-305, the connections 101,
+# the chimera faces 102 and 104, the ablating walls 306 and 307: 200, 88, 160 and 472 B) and of the tr-bdf2 table of
+# the open faces (248 B)
+WALL_ROW, CONN_ROW = tsize("bc_wall_type"), tsize("bc_conn_type")
+CHIM_ROW, ABL_ROW = tsize("bc_chim_type"), tsize("bc_abl_type")
+TR_ROW = tsize("fuss_bc_tr_type")
+# before slim-records every record held all of it: today's record without its two row indices (aux, tro), with a row of
+# each table (the ablating walls' without the exchange history of the tr-bdf2 step, which was a part of that step's
+# row), the ghost pressure stencil of a connection (6 reals), and the metric of the second ghost cell with both ghost
+# cells' lengths and volumes (a tensor, two vectors, two reals), which nothing read: 1320 B. The tr-bdf2 step had a row
+# per stored record: today's row of an open face, the two halves of a connection's face flow and that history (304 B)
+TR_HIST = ABL_ROW - _without("bc_abl_type", ("pwh", "twh", "nwh"), "bc_abl_type")
+BC_FULL = (_without("fuss_bc_type", ("aux", "tro"), "fuss_bc_type") + WALL_ROW + CONN_ROW + CHIM_ROW + ABL_ROW - TR_HIST
+           + 6 * 8 + TENS + 2 * VEC + 2 * 8)
+TR_REC = TR_ROW + 2 * 8 + TR_HIST
+OPEN = (303, 305, 306, 307, 103)    # Darcy_Is_Open: 306, 307 and open-bc-types, whose default the gate's cases keep
 # MORPH's types (Morph_Types_m.f90 in the MORPH tree's src/lib/base): the packed nodes and the metrics' bundle
 MORPH_TREE = os.environ.get("FUSS_MORPH_TREE") or os.path.join(HERE, "..", "..", "lib", "MORPH")
 MORPH_TYPES = TL.load(os.path.join(MORPH_TREE, "src", "lib", "base"))
@@ -96,7 +113,7 @@ if not all(t in MORPH_TYPES for t in ("morph_vec3_t", "morph_tens3_t", "morph_fa
 MVEC, MTENS, MFACE = (TL.type_size(t, MORPH_TYPES, {})[0]    # 24, 72, 32
                       for t in ("morph_vec3_t", "morph_tens3_t", "morph_face_t"))
 NULL_REC = tsize("bc_null_type") if "bc_null_type" in TYPES else 20  # compact-null-faces: a null face, (b, i, j, k, f): 20 B
-STATES = ("baseline", "local-frees", "partition-first", "compact-null-faces", "blockwise-writes")
+STATES = ("baseline", "local-frees", "partition-first", "compact-null-faces", "blockwise-writes", "slim-records")
 # the items of each state, in the order of the commits that bring them; a tree between two states holds the items of
 # the next one up to its own commit and names them on its code-state line: STATE+ITEM+...
 ITEMS = (("chi-on-connections", "local-frees"),         # chig on 101 records only
@@ -108,7 +125,8 @@ ITEMS = (("chi-on-connections", "local-frees"),         # chig on 101 records on
          ("root-reads-field", "partition-first"),
          ("null-faces-apart", "compact-null-faces"),
          ("blockwise-output", "blockwise-writes"),
-         ("static-bundle-free", "blockwise-writes"))
+         ("static-bundle-free", "blockwise-writes"),
+         ("record-tables", "slim-records"))             # the values of some codes' records in tables beside the records
 def items_of(state):
     """the items of a code state: those of its state and of the states before it, and the items it names"""
     s, extra = state.split("+")[0], state.split("+")[1:]
@@ -265,6 +283,11 @@ def replay(case, N, rank, state, detail=False):
     nstored = nrec - nnull if has(state, "null-faces-apart") else nrec
     n101 = sum(n for (_, _, n, t) in allrec if t == 101)
     nwall = sum(n for (_, _, n, t) in allrec if 301 <= t <= 307)
+    # the rows of the tables beside the records (Check_BC counts them; Table_Of of IO_BC.f90 names each code's table)
+    nrow_w = sum(n for (_, _, n, t) in allrec if 301 <= t <= 305)
+    nrow_h = sum(n for (_, _, n, t) in allrec if t in (102, 104))
+    nrow_a = sum(n for (_, _, n, t) in allrec if t in (306, 307))
+    nopen = sum(n for (_, _, n, t) in allrec if t in OPEN)
     n_local = sum(n for (b, _, n, t) in allrec if b in local and (not has(state, "null-faces-apart") or t != 0))
     # the connections into a block of another rank whose source block is local (Fill_Ghost_Cell's local_bs_idx)
     nbsx = sum(n for B in blocks for (f, n, t) in B["faces"] if t == 101 and B["b"] not in local and B["nbrs"][f] in local)
@@ -358,11 +381,23 @@ def replay(case, N, rank, state, detail=False):
         # 3. Setup_BC (IO_BC.f90: Allocate_BC bc(nbound); chig per record under pyrolysis)
         H.phase = "bc"
         items_of(state)                                                  # refuses a state the model does not know
-        A(("bc",), (BC0 + (REC_ORD if has(state, "null-faces-apart") else 0)) * nstored, cls="ALL")
-        if tr: A(("bc.tr",), TR_REC * nstored, cls="ALL")  # bctr, under the tr-bdf2 option only (no gate case sets it)
+        slim = has(state, "record-tables")
+        A(("bc",), ((BC0 if slim else BC_FULL - REC_ORD) + (REC_ORD if has(state, "null-faces-apart") else 0)) * nstored,
+          cls="ALL")
+        if slim:
+            # slim-records (Allocate_BC): the tables beside the records, a row per record of their codes, every row
+            # given its default values (written whole); under the Darcy closure the ghost pressure stencil of the
+            # connections, zeroed (malloc and memset in the gate's build: no calloc call of its binary is in IO_BC.f90);
+            # under the tr-bdf2 option (no gate case sets it) the two halves of a connection's face flow, zeroed
+            A(("bcw",), WALL_ROW * nrow_w, cls="ALL"); A(("bcc",), CONN_ROW * n101, cls="ALL")
+            A(("bch",), CHIM_ROW * nrow_h, cls="ALL"); A(("bca",), ABL_ROW * nrow_a, cls="ALL")
+            if darcy: A(("bcpg",), 8 * 6 * n101, cls="ALL")
+            if tr: A(("bcaif",), 8 * 2 * n101, cls="ALL")
+        elif tr: A(("bc.tr",), TR_REC * nstored, cls="ALL")  # bctr, a row per stored record under the tr-bdf2 option only
         if has(state, "null-faces-apart"):
             A(("nul",), NULL_REC * nnull, cls="ALL")
         readbuf("bc", sizes["bc"]); H.free(("readbuf", "bc"))   # Read_BCfile, after Allocate_BC
+        if slim and tr: A(("bc.tr",), TR_ROW * nopen, cls="ALL")  # bctr, a row per open face, once the records are read
         if pyro:
             nchig = (n101 if has(state, "chi-on-connections") else nstored)
             H.nalloc += nchig

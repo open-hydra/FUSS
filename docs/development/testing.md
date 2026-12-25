@@ -62,14 +62,14 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 `build/test/runs/`, with one thread, so the source tree is never written.
 
 ```bash
-ctest --test-dir build -L fast                        # 31 tests (32 with TecIO), about a minute
-ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 52 tests
+ctest --test-dir build -L fast                        # 32 tests (33 with TecIO), about a minute
+ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 53 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
 ctest --test-dir build -R Qvol -V                     # one test, with its output
 ```
 
-A build without MPI and TecIO registers the 52 tests of the pull-request check (31 `fast`,
+A build without MPI and TecIO registers the 53 tests of the pull-request check (32 `fast`,
 17 `validation`, 15 `smoke`, `SharedStepFeatures`, `SharedStepRed` and `SharedStepRetry`; a test can carry several labels), the 2 full verification cases and
 the [gate scripts](#gate-scripts) (`ctest --test-dir build -N -L gate` lists them).
 
@@ -126,7 +126,7 @@ The tests of `test/input-io/` run scripts on copies of the cases. Each prints on
 |---|---|---|
 | `InputChecks` | `fast` | values out of their rule or unreadable, a probe out of range, a gap in the probe numbers, a missing or empty `input.ini`: exit code 1 with the key and value |
 | `RuntimeInput` | `fast` | `input.ini` changed during the run: `ini-error = warn` gives one warning and an unchanged history; `stop` gives exit code 1 |
-| `ExitCodes` | `fast` | errors in `bc.txt`, time tables, probes, FAS settings, the initial condition, `properties.dat`, a NaN wall temperature, a restart without a solution: exit code 1, the message, no solution; blank lines in `bc.txt` change no output file; a `bc.txt` that changes between its two readings (a named pipe) stops the run before a record is stored past its array |
+| `ExitCodes` | `fast` | errors in `bc.txt`, time tables, probes, FAS settings, the initial condition, `properties.dat`, a NaN wall temperature, a restart without a solution: exit code 1, the message, no solution; blank lines in `bc.txt` change no output file; a `bc.txt` that changes between its two readings (a named pipe) stops the run before a record is stored past its array or takes a row past its table |
 | `Restart` | `fast` | a run split in two writes the files of the run in one go (Tecplot ASCII and `vtk raw`, multigrid, FAS, probes, numbered solutions); restarts without counters; a transient run from a steady solution |
 | `RestartBinary` | `fast`, needs TecIO | the same split with `.szplt` |
 | `DecompositionMap` | `fast` | a map with every block on rank 0 equals the run without a map; every error of the map stops the run |

@@ -73,7 +73,7 @@ jobs:
         run: cmake --build build --parallel $(nproc)
 
       - name: Run tests
-        # The PR tier: the 52 tests of a build without MPI and TecIO (31 fast, 17 validation, 15 smoke, SharedStepFeatures,
+        # The PR tier: the 53 tests of a build without MPI and TecIO (32 fast, 17 validation, 15 smoke, SharedStepFeatures,
         # SharedStepRed and SharedStepRetry), that is all but
         # those labelled verification: the full forms of the verification cases (ConvergenceOrder and MultigridSolution,
         # about a minute on 6 cores) and the gate scripts (label gate), run on request. FUSS has no needs-cantera and

@@ -641,8 +641,9 @@ contains
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
       if ( .not. is_local_block( domain%bc(i)%b ) ) cycle
-      keep_bc(:,i)    = [ domain%bc(i)%Tw_prev, domain%bc(i)%beta, domain%bc(i)%Bpg_lag ]
-      keep_clamp(:,i) = domain%bc(i)%nclamp
+      keep_bc(:,i)    = [ domain%bca(domain%bc(i)%aux)%Tw_prev, domain%bca(domain%bc(i)%aux)%beta, &
+                          domain%bca(domain%bc(i)%aux)%Bpg_lag ]
+      keep_clamp(:,i) = domain%bca(domain%bc(i)%aux)%nclamp
     enddo
     if ( obj_pyrolysis%enabled ) then
       if ( .not. allocated(keep_blk) ) allocate ( keep_blk(domain%nb) )
@@ -671,10 +672,10 @@ contains
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
       if ( .not. is_local_block( domain%bc(i)%b ) ) cycle
-      domain%bc(i)%Tw_prev = keep_bc(1,i)
-      domain%bc(i)%beta    = keep_bc(2,i)
-      domain%bc(i)%Bpg_lag = keep_bc(3,i)
-      domain%bc(i)%nclamp  = keep_clamp(:,i)
+      domain%bca(domain%bc(i)%aux)%Tw_prev = keep_bc(1,i)
+      domain%bca(domain%bc(i)%aux)%beta    = keep_bc(2,i)
+      domain%bca(domain%bc(i)%aux)%Bpg_lag = keep_bc(3,i)
+      domain%bca(domain%bc(i)%aux)%nclamp  = keep_clamp(:,i)
     enddo
     if ( obj_pyrolysis%enabled ) then
       do b = 1, domain%nb

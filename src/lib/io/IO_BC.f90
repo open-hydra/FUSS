@@ -5,6 +5,7 @@ module FUSS_IO_BC
   private
   public :: Setup_BC
   public :: Print_BC_Summary
+  public :: Allocate_BC, Next_Row, Table_Of   ! for the unit check of the tables' rows (test TableRows)
 
   ! BC type counters — populated by Read_BCfile, consumed by Print_BC_Summary
   integer :: nconnect, nwall, nsym, nchimera, ncoupled, nablating, ncoupled_abl, nperiodic
@@ -19,17 +20,18 @@ contains
 
   subroutine Setup_BC ( domain )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_multigrid, obj_io_bc, obj_pyrolysis
+    use FUSS_Config_Types_m, only: obj_multigrid, obj_io_bc, obj_pyrolysis, obj_darcy
+    use FUSS_Mod_Darcy,      only: Darcy_Is_Open
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain(obj_multigrid%MGL)
     ! Local
-    integer :: m, error, i, b, n, n0
+    integer :: m, error, i, b, n, n0, nrow(4), r, nto
     integer, allocatable :: dims(:,:)
 
     do m = 1, obj_multigrid%MGL
 
       !! Phase 1: Check, then allocate: the records of bc.txt but its null faces (type 0, n0 of the n), which are kept
-      !! apart in domain%nul (block, cell, face)
+      !! apart in domain%nul (block, cell, face), and the rows of the tables beside the records (nrow)
       n = Count_Faces ( domain(m) )
       
       if (allocated(obj_io_bc%viscous_flag)) deallocate(obj_io_bc%viscous_flag)
@@ -40,30 +42,44 @@ contains
       allocate ( obj_io_bc%coupling_flag( 6 * domain(m) % nb, 6 ) )    
       obj_io_bc%coupling_flag = .false.
       
-      error = Check_BC ( n, m, n0 )
+      error = Check_BC ( n, m, n0, nrow )
       if (error /= 0) then
-        call Allocate_BC ( domain(m), n, 0 )
+        call Allocate_BC ( domain(m), n, 0, [ 0, 0, 0, 0 ] )
         cycle
       endif
-      call Allocate_BC ( domain(m), n - n0, n0 )
+      call Allocate_BC ( domain(m), n - n0, n0, nrow )
 
       !! Phase 2: Read; the cells of each block of this level are the admissible range of the block numbers and cell indices
       allocate ( dims(3, domain(m) % nb) )
       do b = 1, domain(m) % nb
         dims(:,b) = domain(m) % blk(b) % dim
       end do
-      call Read_BCfile ( domain(m) % bc, domain(m) % nul, domain(m) % n_bf, m, dims )
+      call Read_BCfile ( domain(m) % bc, domain(m) % nul, domain(m) % n_bf, m, dims, domain(m) % nrow, domain(m) % bcw, &
+                         domain(m) % bch, domain(m) % bca )
       deallocate ( dims )
 
-      ! Pyrolysis: the ghost chi stencil of every connection (101) record is allocated and zeroed here;
-      ! Fill_Ghost_chi fills it and Connection_Fluxes reads it, no other record does
+      ! Pyrolysis: the ghost chi stencil of every connection (101) record is allocated and zeroed here, in the record's
+      ! row of the connections' table; Fill_Ghost_chi fills it and Connection_Fluxes reads it
       if ( obj_pyrolysis%enabled ) then
         do i = 1, domain(m) % nbound
           if ( domain(m) % bc(i) % type /= 101 ) cycle
-          if ( allocated(domain(m) % bc(i) % chig) ) deallocate( domain(m) % bc(i) % chig )
-          allocate( domain(m) % bc(i) % chig( obj_pyrolysis%nsub ) )
-          domain(m) % bc(i) % chig = 0.0d0
+          r = domain(m) % bc(i) % aux
+          if ( allocated(domain(m) % bcc(r) % chig) ) deallocate( domain(m) % bcc(r) % chig )
+          allocate( domain(m) % bcc(r) % chig( obj_pyrolysis%nsub ) )
+          domain(m) % bcc(r) % chig = 0.0d0
         enddo
+      endif
+
+      ! The tr-bdf2 step (tr-bdf2 without quasi-steady): the row of every open face in the table of the step's wall
+      ! values (bc%tro, domain%bctr), in the order of the records; not allocated otherwise
+      if ( obj_darcy%trbdf2 ) then
+        nto = 0
+        do i = 1, domain(m) % nbound
+          if ( .not. Darcy_Is_Open ( domain(m) % bc(i) % type ) ) cycle
+          nto = nto + 1
+          domain(m) % bc(i) % tro = nto
+        enddo
+        allocate ( domain(m) % bctr ( nto ) )
       endif
       
     end do
@@ -90,40 +106,84 @@ contains
   end function Count_Faces
 
 
-  !> The records of bc.txt (nstored, domain%nbound) and its null faces (nnull, domain%n_nul), kept apart.
-  subroutine Allocate_BC ( domain, nstored, nnull )
+  !> The table beside the records that holds the values of a record of this code (FUSS_domain_type): 1 the walls
+  !> 301-305, 2 the connections (101, and 201, which is read as a 101), 3 the chimera faces 102 and 104, 4 the ablating
+  !> walls 306 and 307; 0 a code without a table (300, 103, a null face, any other).
+  pure integer function Table_Of ( code ) result ( t )
+    implicit none
+    integer, intent(in) :: code
+
+    select case ( code )
+      case (301:305)
+        t = 1
+      case (101, 201)
+        t = 2
+      case (102, 104)
+        t = 3
+      case (306, 307)
+        t = 4
+      case default
+        t = 0
+    end select
+
+  end function Table_Of
+
+
+  !> The records of bc.txt (nstored, domain%nbound), its null faces (nnull, domain%n_nul), kept apart, and the tables
+  !> beside the records (nrow rows each, numbered in one sequence: FUSS_domain_type).
+  subroutine Allocate_BC ( domain, nstored, nnull, nrow )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_darcy
     implicit none
     type(FUSS_domain_type) :: domain
-    integer, intent(in)    :: nstored, nnull
+    integer, intent(in)    :: nstored, nnull, nrow(4)
+    ! Local
+    integer :: lo(4), hi(4), t
 
     domain % nbound = nstored
     allocate ( domain % bc ( domain % nbound ) )
+    domain % nrow = nrow
+    do t = 1, 4
+      lo(t) = sum ( nrow(1:t-1) ) + 1
+      hi(t) = sum ( nrow(1:t) )
+    enddo
+    allocate ( domain % bcw ( lo(1) : hi(1) ) )
+    allocate ( domain % bcc ( lo(2) : hi(2) ) )
+    allocate ( domain % bch ( lo(3) : hi(3) ) )
+    allocate ( domain % bca ( lo(4) : hi(4) ) )
+    if ( obj_darcy%enabled ) then
+      allocate ( domain % bcpg ( 6, lo(2) : hi(2) ) )
+      domain % bcpg = 0d0
+    endif
+    ! the tr-bdf2 step only (tr-bdf2 without quasi-steady): the two halves of the face flow of every connection, on
+    ! the rows of bcc; the rows of the open faces (bctr) are allocated once the records are read (Setup_BC)
+    if ( obj_darcy%trbdf2 ) then
+      allocate ( domain % bcaif ( 2, lo(2) : hi(2) ) )
+      domain % bcaif = 0d0
+    endif
     domain % n_nul = nnull
     allocate ( domain % nul ( domain % n_nul ) )
-    ! the tr-bdf2 step only (tr-bdf2 without quasi-steady): its per-face values, one row per record, on every rank
-    ! (a 307 face's exchange history is restarted into it next, Setup_Ablation); not allocated otherwise
-    if ( obj_darcy%trbdf2 ) allocate ( domain % bctr ( domain % nbound ) )
     allocate ( domain % n_bf ( domain % nb, 6 ) )
     
   end subroutine Allocate_BC
 
 
-  !> bc.txt holds n records (an error message otherwise), n0 of them null faces (type 0). The lines are taken as
+  !> bc.txt holds n records (an error message otherwise), n0 of them null faces (type 0); nrow: the records of the
+  !> codes of each table beside the records (Table_Of), the rows of the table, with the record that the file cuts short
+  !> after its header (Read_BCfile gives it its row before the line where it stops). The lines are taken as
   !> Read_BCfile takes them, so that the two readings give the same lines to the same records: the next line that is not
   !> blank (Next_Line), a header read from its line as six integers, then the lines its code asks for (one; for a
   !> chimera face its two numbers of donors, then one line per donor). Where this reading cannot go on (a header that
   !> does not read so or leaves its code empty, numbers of donors that do not read, the end of the file inside a record)
   !> it stops counting: if that record is one of the n, Read_BCfile stops on the same line, with its number and the
   !> record's, and the message is left to it.
-  function Check_BC (n, level, n0) result(ios)
+  function Check_BC (n, level, n0, nrow) result(ios)
     use FUSS_Config_Types_m, only: obj_io_bc
     use FUSS_Global_m,       only: FUSS_phase_prefix
     use IR_Precision,        only: str
     implicit none
     integer, intent(in)  :: n, level
-    integer, intent(out) :: n0
+    integer, intent(out) :: n0, nrow(4)
     integer              :: ios
     integer              :: di(5), ti, unitfile, nrec, nline
     integer              :: c, nd(2)
@@ -133,6 +193,7 @@ contains
     ios = 0
     rec_other = 0
     n0 = 0
+    nrow = 0
 
     ! Open file
     if (level == 1) then
@@ -145,7 +206,7 @@ contains
       return
     endif
 
-    ! Count the records and the null faces
+    ! Count the records, the null faces and the rows of the tables
     nrec = 0 ; nline = 0 ; cut = .false.
     do
       call Next_Line ( unitfile, pline, ios, nline )
@@ -171,10 +232,16 @@ contains
           enddo
         endif
       end select
-      if ( cut ) exit
+      if ( cut ) then
+        ! cut short after its header, the record takes the row of its table at Read_BCfile, before the line where that
+        ! reading stops: its row is counted
+        if ( Table_Of ( ti ) > 0 ) nrow(Table_Of ( ti )) = nrow(Table_Of ( ti )) + 1
+        exit
+      endif
       nrec = nrec + 1
       call Note_Code ( nrec, ti )
       if ( ti == 0 ) n0 = n0 + 1
+      if ( Table_Of ( ti ) > 0 ) nrow(Table_Of ( ti )) = nrow(Table_Of ( ti )) + 1
     enddo
     close(unitfile)
 
@@ -190,7 +257,7 @@ contains
   end function Check_BC
 
 
-  subroutine Read_BCfile ( bc, nul, n_bf, level, dims )
+  subroutine Read_BCfile ( bc, nul, n_bf, level, dims, nrow, bcw, bch, bca )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_io, obj_io_bc, obj_darcy, obj_ablation, obj_multigrid
     use FUSS_Global_m
@@ -203,8 +270,13 @@ contains
     integer, intent(in)                             :: level
     integer, dimension(1:,1:), intent(inout)        :: n_bf
     integer, dimension(1:,1:), intent(in)           :: dims      ! cells of each block of this level: dims(1:3,b)
+    integer, intent(in)                             :: nrow(4)   ! rows of the tables beside the records (Check_BC)
+    type(bc_wall_type), intent(inout)               :: bcw(1:)   ! the table of the walls 301-305
+    type(bc_chim_type), intent(inout)               :: bch(nrow(1)+nrow(2)+1:)   ! the table of the chimera faces
+    type(bc_abl_type),  intent(inout)               :: bca(sum(nrow(1:3))+1:)    ! the table of the ablating walls
     ! Local
     integer :: cc, i, s, nzero_chim, ntok
+    integer :: used(4), r                    ! rows given so far in each table; the row of the record (bc%aux)
     integer :: unitfile, ios, cios
     integer :: nline                         ! lines of the file read so far (Next_Line)
     character(len=256) :: BCfile
@@ -254,11 +326,13 @@ contains
     ! list-directed read does), then as its values; a line that is short or holds a value that is not a number stops
     ! every rank (BC_Line_Error: every rank reads the same file)
     ! i is the number of the record in the file (the messages); a record is stored at bc(ist), a null face at nul(inl),
-    ! whose sizes the first reading counted (Check_BC), taking the same lines for the same records: a record or a null
-    ! face beyond its count (the file changed between the two readings) stops the run before it is stored (BC_Count_Error)
+    ! whose sizes the first reading counted (Check_BC), taking the same lines for the same records: a record, a null
+    ! face or a row of a table (Next_Row) beyond its count (the file changed between the two readings) stops the run
+    ! before it is stored (BC_Count_Error)
     nline = 0
     ist = 0
     inl = 0
+    used = 0
     do i = 1, size(bc) + size(nul)
 
       ! First line is equal for every BC type
@@ -289,6 +363,9 @@ contains
       ist = ist + 1
       bc(ist)%b = rb ; bc(ist)%i = ri ; bc(ist)%j = rj ; bc(ist)%k = rk ; bc(ist)%f = rf ; bc(ist)%type = rt
       bc(ist)%rec = i
+      ! The row of the record in the table of its code (0: a code without a table)
+      call Next_Row ( rt, used, nrow, i, nline, r )
+      bc(ist)%aux = r
 
       ! n_bf update
       n_bf( bc(ist) % b, bc(ist) % f ) = n_bf( bc(ist) % b, bc(ist) % f ) + 1
@@ -353,10 +430,10 @@ contains
             if (BCfile(lc:lc) == ',') BCfile(lc:lc) = ' '   ! the data lines end with a comma
           endif
           ! Time-varying properties: if the read string is not convertible to a real, the BC is time-dependent
-          read(BCfile,*,iostat=cios) bc(ist)%qw
-          if (cios==0) call Need_Finite ( i, bc(ist)%type, nline, [ bc(ist)%qw ], 'q_wall' )
+          read(BCfile,*,iostat=cios) bcw(r)%qw
+          if (cios==0) call Need_Finite ( i, bc(ist)%type, nline, [ bcw(r)%qw ], 'q_wall' )
           if (cios/=0) then
-            call bc(ist)%BCtime%initialize(file=BCfile)
+            call bcw(r)%BCtime%initialize(file=BCfile)
             has_tdep_bc = .true.
           endif
         
@@ -371,17 +448,17 @@ contains
             if (BCfile(lc:lc) == ',') BCfile(lc:lc) = ' '   ! the data lines end with a comma
           endif
           ! Time-varying properties: if the read string is not convertible to a real, the BC is time-dependent
-          read(BCfile,*,iostat=cios) bc(ist)%Tw
-          if (cios==0) call Need_Finite ( i, bc(ist)%type, nline, [ bc(ist)%Tw ], 'T_wall' )
+          read(BCfile,*,iostat=cios) bcw(r)%Tw
+          if (cios==0) call Need_Finite ( i, bc(ist)%type, nline, [ bcw(r)%Tw ], 'T_wall' )
           if (cios/=0) then
-            call bc(ist)%BCtime%initialize(file=BCfile)
+            call bcw(r)%BCtime%initialize(file=BCfile)
             has_tdep_bc = .true.
           endif
 
         case(303)
           if (level == 1) nwall = nwall + 1
           obj_io_bc%viscous_flag( bc(ist)%b , bc(ist)%f ) = .true.
-          bc(ist)%hconv = EMPTY ; bc(ist)%qrad = EMPTY ; bc(ist)%Tref = EMPTY
+          bcw(r)%hconv = EMPTY ; bcw(r)%qrad = EMPTY ; bcw(r)%Tref = EMPTY
           call Next_Line ( unitfile, pline, ios, nline )
           ! `hconv, qrad, Tref[, p_w]`: four values first; a three-value line fails that read (end of
           ! the internal record) and is read again for three, as upstream reads it, so no existing case moves and its
@@ -389,15 +466,15 @@ contains
           ! type, such as -1, would be read as "not given").
           bc(ist)%pw = -huge(1.0d0)
           cios = 1
-          if ( ios == 0 ) read( pline,*,iostat=cios ) bc(ist)%hconv, bc(ist)%qrad, bc(ist)%Tref, bc(ist)%pw
+          if ( ios == 0 ) read( pline,*,iostat=cios ) bcw(r)%hconv, bcw(r)%qrad, bcw(r)%Tref, bc(ist)%pw
           if ( ios == 0 .and. ( cios /= 0 .or. bc(ist)%pw == -huge(1.0d0) ) ) then
-            bc(ist)%hconv = EMPTY ; bc(ist)%qrad = EMPTY ; bc(ist)%Tref = EMPTY
-            read( pline,*,iostat=ios ) bc(ist)%hconv, bc(ist)%qrad, bc(ist)%Tref
+            bcw(r)%hconv = EMPTY ; bcw(r)%qrad = EMPTY ; bcw(r)%Tref = EMPTY
+            read( pline,*,iostat=ios ) bcw(r)%hconv, bcw(r)%qrad, bcw(r)%Tref
             bc(ist)%pw = obj_darcy%p_wall
           endif
           if ( ios /= 0 ) call BC_Line_Error ( i, bc(ist)%type, nline, pline )
-          call Need_Finite ( i, bc(ist)%type, nline, [ bc(ist)%hconv, bc(ist)%qrad, bc(ist)%Tref ], 'hconv qrad Tref' )
-          call Need_R ( i, bc(ist)%type, nline, [ bc(ist)%hconv, bc(ist)%qrad, bc(ist)%Tref ], 'hconv qrad Tref' )
+          call Need_Finite ( i, bc(ist)%type, nline, [ bcw(r)%hconv, bcw(r)%qrad, bcw(r)%Tref ], 'hconv qrad Tref' )
+          call Need_R ( i, bc(ist)%type, nline, [ bcw(r)%hconv, bcw(r)%qrad, bcw(r)%Tref ], 'hconv qrad Tref' )
           if ( .not. ( bc(ist)%pw > 0.0d0 ) ) then   ! a fourth value <= 0, or not a number
             write(*,'(A,I0,A)') ' [ERROR] bc.txt record ', i, ': the fourth value of a 303 line (p_w) must be > 0'
             call mpi_stop_all ( 'bc.txt error (see above)' )
@@ -406,29 +483,29 @@ contains
         case(304)
           if (level == 1) nwall = nwall + 1
           obj_io_bc%viscous_flag( bc(ist)%b , bc(ist)%f ) = .true.
-          bc(ist)%eps = EMPTY ; bc(ist)%Tref = EMPTY
+          bcw(r)%eps = EMPTY ; bcw(r)%Tref = EMPTY
           call Next_Line ( unitfile, pline, ios, nline )
-          if ( ios == 0 ) read( pline,*,iostat=ios )  bc(ist)%eps, bc(ist)%Tref
+          if ( ios == 0 ) read( pline,*,iostat=ios )  bcw(r)%eps, bcw(r)%Tref
           if ( ios /= 0 ) call BC_Line_Error ( i, bc(ist)%type, nline, pline )
-          call Need_Finite ( i, bc(ist)%type, nline, [ bc(ist)%eps, bc(ist)%Tref ], 'eps Tref' )
-          call Need_R ( i, bc(ist)%type, nline, [ bc(ist)%eps, bc(ist)%Tref ], 'eps Tref' )
+          call Need_Finite ( i, bc(ist)%type, nline, [ bcw(r)%eps, bcw(r)%Tref ], 'eps Tref' )
+          call Need_R ( i, bc(ist)%type, nline, [ bcw(r)%eps, bcw(r)%Tref ], 'eps Tref' )
 
         case(305)
           if (level == 1) nwall = nwall + 1
           obj_io_bc%viscous_flag( bc(ist)%b , bc(ist)%f ) = .true.
-          bc(ist)%hconv = EMPTY ; bc(ist)%eps = EMPTY ; bc(ist)%Tref = EMPTY
+          bcw(r)%hconv = EMPTY ; bcw(r)%eps = EMPTY ; bcw(r)%Tref = EMPTY
           call Next_Line ( unitfile, pline, ios, nline )
           bc(ist)%pw = -huge(1.0d0)
           cios = 1
-          if ( ios == 0 ) read( pline,*,iostat=cios ) bc(ist)%hconv, bc(ist)%eps, bc(ist)%Tref, bc(ist)%pw
+          if ( ios == 0 ) read( pline,*,iostat=cios ) bcw(r)%hconv, bcw(r)%eps, bcw(r)%Tref, bc(ist)%pw
           if ( ios == 0 .and. ( cios /= 0 .or. bc(ist)%pw == -huge(1.0d0) ) ) then
-            bc(ist)%hconv = EMPTY ; bc(ist)%eps = EMPTY ; bc(ist)%Tref = EMPTY
-            read( pline,*,iostat=ios ) bc(ist)%hconv, bc(ist)%eps, bc(ist)%Tref
+            bcw(r)%hconv = EMPTY ; bcw(r)%eps = EMPTY ; bcw(r)%Tref = EMPTY
+            read( pline,*,iostat=ios ) bcw(r)%hconv, bcw(r)%eps, bcw(r)%Tref
             bc(ist)%pw = obj_darcy%p_wall
           endif
           if ( ios /= 0 ) call BC_Line_Error ( i, bc(ist)%type, nline, pline )
-          call Need_Finite ( i, bc(ist)%type, nline, [ bc(ist)%hconv, bc(ist)%eps, bc(ist)%Tref ], 'hconv eps Tref' )
-          call Need_R ( i, bc(ist)%type, nline, [ bc(ist)%hconv, bc(ist)%eps, bc(ist)%Tref ], 'hconv eps Tref' )
+          call Need_Finite ( i, bc(ist)%type, nline, [ bcw(r)%hconv, bcw(r)%eps, bcw(r)%Tref ], 'hconv eps Tref' )
+          call Need_R ( i, bc(ist)%type, nline, [ bcw(r)%hconv, bcw(r)%eps, bcw(r)%Tref ], 'hconv eps Tref' )
           if ( .not. ( bc(ist)%pw > 0.0d0 ) ) then   ! a fourth value <= 0, or not a number
             write(*,'(A,I0,A)') ' [ERROR] bc.txt record ', i, ': the fourth value of a 305 line (p_w) must be > 0'
             call mpi_stop_all ( 'bc.txt error (see above)' )
@@ -450,20 +527,20 @@ contains
           endif
           bfile = '' ; efile = ''
           call Next_Line ( unitfile, pline, ios, nline )
-          if ( ios == 0 ) read( pline,*,iostat=ios ) bc(ist)%lambda, bc(ist)%Tinf, bfile, efile
+          if ( ios == 0 ) read( pline,*,iostat=ios ) bca(r)%lambda, bca(r)%Tinf, bfile, efile
           if ( ios /= 0 .or. len_trim(efile) == 0 ) then
             write(*,'(A,I0,A)') ' [ERROR] bc.txt record ', i, &
               ': a 306 line is "lambda  T_inf  <bprime-file>  <env-file>" (bare names under INPUT/, or none for the table)'
             call mpi_stop_all ( 'bc.txt error (see above)' )
           endif
-          call Need_Finite ( i, bc(ist)%type, nline, [ bc(ist)%lambda, bc(ist)%Tinf ], 'lambda T_inf' )
-          if ( bc(ist)%lambda < 0.0d0 .or. bc(ist)%Tinf <= 0.0d0 ) then
+          call Need_Finite ( i, bc(ist)%type, nline, [ bca(r)%lambda, bca(r)%Tinf ], 'lambda T_inf' )
+          if ( bca(r)%lambda < 0.0d0 .or. bca(r)%Tinf <= 0.0d0 ) then
             write(*,'(A,I0,A)') ' [ERROR] bc.txt record ', i, ': a 306 line needs lambda >= 0 and T_inf > 0'
             call mpi_stop_all ( 'bc.txt error (see above)' )
           endif
-          call bc(ist)%env%load( 'INPUT/'//trim(efile), 7 )
-          bc(ist)%ibprime = 0
-          if ( trim(bfile) /= 'none' ) bc(ist)%ibprime = Load_Bprime_Table( 'INPUT/'//trim(bfile) )
+          call bca(r)%env%load( 'INPUT/'//trim(efile), 7 )
+          bca(r)%ibprime = 0
+          if ( trim(bfile) /= 'none' ) bca(r)%ibprime = Load_Bprime_Table( 'INPUT/'//trim(bfile) )
           if ( level == 1 ) then
             obj_ablation%enabled = .true.
             obj_ablation%n_faces = obj_ablation%n_faces + 1
@@ -489,21 +566,21 @@ contains
           ntok = 0
           if ( ios == 0 ) ntok = Count_Tokens( pline )
           if ( ios == 0 .and. ntok == 11 ) read(pline,*,iostat=ios) &
-            bc(ist)%bs, bc(ist)%is, bc(ist)%js, bc(ist)%ks, bc(ist)%fs, bc(ist)%d11, bc(ist)%d12, bc(ist)%d21, bc(ist)%d22, bc(ist)%Tinf, bfile
+            bc(ist)%bs, bc(ist)%is, bc(ist)%js, bc(ist)%ks, bc(ist)%fs, bc(ist)%d11, bc(ist)%d12, bc(ist)%d21, bc(ist)%d22, bca(r)%Tinf, bfile
           if ( ios /= 0 .or. ntok /= 11 ) then
             write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', i, ': a 307 line is "bs is js ks fs d11 d12 d21 d22  T_inf  '// &
               '<bprime-file>" (11 values, ', ntok, ' read): a coupled face takes no lambda, it runs at lambda = 0'
             call mpi_stop_all ( 'bc.txt error (see above)' )
           endif
-          call Need_Finite ( i, bc(ist)%type, nline, [ bc(ist)%Tinf ], 'T_inf' )
-          if ( bc(ist)%Tinf <= 0.0d0 .or. trim(bfile) == 'none' ) then
+          call Need_Finite ( i, bc(ist)%type, nline, [ bca(r)%Tinf ], 'T_inf' )
+          if ( bca(r)%Tinf <= 0.0d0 .or. trim(bfile) == 'none' ) then
             write(*,'(A,I0,A)') ' [ERROR] bc.txt record ', i, ': a 307 line needs T_inf > 0 and a B'' table '// &
               '(the chemistry of a coupled face is always on)'
             call mpi_stop_all ( 'bc.txt error (see above)' )
           endif
-          bc(ist)%lambda = 0.0d0
+          bca(r)%lambda = 0.0d0
           bc(ist)%ext_flux = 0.0
-          bc(ist)%ibprime = Load_Bprime_Table( 'INPUT/'//trim(bfile) )
+          bca(r)%ibprime = Load_Bprime_Table( 'INPUT/'//trim(bfile) )
           if ( level == 1 ) then
             obj_ablation%enabled = .true.
             obj_ablation%n_faces = obj_ablation%n_faces + 1
@@ -512,32 +589,32 @@ contains
 
         case(102,104)
           if (level == 1 .and. bc(ist)%type == 102) nchimera = nchimera + 1
-          bc(ist)%ni = IEMPTY
+          bch(r)%ni = IEMPTY
           call Next_Line ( unitfile, pline, ios, nline )
-          if ( ios == 0 ) read( pline,*,iostat=ios ) (bc(ist)%ni(cc),cc=1,2)
+          if ( ios == 0 ) read( pline,*,iostat=ios ) (bch(r)%ni(cc),cc=1,2)
           if ( ios /= 0 ) call BC_Line_Error ( i, bc(ist)%type, nline, pline )
-          call Need_I ( i, bc(ist)%type, nline, bc(ist)%ni, 'n1 n2' )
-          if ( any(bc(ist)%ni < 0) ) call BC_Value_Error ( i, bc(ist)%type, nline, pline, 'the numbers of donors are negative' )
-          allocate(bc(ist)%donorID(1:sum(bc(ist)%ni),1:4))
-          allocate(bc(ist)%volume_fraction(1:sum(bc(ist)%ni)))
-          bc(ist)%donorID = IEMPTY
-          bc(ist)%volume_fraction = EMPTY
-          do s = 1, bc(ist)%ni(1)+bc(ist)%ni(2)
+          call Need_I ( i, bc(ist)%type, nline, bch(r)%ni, 'n1 n2' )
+          if ( any(bch(r)%ni < 0) ) call BC_Value_Error ( i, bc(ist)%type, nline, pline, 'the numbers of donors are negative' )
+          allocate(bch(r)%donorID(1:sum(bch(r)%ni),1:4))
+          allocate(bch(r)%volume_fraction(1:sum(bch(r)%ni)))
+          bch(r)%donorID = IEMPTY
+          bch(r)%volume_fraction = EMPTY
+          do s = 1, bch(r)%ni(1)+bch(r)%ni(2)
             call Next_Line ( unitfile, pline, ios, nline )
-            if ( ios == 0 ) read( pline,*,iostat=ios ) bc(ist)%donorID(s,1:4), bc(ist)%volume_fraction(s)
+            if ( ios == 0 ) read( pline,*,iostat=ios ) bch(r)%donorID(s,1:4), bch(r)%volume_fraction(s)
             if ( ios /= 0 ) call BC_Line_Error ( i, bc(ist)%type, nline, pline )
-            call Need_I ( i, bc(ist)%type, nline, bc(ist)%donorID(s,1:4), 'bD iD jD kD' )
-            call Need_Finite ( i, bc(ist)%type, nline, bc(ist)%volume_fraction(s:s), 'vol_frac' )
-            call Need_R ( i, bc(ist)%type, nline, bc(ist)%volume_fraction(s:s), 'vol_frac' )
+            call Need_I ( i, bc(ist)%type, nline, bch(r)%donorID(s,1:4), 'bD iD jD kD' )
+            call Need_Finite ( i, bc(ist)%type, nline, bch(r)%volume_fraction(s:s), 'vol_frac' )
+            call Need_R ( i, bc(ist)%type, nline, bch(r)%volume_fraction(s:s), 'vol_frac' )
             ! The donors of a 102 are cells of the blocks of this file (those of a 104 are cells of the other solver: not tested)
             if (bc(ist)%type == 102) then
-              call Check_Range ( i, bc(ist)%type, nline, 'donor '//trim(str(.true.,s))//', block bD', bc(ist)%donorID(s,1), 1, size(dims,2) )
+              call Check_Range ( i, bc(ist)%type, nline, 'donor '//trim(str(.true.,s))//', block bD', bch(r)%donorID(s,1), 1, size(dims,2) )
               call Check_Range ( i, bc(ist)%type, nline, 'donor '//trim(str(.true.,s))//', cell index iD of block '// &
-                                 trim(str(.true.,bc(ist)%donorID(s,1))), bc(ist)%donorID(s,2), 1, dims(1,bc(ist)%donorID(s,1)) )
+                                 trim(str(.true.,bch(r)%donorID(s,1))), bch(r)%donorID(s,2), 1, dims(1,bch(r)%donorID(s,1)) )
               call Check_Range ( i, bc(ist)%type, nline, 'donor '//trim(str(.true.,s))//', cell index jD of block '// &
-                                 trim(str(.true.,bc(ist)%donorID(s,1))), bc(ist)%donorID(s,3), 1, dims(2,bc(ist)%donorID(s,1)) )
+                                 trim(str(.true.,bch(r)%donorID(s,1))), bch(r)%donorID(s,3), 1, dims(2,bch(r)%donorID(s,1)) )
               call Check_Range ( i, bc(ist)%type, nline, 'donor '//trim(str(.true.,s))//', cell index kD of block '// &
-                                 trim(str(.true.,bc(ist)%donorID(s,1))), bc(ist)%donorID(s,4), 1, dims(3,bc(ist)%donorID(s,1)) )
+                                 trim(str(.true.,bch(r)%donorID(s,1))), bch(r)%donorID(s,4), 1, dims(3,bch(r)%donorID(s,1)) )
             end if
           enddo
           if (bc(ist)%type == 104) then
@@ -548,8 +625,8 @@ contains
           endif
           ! Both ghost rows need donors (104: MOSE donors, as checked on the MOSE side):
           ! without them the blended ghost state is 0 (104: cons2prim divides by rho = 0)
-          if (sum(bc(ist)%volume_fraction(1:bc(ist)%ni(1))) < 0.5d0 .or. &
-              sum(bc(ist)%volume_fraction(bc(ist)%ni(1)+1:sum(bc(ist)%ni))) < 0.5d0) then
+          if (sum(bch(r)%volume_fraction(1:bch(r)%ni(1))) < 0.5d0 .or. &
+              sum(bch(r)%volume_fraction(bch(r)%ni(1)+1:sum(bch(r)%ni))) < 0.5d0) then
             nzero_chim = nzero_chim + 1
           endif
 
@@ -586,6 +663,29 @@ contains
     endif
 
   end subroutine Read_BCfile
+
+
+  !> The row of record rec, of code `code`, in the table of its code (bc%aux; 0 when the code has no table): the next
+  !> row of that table, whose rows the first reading of the file counted (Check_BC, nrow; used: the rows given so far).
+  !> One more record of the table's codes than that reading counted (the file changed between the two readings) stops
+  !> the run before the table is overrun (BC_Count_Error; nline: the line of the record's header).
+  subroutine Next_Row ( code, used, nrow, rec, nline, row )
+    implicit none
+    integer, intent(in)    :: code, nrow(4), rec, nline
+    integer, intent(inout) :: used(4)
+    integer, intent(out)   :: row
+    ! Local
+    integer :: t
+    character(len=11), parameter :: types(4) = [ '301 to 305 ', '101 and 201', '102 and 104', '306 and 307' ]
+
+    row = 0
+    t = Table_Of ( code )
+    if ( t == 0 ) return
+    if ( used(t) == nrow(t) ) call BC_Count_Error ( rec, nline, .false., nrow(t), trim(types(t)) )
+    used(t) = used(t) + 1
+    row = sum ( nrow(1:t-1) ) + used(t)
+
+  end subroutine Next_Row
 
 
   subroutine Print_BC_Summary ()
@@ -711,21 +811,25 @@ contains
 
   !─────────────────────────────────────────────────────────────────────────────
   ! BC_Count_Error: stop the run on record n, line nline of the boundary file, which is one more of its kind (a null
-  !   face, or a record of a type other than 0) than the nmax that the first reading of the file counted (Check_BC) and
-  !   that its array holds: stored, it would be written past the end of that array. The two readings take the same
-  !   lines for the same records, so the file changed between them. A rank finds this alone (the file can then differ
-  !   between the ranks): the stop of one rank, not the collective stop of the other errors of the file.
-  subroutine BC_Count_Error ( n, nline, null, nmax )
+  !   face, a record of a type other than 0, or a record of the types of one table beside the records, `types`) than
+  !   the nmax that the first reading of the file counted (Check_BC) and that its array holds: stored, it would be
+  !   written past the end of that array. The two readings take the same lines for the same records, so the file
+  !   changed between them. A rank finds this alone (the file can then differ between the ranks): the stop of one
+  !   rank, not the collective stop of the other errors of the file.
+  subroutine BC_Count_Error ( n, nline, null, nmax, types )
     use IR_Precision, only: str
     use FUSS_Mod_MPI, only: mpi_abort_all
     implicit none
     integer, intent(in) :: n, nline, nmax
     logical, intent(in) :: null
+    character(len=*), intent(in), optional :: types
     ! Local
     character(len=:), allocatable :: what
 
     if ( null ) then
       what = 'one null face (type 0) more than the '//trim(str(.true.,nmax))
+    else if ( present(types) ) then
+      what = 'one record more than the '//trim(str(.true.,nmax))//' of the types '//types
     else
       what = 'one record more than the '//trim(str(.true.,nmax))//' of a type other than 0'
     end if

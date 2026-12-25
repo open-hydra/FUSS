@@ -13,7 +13,7 @@ weighted blend of the two sides,
     T_int = (k1 T1 D1 + k2 T2 D2) / (k1 D1 + k2 D2)
 
 where D1 and D2 come from each side's metric tensor dotted with the face
-normal. D2 is read from bc%Mg -- the only place in the solver that field is
+normal. D2 is read from bc%Mg1 -- the only place in the solver that field is
 used. For a two-layer slab the same expression is exactly the flux-continuity
 interface temperature between two cell centres at dx1/2 and dx2/2, so IF the
 neighbour's metric is right, the scheme reproduces the analytic profile to

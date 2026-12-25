@@ -152,8 +152,8 @@ contains
             if ( f == f306(b) ) then
               ib = map306(b)%idx(i,j,k)
               if ( ib > 0 ) then
-                if ( domain%bc(ib)%Tw_prev > 0.0d0 ) &
-                  call co_H( domain%blk(b)%matID(i,j,k), domain%bc(ib)%Tw_prev, h_up )
+                if ( domain%bca(domain%bc(ib)%aux)%Tw_prev > 0.0d0 ) &
+                  call co_H( domain%blk(b)%matID(i,j,k), domain%bca(domain%bc(ib)%aux)%Tw_prev, h_up )
               endif
             endif
           endif
@@ -264,7 +264,7 @@ contains
       !$omp single
       do ib = 1, domain%nbound
         if ( domain%bc(ib)%type /= 306 .or. domain%bc(ib)%b /= b ) cycle
-        call Wall_Q ( domain%blk(b), domain%bc(ib), ib, qwall(1:nq,ord306(ib)) )
+        call Wall_Q ( domain%blk(b), domain%bc(ib), qwall(1:nq,ord306(ib)) )
       enddo
       !$omp end single
 
@@ -361,21 +361,20 @@ contains
 
     !> The state a receding 306 face sweeps out of its cell: the cell's
     !> vector with E at (T_w, p_w) and the stored gas at p_w.
-    subroutine Wall_Q ( bk, bcf, ibf, q )
+    subroutine Wall_Q ( bk, bcf, q )
       type(FUSS_block_type), intent(inout) :: bk
       type(FUSS_bc_type),    intent(in)    :: bcf
-      integer,               intent(in)    :: ibf     ! bcf's index: domain%bctr(ibf) under tr-bdf2
       real(R8), intent(out) :: q(:)
       real(R8) :: Tw
       integer  :: mm
       q = qo(1:nq,bcf%i,bcf%j,bcf%k)
       mm = nint( bk%matID(bcf%i,bcf%j,bcf%k) )
-      Tw = bcf%Tw_prev
+      Tw = domain%bca(bcf%aux)%Tw_prev
       if ( .not. ( Tw > 0.0d0 ) ) Tw = bk%T(bcf%i,bcf%j,bcf%k)
       if ( type2 ) then
         q(QP) = bcf%pw
         ! tr-bdf2: the wall's p one step before (qst(1) = p_w at t^n); QESP: the cell's
-        if ( trh ) q(QPP) = domain%bctr(ibf)%qst(1)
+        if ( trh ) q(QPP) = domain%bctr(bcf%tro)%qst(1)
         if ( qs ) then
           q(QG) = ( bk%eta_st(bcf%i,bcf%j,bcf%k) - bk%eta_prev(bcf%i,bcf%j,bcf%k) ) * bcf%pw
         else

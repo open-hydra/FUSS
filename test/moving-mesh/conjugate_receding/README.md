@@ -16,7 +16,7 @@ face, the 101 interface; block 2 does not move. 200 steps (12.5 s) take the surf
 - **(pair)** At every solution output, the flux each 101 face put into the residual cancels its partner's. The flux comes
   from `[FUSS-Ablation] dump-interface-flux`, written to `OUTPUT/interface-flux.txt`. The bound is
   max |q₁ + q₂| / q_scale ≤ 1e-12, with q_scale = 2 k₁ A T_ref / dx₁ = 1000 W. Measured 2026-10-13: 8.3e-17.
-  - Why it can fail: the faces cancel only while `bc%Mg` holds the current metric of block 1's compressed interface cells,
+  - Why it can fail: the faces cancel only while `bc%Mg1` holds the current metric of block 1's compressed interface cells,
     which `Update_Mesh` rebuilds after every move.
   - The gate's red control runs a copy with `[FUSS-MeshMotion] skip-bc-metrics-refresh = true`; it measures 8.1e-10 and
     must fail.

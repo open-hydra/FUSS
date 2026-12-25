@@ -324,14 +324,16 @@ contains
           if (domain % bc(i) % type >= 301 .and. domain % bc(i) % type <= 305) then
             ! As the residual: ghosts = .true., the ghost cells just filled from this field (above); the fill also set
             ! the values of the time tables at the output time (Ghost_Wall)
-            call Wall_Temperature ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), .true., Ovar(1), Ovar(2) )
+            call Wall_Temperature ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), domain % bcw(domain % bc(i) % aux), &
+                                    .true., Ovar(1), Ovar(2) )
             Ow(1:2) = Ovar
           endif
           ! 306, 307: the stored state of the last converged balance -- re-
           ! running the routine here would repeat the Newton solve and move it
           if ( domain % bc(i) % type == 306 .or. domain % bc(i) % type == 307 ) &
-            Ow = [ domain%bc(i)%Tw_prev, domain%bc(i)%qw_last, domain%bc(i)%sdot, domain%bc(i)%mdot_pg, &
-                   domain%bc(i)%mdot_ch, domain%bc(i)%Bprime, domain%bc(i)%s_total ]
+            Ow = [ domain%bca(domain%bc(i)%aux)%Tw_prev, domain%bca(domain%bc(i)%aux)%qw_last, &
+                   domain%bca(domain%bc(i)%aux)%sdot, domain%bc(i)%mdot_pg, domain%bca(domain%bc(i)%aux)%mdot_ch, &
+                   domain%bca(domain%bc(i)%aux)%Bprime, domain%bca(domain%bc(i)%aux)%s_total ]
           wall_buf(nv*(wall_i-1)+1 : nv*wall_i) = Ow(1:nv)
         enddo
 

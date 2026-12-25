@@ -831,10 +831,10 @@ contains
     ns = 0; nr = 0
     do i = 1, domain%nbound
       if (domain%bc(i)%type /= 102) cycle
-      if (.not. allocated(domain%bc(i)%donorID)) cycle
+      if (.not. allocated(domain%bch(domain%bc(i)%aux)%donorID)) cycle
       bm = domain%bc(i)%b
-      do c = 1, sum(domain%bc(i)%ni)
-        bs = domain%bc(i)%donorID(c,1)
+      do c = 1, sum(domain%bch(domain%bc(i)%aux)%ni)
+        bs = domain%bch(domain%bc(i)%aux)%donorID(c,1)
         if (is_local_block(bm) .and. (.not. is_local_block(bs))) nr = nr + 1
         if (is_local_block(bs) .and. (.not. is_local_block(bm))) ns = ns + 1
       end do
@@ -856,25 +856,25 @@ contains
     ns = 0; nr = 0
     do i = 1, domain%nbound
       if (domain%bc(i)%type /= 102) cycle
-      if (.not. allocated(domain%bc(i)%donorID)) cycle
+      if (.not. allocated(domain%bch(domain%bc(i)%aux)%donorID)) cycle
       bm = domain%bc(i)%b
-      do c = 1, sum(domain%bc(i)%ni)
-        bs = domain%bc(i)%donorID(c,1)
+      do c = 1, sum(domain%bch(domain%bc(i)%aux)%ni)
+        bs = domain%bch(domain%bc(i)%aux)%donorID(c,1)
         if (is_local_block(bm) .and. (.not. is_local_block(bs))) then
           nr = nr + 1
           ghost_sched%chim_recv_list(nr)%remote_rank = block_owner(bs)
           ghost_sched%chim_recv_list(nr)%bs = bs
-          ghost_sched%chim_recv_list(nr)%is = domain%bc(i)%donorID(c,2)
-          ghost_sched%chim_recv_list(nr)%js = domain%bc(i)%donorID(c,3)
-          ghost_sched%chim_recv_list(nr)%ks = domain%bc(i)%donorID(c,4)
+          ghost_sched%chim_recv_list(nr)%is = domain%bch(domain%bc(i)%aux)%donorID(c,2)
+          ghost_sched%chim_recv_list(nr)%js = domain%bch(domain%bc(i)%aux)%donorID(c,3)
+          ghost_sched%chim_recv_list(nr)%ks = domain%bch(domain%bc(i)%aux)%donorID(c,4)
         end if
         if (is_local_block(bs) .and. (.not. is_local_block(bm))) then
           ns = ns + 1
           ghost_sched%chim_send_list(ns)%remote_rank = block_owner(bm)
           ghost_sched%chim_send_list(ns)%bs = bs
-          ghost_sched%chim_send_list(ns)%is = domain%bc(i)%donorID(c,2)
-          ghost_sched%chim_send_list(ns)%js = domain%bc(i)%donorID(c,3)
-          ghost_sched%chim_send_list(ns)%ks = domain%bc(i)%donorID(c,4)
+          ghost_sched%chim_send_list(ns)%is = domain%bch(domain%bc(i)%aux)%donorID(c,2)
+          ghost_sched%chim_send_list(ns)%js = domain%bch(domain%bc(i)%aux)%donorID(c,3)
+          ghost_sched%chim_send_list(ns)%ks = domain%bch(domain%bc(i)%aux)%donorID(c,4)
         end if
       end do
     end do
@@ -2280,7 +2280,7 @@ contains
         bc_idx = ghost_sched%send_list(i)%bc_idx
         buf_pos = (i - 1) * entry_size
         if (which == 2) then
-          ghost_sched%Tg_send_buf(buf_pos+1:buf_pos+4) = domain%bc(bc_idx)%pg(3:6)
+          ghost_sched%Tg_send_buf(buf_pos+1:buf_pos+4) = domain%bcpg(3:6,domain%bc(bc_idx)%aux)
         else
           ghost_sched%Tg_send_buf(buf_pos+1) = domain%bc(bc_idx)%Tg(3)
           ghost_sched%Tg_send_buf(buf_pos+2) = domain%bc(bc_idx)%Tg(4)
@@ -2305,12 +2305,12 @@ contains
       call check_mpi_error(ierr)
     end if
 
-    ! Unpack into bc%Tg(3:6) (bc%pg(3:6))
+    ! Unpack into bc%Tg(3:6) (bcpg(3:6) of the record's row)
     do i = 1, nr
       bc_idx = ghost_sched%recv_list(i)%bc_idx
       buf_pos = (i - 1) * entry_size
       if (which == 2) then
-        domain%bc(bc_idx)%pg(3:6) = ghost_sched%Tg_recv_buf(buf_pos+1:buf_pos+4)
+        domain%bcpg(3:6,domain%bc(bc_idx)%aux) = ghost_sched%Tg_recv_buf(buf_pos+1:buf_pos+4)
         cycle
       end if
       domain%bc(bc_idx)%Tg(3) = ghost_sched%Tg_recv_buf(buf_pos+1)

@@ -102,11 +102,13 @@ same bc-tail        plate   control           '$a end of the faces'
 # 4800 null faces) to the reading that counts, then the same file with its first null face turned into a symmetry face
 # (record 201, line 401), or with its first wall turned into a null face (4801 of them: the last one is record 5000, line
 # 5199), to the reading that stores. The record that the count did not foresee stops the run before it is stored: its
-# place is past the end of its array.
-changed() {  # changed <name> <the second file's lines, a python expression of the first one's, L> <regex>
+# place is past the end of its array. So does a row of a table beside the records: the plate's first wall counted as
+# a coupled wall (103, a record without a table), then read as the wall it is, makes the last wall (record 200, line
+# 399) one row more than the 199 counted for the walls' table.
+changed() {  # changed <name> <the second file's lines> <regex> [<the first file's lines>]: python expressions of the plate's lines, L
   local w="$WORK/$1" pid
-  plate "$1"; mv "$w/INPUT/bc.txt" "$w/bc.first"
-  python3 -c "import sys; L = open(sys.argv[1]).read().split('\n'); open(sys.argv[2], 'w').write('\n'.join($2))" "$w/bc.first" "$w/bc.second"
+  plate "$1"; mv "$w/INPUT/bc.txt" "$w/bc.plate"
+  python3 -c "import sys; L = open(sys.argv[1]).read().split('\n'); open(sys.argv[2], 'w').write('\n'.join(${4:-L})); open(sys.argv[3], 'w').write('\n'.join($2))" "$w/bc.plate" "$w/bc.first" "$w/bc.second"
   mkfifo "$w/INPUT/bc.txt"
   ( cd "$w" && exec "$BIN" > run.log 2>&1 ) & pid=$!
   python3 "$HERE/feed_twice.py" "$w/INPUT/bc.txt" $pid "$w/bc.first" "$w/bc.second" > "$w/feed.log" 2>&1 || kill $pid 2>/dev/null
@@ -118,9 +120,13 @@ if [[ -d /proc/self/fd ]]; then
     'bc.txt line 401 \(record 201\): one record more than the 200 of a type other than 0 counted .* the file changed'
   changed bc-changed-null   "[L[0][:-3] + '  0'] + L[2:]" \
     'bc.txt line 5199 \(record 5000\): one null face \(type 0\) more than the 4800 counted .* the file changed'
+  changed bc-changed-row    "L" \
+    'bc.txt line 399 \(record 200\): one record more than the 199 of the types 301 to 305 counted .* the file changed' \
+    "[L[0][:-3] + '103'] + L[1:]"
 else
   echo "CASE bc-changed-record SKIP no /proc on this system: the pipe cannot be served"
   echo "CASE bc-changed-null SKIP no /proc on this system: the pipe cannot be served"
+  echo "CASE bc-changed-row SKIP no /proc on this system: the pipe cannot be served"
 fi
 
 # time tables of a wall temperature (302): decreasing times, a missing file, an empty file, a row that is not a number

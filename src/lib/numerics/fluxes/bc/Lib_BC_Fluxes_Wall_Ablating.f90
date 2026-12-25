@@ -35,7 +35,7 @@
 !>
 !> The flux into the residual is q_in = G (T_w - T_c) + C at the converged T_w,
 !> the flux into the solid (also qw_last, the wall output). The face keeps
-!> its last converged state in bc (seb.txt, the wall output, the restart file).
+!> its last converged state in its row of the ablating walls' table (seb.txt, the wall output, the restart file).
 module FUSS_Lib_BC_Fluxes_Wall_Ablating
   use FUSS_Mod_MPI, only: fuss_abort_in_thread
   use iso_fortran_env, only: I4 => int32, R8 => real64
@@ -57,7 +57,7 @@ module FUSS_Lib_BC_Fluxes_Wall_Ablating
 
 contains
 
-  subroutine BC_Wall_Ablating ( Im, Jm, Km, Fm, Blk, bc, Ovar, count_clamps )
+  subroutine BC_Wall_Ablating ( Im, Jm, Km, Fm, Blk, bc, ab, Ovar, count_clamps )
     use FUSS_Lib_Pyrolysis,  only: Surface_Optics, Char_Enthalpy, Gas_State
     use FUSS_Lib_Bprime,     only: Bprime_Lookup
     use FUSS_Lib_BC_Fluxes_Wall, only: Wall_Conduction, Wall_Newton
@@ -65,6 +65,7 @@ contains
     integer,               intent(in)    :: Im, Jm, Km, Fm
     type(FUSS_block_type), intent(inout) :: Blk
     type(FUSS_bc_type),    intent(inout) :: bc
+    type(bc_abl_type),     intent(inout) :: ab      ! the record's row of the ablating walls' table
     real(R8), dimension(2), intent(out)  :: Ovar
     logical,               intent(in)    :: count_clamps
     ! Local
@@ -82,8 +83,8 @@ contains
     mat = 0
     if ( pyro ) mat = nint( Blk%matID(Im,Jm,Km) )
 
-    on   = ( bc%chem >= CHEM_ON )
-    frac = ( .not. on ) .and. ( bc%chem > 0.0d0 )
+    on   = ( ab%chem >= CHEM_ON )
+    frac = ( .not. on ) .and. ( ab%chem > 0.0d0 )
     consume = ( trim(obj_mesh_motion%law) == 'nodeshift' ) .and. obj_mesh_motion%enabled .and. ( .not. obj_ablation%no_char )
 
     ! Gas mass flux leaving through the face (outward positive): type 2 owns
@@ -104,25 +105,25 @@ contains
 
     ! ---- chemistry off with a zero emissivity: BC 303's balance (Wall_Temperature's case 303 with
     !      qrad = 0, hconv = hconv_env, Tref = T_edge), the same arithmetic as a 303 face
-    if ( bc%chem == 0.0d0 .and. Optics_Zero( mat, bc%qrad_env ) ) then
-      call Wall_Newton ( Tc, G, C, 0.0d0, bc%hconv_env, 0.0d0, bc%Tedge, Tw, q_in, converged )
+    if ( ab%chem == 0.0d0 .and. Optics_Zero( mat, ab%qrad_env ) ) then
+      call Wall_Newton ( Tc, G, C, 0.0d0, ab%hconv_env, 0.0d0, ab%Tedge, Tw, q_in, converged )
       Blk%r(Im,Jm,Km) = Blk%r(Im,Jm,Km) - Blk%dir(Dir)%f(Fi,Fj,Fk)%a * q_in
       Ovar = [ Tw, q_in ]
-      bc%Tw_prev = Tw ; bc%qw_last = q_in
-      bc%mdot_ch = 0.0d0 ; bc%sdot = 0.0d0 ; bc%Bprime = 0.0d0 ; bc%Bpg = 0.0d0 ; bc%Bch = 0.0d0 ; bc%hw = 0.0d0
-      if ( obj_ablation%sdot_override >= 0.0d0 ) bc%sdot = obj_ablation%sdot_override
-      bc%seb = 0.0d0
-      bc%seb(1) = G * ( Tw - Tc ) + C
-      bc%seb(2) = bc%hconv_env * ( bc%Tedge - Tw )
-      bc%seb(8) = bc%seb(1) - bc%seb(2)
-      bc%seb_iter = 0
+      ab%Tw_prev = Tw ; ab%qw_last = q_in
+      ab%mdot_ch = 0.0d0 ; ab%sdot = 0.0d0 ; ab%Bprime = 0.0d0 ; ab%Bpg = 0.0d0 ; ab%Bch = 0.0d0 ; ab%hw = 0.0d0
+      if ( obj_ablation%sdot_override >= 0.0d0 ) ab%sdot = obj_ablation%sdot_override
+      ab%seb = 0.0d0
+      ab%seb(1) = G * ( Tw - Tc ) + C
+      ab%seb(2) = ab%hconv_env * ( ab%Tedge - Tw )
+      ab%seb(8) = ab%seb(1) - ab%seb(2)
+      ab%seb_iter = 0
       return
     endif
 
     ! ---- the surface energy balance
-    rhoe = bc%rhoeUeCH0
+    rhoe = ab%rhoeUeCH0
     if ( on ) rhoe = max( rhoe, 1.0d-6 )
-    beta = bc%beta
+    beta = ab%beta
     if ( .not. ( beta > 0.0d0 ) ) beta = 1.0d0
     tol  = obj_ablation%seb_tol
     nmax = obj_ablation%seb_max_iter
@@ -134,7 +135,7 @@ contains
       lo = max( Tc - 500.0d0, 1.0d0 )
       hi = Tc + 1.0d4
     endif
-    Tw = bc%Tw_prev
+    Tw = ab%Tw_prev
     if ( .not. ( Tw > 0.0d0 ) ) Tw = Tc
     Tw = min( max( Tw, lo ), hi )
 
@@ -154,7 +155,7 @@ contains
       if ( on ) then
         do ib = 1, nmax
           call Balance ( Tw, beta, F0, terms, Bpg, Bch, hw, mdot_ch, cl )
-          beta_new = Blowing( bc%lambda, mdot_pg, rhoe, beta, Bch )
+          beta_new = Blowing( ab%lambda, mdot_pg, rhoe, beta, Bch )
           dbeta = beta_new - beta
           beta  = beta_new
           if ( abs(dbeta) <= tol ) exit
@@ -208,7 +209,7 @@ contains
       error stop 1
     endif
     if ( count_clamps ) then
-      where ( clamped ) bc%nclamp = bc%nclamp + 1
+      where ( clamped ) ab%nclamp = ab%nclamp + 1
     endif
 
     ! Residual flux and wall output at the converged T_w, upstream's 302 form: q_in = G (T_w - T_c) + C,
@@ -218,23 +219,23 @@ contains
     Ovar = [ Tw, q_in ]
 
     ! State of the converged balance
-    bc%Tw_prev  = Tw
-    bc%qw_last  = q_in
-    bc%seb      = terms
-    bc%seb(8)   = F0
-    bc%seb_iter = it
-    bc%hw       = hw
-    bc%Bpg      = Bpg
-    bc%Bch      = Bch
-    bc%mdot_ch  = mdot_ch
-    bc%Bprime   = Bpg + Bch
+    ab%Tw_prev  = Tw
+    ab%qw_last  = q_in
+    ab%seb      = terms
+    ab%seb(8)   = F0
+    ab%seb_iter = it
+    ab%hw       = hw
+    ab%Bpg      = Bpg
+    ab%Bch      = Bch
+    ab%mdot_ch  = mdot_ch
+    ab%Bprime   = Bpg + Bch
     if ( on ) then
-      bc%beta    = beta
-      bc%Bpg_lag = Bpg
+      ab%beta    = beta
+      ab%Bpg_lag = Bpg
     endif
-    bc%sdot = 0.0d0
-    if ( consume .and. pyro ) bc%sdot = mdot_ch / Blk%rho_s(Im,Jm,Km)
-    if ( obj_ablation%sdot_override >= 0.0d0 ) bc%sdot = obj_ablation%sdot_override   ! TEST ONLY
+    ab%sdot = 0.0d0
+    if ( consume .and. pyro ) ab%sdot = mdot_ch / Blk%rho_s(Im,Jm,Km)
+    if ( obj_ablation%sdot_override >= 0.0d0 ) ab%sdot = obj_ablation%sdot_override   ! TEST ONLY
 
   contains
 
@@ -256,12 +257,12 @@ contains
         Bpg_ = mdot_pg / ( rhoe * beta_ )
         Bg_look = max( Bpg_, 0.0d0 )
         rc = rhoe * beta_
-        call Bprime_Lookup ( bc%ibprime, bc%pw, Bg_look, Tw_, rc, Bcv, hw_, cl_ )
+        call Bprime_Lookup ( ab%ibprime, bc%pw, Bg_look, Tw_, rc, Bcv, hw_, cl_ )
         if ( consume ) then
           Bch_ = Bcv
           mdc_ = Bcv * rhoe * beta_
         endif
-        t(2) = rhoe * beta_ * ( bc%hr - hw_ )
+        t(2) = rhoe * beta_ * ( ab%hr - hw_ )
         call Gas_State ( mat, p_gas, Tw_, Wg, hpg, mug )
         t(3) = mdot_pg * ( hpg - hw_ )
         if ( consume ) then
@@ -269,19 +270,19 @@ contains
           t(4) = mdc_ * ( hch - hw_ )
         endif
       else
-        t(2) = bc%hconv_env * ( bc%Tedge - Tw_ )
-        if ( frac .and. consume .and. bc%ibprime > 0 ) then
+        t(2) = ab%hconv_env * ( ab%Tedge - Tw_ )
+        if ( frac .and. consume .and. ab%ibprime > 0 ) then
           ! the 60-60.1 s ramp: PATO keeps receding with B'_c at the
           ! lagged B'_pg and the frozen beta; the balance itself is chem-off
-          rc = bc%rhoeUeCH0 * bc%beta
-          call Bprime_Lookup ( bc%ibprime, bc%pw, max( bc%Bpg_lag, 0.0d0 ), Tw_, rc, Bcv, hw_, cl_ )
-          Bpg_ = bc%Bpg_lag
+          rc = ab%rhoeUeCH0 * ab%beta
+          call Bprime_Lookup ( ab%ibprime, bc%pw, max( ab%Bpg_lag, 0.0d0 ), Tw_, rc, Bcv, hw_, cl_ )
+          Bpg_ = ab%Bpg_lag
           Bch_ = Bcv
-          mdc_ = Bcv * bc%rhoeUeCH0 * bc%beta
+          mdc_ = Bcv * ab%rhoeUeCH0 * ab%beta
         endif
       endif
-      t(5) = alpha_s * bc%qrad_env
-      t(6) = eps_s * SIGMA_PATO * bc%Tinf**4
+      t(5) = alpha_s * ab%qrad_env
+      t(6) = eps_s * SIGMA_PATO * ab%Tinf**4
       t(7) = - eps_s * SIGMA_PATO * Tw_**4
       F = t(1) - t(2) - t(3) - t(4) - t(5) - t(6) - t(7)
     end subroutine Balance

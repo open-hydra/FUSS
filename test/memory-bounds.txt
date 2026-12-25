@@ -1,4 +1,4 @@
-# code-state = blockwise-writes
+# code-state = slim-records
 # the bounds of test/run_memory_gate.sh: the bytes each rank has written and holds at its peak (a block of 192 KiB or
 # more in the pages its writes touch), MiB above the floor of binary + MPI, with the allocator the gate sets; the lines
 # python3 -I test/tools/memmodel.py --bounds prints, unedited (regenerate them after any change of the model or code)
@@ -48,3 +48,12 @@ gatet2  8 other    62.9 blockwise-writes
 gate3d  1 root    277.5 blockwise-writes
 gate3d  8 root    142.0 blockwise-writes
 gate3d  8 other   125.9 blockwise-writes
+gate2d  1 root    209.1 slim-records
+gate2d  8 root     59.0 slim-records
+gate2d  8 other    47.8 slim-records
+gatet2  1 root    282.2 slim-records
+gatet2  8 root     74.9 slim-records
+gatet2  8 other    57.4 slim-records
+gate3d  1 root    212.1 slim-records
+gate3d  8 root     76.6 slim-records
+gate3d  8 other    60.4 slim-records
