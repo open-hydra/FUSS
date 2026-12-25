@@ -19,6 +19,7 @@
 | sol-diter | 1000000000 | > 0 |  no | Solution output iter frequency |
 | sol-dtime | 1e30 | > 0 |  no | Solution output time frequency |
 | sol-overwrite | true | true, false |  no | Overwrite solution files |
+| atomic-output | true | true, nosync, false |  no | Output files replaced only by complete ones: true (written under a temporary name, forced to the disk, renamed), nosync (the same without forcing them to the disk), false (written in place) |
 | res-diter | 1 | > 0 |  no | Residual history iter frequency |
 | shell-diter | 1 | > 0 |  no | Shell update iter frequency |
 | ini-diter | 10000 | > 0 |  no | input.ini update iter frequency |

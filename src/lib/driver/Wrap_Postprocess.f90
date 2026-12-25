@@ -28,7 +28,7 @@ contains
     use FUSS_Global_m
     use FUSS_Parameters_m
     use FUSS_IO_Wall,        only: IOwall, Write_Wall_Solution
-    use FUSS_IO_Solution,    only: Write_Solution
+    use FUSS_IO_Solution,    only: Write_Solution, Clean_Output_Parts
     use FUSS_Mod_Diagnostic, only: Write_Diagnostic
     use FUSS_IO_Probes,      only: Write_Probes_Data, Close_Probes
     use FUSS_Mod_Multigrid,  only: Prolongation
@@ -154,6 +154,10 @@ contains
       if (obj_io % write_wall) call Write_Wall_Solution( simulation%domain(level), wallfile )
       if (level == 1 .and. .not. obj_time_scheme%time_accurate) &
         call Write_Diagnostic ( simulation%domain(1), simulation%IOfield(1), dgsfile )
+
+      ! The run is at its end: the temporary files of its outputs that a write left behind (rank 0, after the barrier of
+      ! the last write)
+      call Clean_Output_Parts()
 
       ! The history files hold their last rows: close them before the ranks finalize MPI (a unit left open is closed by
       ! the Fortran run-time library only when the process ends, after MPI_FINALIZE)

@@ -49,13 +49,32 @@ expect_stop() {
 # expect_ok <name> <dir>: exit code 0
 expect_ok() { local c; c=$(code "$2"); if [[ $c == 0 ]]; then case_result "$1" 0 "exit 0"; else case_result "$1" 1 "exit code $c ($2/run.log)"; fi; }
 
-# ndiff <dirA> <dirB>: number of files of OUTPUT that differ between the two runs, or are in one only (prints the names)
+# ndiff <dirA> <dirB>: number of files of OUTPUT that differ between the two runs, or are in one only (prints the names). The
+# block files of a vtk output take in turn two sets of names, vtk/<block>.vts and vtk/<block>.b.vts (ORION writes the set that
+# the .vtm does not list), so two runs that wrote an output a different number of times end on different sets: <block>.b.vts
+# is compared as <block>.vts, and a .vtm without the set (a DataSet of the second set, file="vtk/fieldBlock1.b.vts" with the
+# name of its block, name="Block1", the end of the name of the file, as file="vtk/fieldBlock1.vts"; another name is compared
+# as written). A run that holds both sets of a block counts one difference.
+_outputs() { (cd "$1" && find . -type f | LC_ALL=C sort) | awk '{n = $0; sub(/\.b\.vts$/, ".vts", n); print n "\t" $0}'; }
+_vtm_free() { sed -E '/<DataSet/s/file="([^"]*)([^"/]+)\.b\.vts"[[:space:]]+name="\2"/file="\1\2.vts"/g' "$1"; }
+_same() { if [[ $1 == *.vtm ]]; then cmp -s <(_vtm_free "$1") <(_vtm_free "$2"); else cmp -s "$1" "$2"; fi; }
 ndiff() {
-  local a=$1/OUTPUT b=$2/OUTPUT n=0 f
-  while read -r f; do
-    if [[ ! -f $b/$f ]] || ! cmp -s "$a/$f" "$b/$f"; then n=$((n+1)); echo "  differs: $f" >&2; fi
-  done < <(cd "$a" && find . -type f | sort)
-  while read -r f; do [[ -f $a/$f ]] || { n=$((n+1)); echo "  only in $b: $f" >&2; }; done < <(cd "$b" && find . -type f | sort)
+  local a=$1/OUTPUT b=$2/OUTPUT n=0 name f
+  local -A A B
+  while IFS=$'\t' read -r name f; do
+    [[ -n ${A[$name]+x} ]] && { n=$((n+1)); echo "  both sets of block files in $a: $name" >&2; }; A[$name]=$f
+  done < <(_outputs "$a")
+  while IFS=$'\t' read -r name f; do
+    [[ -n ${B[$name]+x} ]] && { n=$((n+1)); echo "  both sets of block files in $b: $name" >&2; }; B[$name]=$f
+  done < <(_outputs "$b")
+  while read -r name; do
+    [[ -n $name ]] || continue
+    if [[ -z ${B[$name]+x} ]] || ! _same "$a/${A[$name]}" "$b/${B[$name]}"; then n=$((n+1)); echo "  differs: $name" >&2; fi
+  done < <(printf '%s\n' "${!A[@]}" | LC_ALL=C sort)
+  while read -r name; do
+    [[ -n $name ]] || continue
+    [[ -n ${A[$name]+x} ]] || { n=$((n+1)); echo "  only in $b: $name" >&2; }
+  done < <(printf '%s\n' "${!B[@]}" | LC_ALL=C sort)
   echo $n
 }
 

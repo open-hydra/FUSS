@@ -8,6 +8,21 @@ input or a build.
 
 ## [Unreleased]
 
+### Added
+
+- `atomic-output` in `[FUSS-IO]` (`true`, `nosync`, `false`; default `true`): the field, wall and diagnostic outputs
+  replace the previous files only with complete ones. Each is written under a temporary name (`field.part.tec`), forced
+  to the disk and renamed over the old file (ORION's `Lib_AtomicFile`); a vtk output takes in turn two sets of block
+  files, `vtk/fieldBlock1.vts` and `vtk/fieldBlock1.b.vts`. `nosync` skips the sync, `false` writes in place as before.
+  Without the key, a run takes `FUSS_atomic_default`, which a program that runs FUSS (hydra) sets before the set-up. See
+  [Output](docs/user/configure/output.md#files-written-whole).
+
+### Changed
+
+- A field, wall or diagnostic output that cannot be written prints `[WARNING] <file> was not written (status <n>)`, as
+  ARES does, and the run goes on with the previous file; before, the failure went unreported. The temporary files that
+  a run stopped during a write left are deleted at the start and at the normal end of every run.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added

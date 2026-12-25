@@ -26,6 +26,11 @@ contains
     call reg%add( section, 'sol-diter', obj_io%sol_diter, '1000000000', 'Solution output iter frequency', '> 0', .false. )
     call reg%add( section, 'sol-dtime', obj_io%sol_dtime, '1e30', 'Solution output time frequency', '> 0', .false. )
     call reg%add( section, 'sol-overwrite', obj_io%sol_overwrite, 'true', 'Overwrite solution files', 'true, false', .false. )
+    ! Without the key in input.ini, the value of the program that runs FUSS (FUSS_atomic_default, Read_Inifile)
+    call reg%add( section, 'atomic-output', obj_io%atomic_output, 'true', &
+                  'Output files replaced only by complete ones: true (written under a temporary name, forced to the disk, '// &
+                  'renamed), nosync (the same without forcing them to the disk), false (written in place)', &
+                  'true, nosync, false', .false. )
     
     ! Residual history file
     call reg%add( section, 'res-diter', obj_io%res_diter, '1', 'Residual history iter frequency', '> 0', .false. )

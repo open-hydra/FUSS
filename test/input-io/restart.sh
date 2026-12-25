@@ -14,13 +14,16 @@ iters() {  # iters <dir> <n>: the iteration budget of the run (level 1 with mult
   else setkey "$1" iter-threshold "$2"; fi
 }
 fmt() { setkey "$1" sol-format "$2" FUSS-IO; }
+# many outputs: the splits write without the sync of the default (atomic-output = nosync), which changes no content; the two
+# nominal splits keep the default (SYNC=default), a restart with atomic-output = true end to end
+nosync() { [[ ${SYNC:-} == default ]] || setkey "$1" atomic-output nosync FUSS-IO; }
 
 # split <name> <case> <sol-format> <N> [extra edits as 'key value section' triples applied to every run]; SPLIT_A=<n> gives
 # A a budget other than 2N
 split() {
   local n=$1 c=$2 f=$3 N=$4 a="$WORK/$1-A" b="$WORK/$1-B"; shift 4
   prep "$c" "$a"; prep "$c" "$b"
-  for d in "$a" "$b"; do setkey "$d" res-threshold 1e-30; fmt "$d" "$f"; done
+  for d in "$a" "$b"; do setkey "$d" res-threshold 1e-30; fmt "$d" "$f"; nosync "$d"; done
   while [[ $# -gt 0 ]]; do setkey "$a" "$1" "$2" "$3"; setkey "$b" "$1" "$2" "$3"; shift 3; done
   iters "$a" "${SPLIT_A:-$((2*N))}"; run "$a"
   iters "$b" "$N"; run "$b"; setkey "$b" newrun false; run "$b"
@@ -33,7 +36,7 @@ split() {
 split_time() {
   local n=$1 c=$2 f=$3 T=$4 a="$WORK/$1-A" b="$WORK/$1-B"; shift 4
   prep "$c" "$a"; prep "$c" "$b"
-  for d in "$a" "$b"; do fmt "$d" "$f"; setkey "$d" time-threshold "$T"; done
+  for d in "$a" "$b"; do fmt "$d" "$f"; setkey "$d" time-threshold "$T"; nosync "$d"; done
   while [[ $# -gt 0 ]]; do setkey "$a" "$1" "$2" "$3"; setkey "$b" "$1" "$2" "$3"; shift 3; done
   run "$a"
   setkey "$b" time-threshold "$(awk -v t="$T" 'BEGIN{print t/2}')"; run "$b"; setkey "$b" newrun false; setkey "$b" time-threshold "$T"; run "$b"
@@ -43,8 +46,8 @@ split_time() {
 }
 
 if [[ $GROUP == core || $GROUP == all ]]; then
-  split nominal-vtk-raw     $R/nominal "vtk raw" 200
-  split nominal-tecplot     $R/nominal "tecplot ascii" 200
+  SYNC=default split nominal-vtk-raw $R/nominal "vtk raw" 200
+  SYNC=default split nominal-tecplot $R/nominal "tecplot ascii" 200
   # multigrid: the restart goes on at level 1 (FUSS_GRID_LEVEL), not from the coarsest level
   split mg-vtk-raw          $R/mg_irs  "vtk raw" 200 level2-iter 300 FUSS-Multigrid
   # FAS cycles: no coarse state between cycles (a cycle takes 3 iterations here). A split on a cycle boundary; a budget
