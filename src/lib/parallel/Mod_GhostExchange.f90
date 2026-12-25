@@ -446,7 +446,8 @@ contains
   !> (local_bs_idx: it fills their ghost stencil and sends it, and the record computing the face leaves the other
   !> cell's share of the flux there). The values a row held come with it (the wall temperature a restart gave an
   !> ablating face). Where every row is already the rank's own nothing moves: one rank, or a second call. A record of
-  !> this rank that has lost its row (the blocks given to other ranks after a first call) stops the run.
+  !> this rank that has lost its row (the blocks given to other ranks after a first call) stops every rank: only a rank
+  !> that gained a block can find one, so every rank takes part in the stop (mpi_stop_if_any), before any return.
   subroutine keep_own_values(domain)
     use FUSS_Advanced_Types_m
     implicit none
@@ -455,17 +456,22 @@ contains
     type(bc_val_type), allocatable :: own(:)
     integer :: i, n
     logical :: mine, lost
+    character(len=160) :: detail
 
-    n = 0 ; lost = .false.
+    n = 0 ; lost = .false. ; detail = ''
     do i = 1, domain%nbound
       mine = is_local_block(domain%bc(i)%b)
       if ( .not. mine .and. domain%bc(i)%type == 101 ) mine = is_local_block(domain%bc(i)%bs)
       if ( .not. mine ) cycle
       n = n + 1
-      if ( domain%bc(i)%val == 0 ) lost = .true.
+      if ( domain%bc(i)%val == 0 .and. .not. lost ) then
+        lost = .true.
+        write(detail,'(A,3(I0,A))') ' [ERROR] keep_own_values: bc.txt record ', domain%bc(i)%rec, ' (type ', &
+          domain%bc(i)%type, ', block ', domain%bc(i)%b, ') has no row of values'
+      end if
     end do
-    if ( lost ) call mpi_stop_all( 'keep_own_values: a record of this rank has no row of values '// &
-                                   '(the blocks were given to the ranks twice)' )
+    call mpi_stop_if_any( lost, 'keep_own_values: a record of this rank has no row of values '// &
+                                '(the blocks were given to the ranks twice)', detail )
     if ( n == domain%n_val ) return
 
     allocate( own(n) )
@@ -495,7 +501,7 @@ contains
   !> chimera faces and of the ablating walls are left whole and where they are (root writes the gathered state of
   !> every ablating wall into its row), so the rows of the four tables stay apart. Where every row is already the
   !> rank's own nothing moves: one rank, or a second call. A wall or a connection of this rank that has lost its row
-  !> (the blocks given to other ranks after a first call) stops the run.
+  !> (the blocks given to other ranks after a first call) stops every rank, as in keep_own_values.
   subroutine keep_own_rows(domain)
     use FUSS_Advanced_Types_m
     implicit none
@@ -506,9 +512,10 @@ contains
     real(R8), allocatable :: ownpg(:,:), ownaif(:,:)
     integer :: i, t, n(2), lo(2), r, drop
     logical :: lost
+    character(len=160) :: detail
 
     ! the rows this rank keeps in each table, and the rows it holds of walls and connections it does not work on
-    n = 0 ; lost = .false. ; drop = 0
+    n = 0 ; lost = .false. ; drop = 0 ; detail = ''
     do i = 1, domain%nbound
       select case ( domain%bc(i)%type )
         case (301:305, 101)
@@ -517,12 +524,16 @@ contains
             if ( domain%bc(i)%aux /= 0 ) drop = drop + 1
           else
             n(t) = n(t) + 1
-            if ( domain%bc(i)%aux == 0 ) lost = .true.
+            if ( domain%bc(i)%aux == 0 .and. .not. lost ) then
+              lost = .true.
+              write(detail,'(A,3(I0,A))') ' [ERROR] keep_own_rows: bc.txt record ', domain%bc(i)%rec, ' (type ', &
+                domain%bc(i)%type, ', block ', domain%bc(i)%b, ') has no row of its table'
+            end if
           end if
       end select
     end do
-    if ( lost ) call mpi_stop_all( 'keep_own_rows: a wall or a connection of this rank has no row '// &
-                                   '(the blocks were given to the ranks twice)' )
+    call mpi_stop_if_any( lost, 'keep_own_rows: a wall or a connection of this rank has no row '// &
+                                '(the blocks were given to the ranks twice)', detail )
     if ( drop == 0 ) return
 
     lo = [ lbound(domain%bcw, 1), lbound(domain%bcc, 1) ]

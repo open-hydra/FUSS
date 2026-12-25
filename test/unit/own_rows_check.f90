@@ -11,13 +11,18 @@
 !> do the calls with one rank, where every record keeps its rows. With the argument "lost" the blocks are given to
 !> the ranks a second time after the first call: the record of a block the rank did not have has no row of values
 !> any more, and the run stops (test OwnRowsLost reads the stop's line); with "lostrow" the same for the row of a
-!> wall (test OwnTableRowsLost).
+!> wall (test OwnTableRowsLost). With "lostone" and "lostrowone", on three ranks (tests OwnRowsLostMPI and
+!> OwnTableRowsLostMPI, own_rows_mpi.sh), the blocks are given a second time so that rank 1 alone gains a block and
+!> finds a record without its row, while ranks 0 and 2 find nothing: every rank must stop (the stop is collective); a
+!> rank that returned would go on to the next collective call, as the set-up does. The routines make a collective call
+!> on every rank, so the program starts MPI in a build with MPI (one process: the other modes).
 program own_rows_check
   use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_associated
   use FUSS_Advanced_Types_m,  only: FUSS_domain_type
   use FUSS_Config_Types_m,    only: obj_darcy
   use FUSS_IO_BC,             only: Allocate_BC
-  use FUSS_Mod_MPI,           only: block_owner, mpi_rank_
+  use FUSS_Mod_MPI,           only: block_owner, mpi_rank_, mpi_size_, mpi_init_env, mpi_finalize_env, &
+                                    mpi_allreduce_max_r8
   use FUSS_Mod_GhostExchange, only: keep_own_values, keep_own_rows
   implicit none
   integer, parameter :: NR = 12, NB = 3
@@ -46,11 +51,32 @@ program own_rows_check
   type(c_ptr) :: at, atw, atc
   character(len=16) :: arg
   integer :: r, i, pass, nfail, a
+  real(kind(1d0)) :: x
 
   nfail = 0
+  call mpi_init_env ()
   call get_command_argument ( 1, arg )
   ! the ghost pressure stencil and the halves of the face flow of the connections are allocated under these two
   obj_darcy%enabled = .true. ; obj_darcy%trbdf2 = .true.
+
+  if ( trim(arg) == 'lostone' .or. trim(arg) == 'lostrowone' ) then
+    if ( mpi_size_ /= 3 ) then
+      print '(A,I0,A)', 'OwnRows: FAIL (', mpi_size_, ' ranks: this mode runs on 3)'
+      error stop 1
+    endif
+    call fresh ( d )
+    allocate ( block_owner(NB) ) ; block_owner = owner
+    if ( trim(arg) == 'lostone' ) call keep_own_values ( d )
+    if ( trim(arg) == 'lostrowone' ) call keep_own_rows ( d )
+    ! block 3 now rank 1's too: its records 5 and 10 have no row of values there, record 10 no row of its table;
+    ! rank 0 only lost block 3 and rank 2 has none: they find nothing
+    block_owner = [ 0, 1, 1 ]
+    if ( trim(arg) == 'lostone' ) call keep_own_values ( d )
+    if ( trim(arg) == 'lostrowone' ) call keep_own_rows ( d )
+    call mpi_allreduce_max_r8 ( 1d0, x )      ! the next collective call of the set-up (its reductions)
+    print '(A,I0,A)', 'OwnRows: FAIL (rank ', mpi_rank_, ' went on after a record of rank 1 lost its row)'
+    error stop 1
+  endif
 
   if ( trim(arg) == 'lost' ) then
     call fresh ( d )
@@ -172,6 +198,7 @@ program own_rows_check
   endif
   print '(A)', 'OwnRows: PASS (twelve records, three blocks: the rows of the ranks 0, 1 and 2 in the values and in the '// &
                'walls'' and connections'' tables, the values with their rows, a second call, one rank)'
+  call mpi_finalize_env ()
 
 contains
 
@@ -183,7 +210,7 @@ contains
     dom%nb = NB
     call Allocate_BC ( dom, NR, 0, nrow )
     do k = 1, NR
-      dom%bc(k)%type = code(k) ; dom%bc(k)%b = blk(k) ; dom%bc(k)%bs = src(k)
+      dom%bc(k)%type = code(k) ; dom%bc(k)%b = blk(k) ; dom%bc(k)%bs = src(k) ; dom%bc(k)%rec = k
       call check ( dom%bc(k)%val == k, 'a row for every record at the read', 0, k, dom%bc(k)%val, k )
       dom%bcv(k)%ext_flux = real(k, kind(1d0)) ; dom%bcv(k)%Tw_face = real(100 + k, kind(1d0))
       dom%bcv(k)%Tg(6) = real(200 + k, kind(1d0)) ; dom%bcv(k)%Mg1%c(3,3) = real(300 + k, kind(1d0))

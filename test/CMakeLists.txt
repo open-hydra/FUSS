@@ -217,7 +217,8 @@ set_tests_properties(TableRows PROPERTIES LABELS "fast;implementation;unit" TIME
 # connections whose source block is its own) and the rows of its walls and of those connections in their tables;
 # every other record gets row 0, outside the tables; on a list of records written by hand, as each rank of a run.
 # OwnRowsLost: a record of the rank without a row of values (the blocks given to the ranks twice) stops the run;
-# OwnTableRowsLost: so does a wall of the rank without a row of its table
+# OwnTableRowsLost: so does a wall of the rank without a row of its table (on three ranks, one of them finding the record:
+# OwnRowsLostMPI and OwnTableRowsLostMPI, in the MPI tier)
 add_fortran_executable(own_rows_check unit/own_rows_check.f90)
 add_test(NAME OwnRows COMMAND own_rows_check)
 set_tests_properties(OwnRows PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
@@ -313,6 +314,16 @@ if (USE_MPI)
                 bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
                 ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepMPI $<TARGET_FILE:${solver}> mpi)
   set_tests_properties(SharedStepMPI PROPERTIES PROCESSORS 2)
+  # the stops of OwnRowsLost and OwnTableRowsLost on three ranks, rank 1 alone finding a record without its row: every
+  # rank stops, with exit code 1 and its STOP line, within the script's time limit (own_rows_mpi.sh)
+  fuss_register(OwnRowsLostMPI 120 "needs-mpi;implementation;unit"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/own_rows_mpi.sh $<TARGET_FILE:own_rows_check>
+                ${_WORK}/OwnRowsLostMPI values)
+  set_tests_properties(OwnRowsLostMPI PROPERTIES PROCESSORS 3)
+  fuss_register(OwnTableRowsLostMPI 120 "needs-mpi;implementation;unit"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/own_rows_mpi.sh $<TARGET_FILE:own_rows_check>
+                ${_WORK}/OwnTableRowsLostMPI rows)
+  set_tests_properties(OwnTableRowsLostMPI PROPERTIES PROCESSORS 3)
 endif()
 
 # ===========================================================================
