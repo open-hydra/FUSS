@@ -9,7 +9,7 @@ just the local side's. `BC_Connection` builds the interface temperature as
 
     T_int = (k1 T1 D1 + k2 T2 D2) / (k1 D1 + k2 D2)
 
-with D2 taken from bc%Mg1 -- the only place in the solver that field is read.
+with D2 taken from bcv%Mg1 -- the only place in the solver that field is read.
 For a two-layer slab that expression is exactly the flux-continuity interface
 temperature between cell centres at dx1/2 and dx2/2, so a correct scheme
 reproduces the analytic profile to round-off.
@@ -32,7 +32,7 @@ WHY dx2/dx1 = 4 MATTERS, AND WHY THIS CASE HAD TO BE WRITTEN
 With equal spacing either side, D1 = D2 and the neighbour's metric cancels out
 of the weighting entirely -- the formula collapses to a pure conductivity
 blend. Every other multi-block case in this suite has matched spacing, so all
-of them pass whether or not bc%Mg1 is correct. Halving every bc%Mg1 on
+of them pass whether or not bcv%Mg1 is correct. Halving every bcv%Mg1 on
 multimat_Plate leaves it bit-identical over 214 steps; doing the same here
 moves the interface temperature by 28 K.
 
@@ -128,7 +128,7 @@ def main():
 
     # Reconstruct the interface temperature the scheme must have produced, from
     # the two cells either side. Reported separately because it is the specific
-    # quantity bc%Mg1 controls -- a whole-field norm can dilute it.
+    # quantity bcv%Mg1 controls -- a whole-field norm can dilute it.
     t1 = edge[0][0]      # last cell of block 1
     t2 = edge[1][1]      # first cell of block 2
     t_int_num = (K1 * t1 / DX1 + K2 * t2 / DX2) / (K1 / DX1 + K2 / DX2)

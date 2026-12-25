@@ -59,7 +59,9 @@ of the ones before it; test/memory-bounds.txt names the state its tree is in, on
   compact-null-faces  the null faces stored apart as 20 B entries;
   blockwise-writes    MORPH's geometry bundle freed on a static mesh, root writes block by block;
   slim-records        a record keeps what every face has, the values of the walls, the connections, the chimera faces
-                      and the ablating walls are rows of tables beside the records, one per record of their codes.
+                      and the ablating walls are rows of tables beside the records, one per record of their codes;
+  own-values          the ghost stencil, the ghost metric and the fluxes of a record are a row of a table that a rank
+                      holds, after the partition, for the records it works on only.
 Each state is made of items, one per commit (ITEMS); a tree between two states holds the items of the next one up to
 its commit and names them on its code-state line, STATE+ITEM+... (--bounds and --gate then add its rows).
 
@@ -78,13 +80,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TYPES = TL.load(os.path.join(HERE, "..", "..", "src", "lib", "base"))
 _memo = {}
 def tsize(n): return TL.type_size(n, TYPES, _memo)[0]
-BC = tsize("fuss_bc_type")          # the boundary record (derived from the declarations: 264 B)
+REC = tsize("fuss_bc_type")         # the boundary record (derived from the declarations: 112 B)
+VAL = tsize("bc_val_type")          # the values of a record, a row of the table beside the records (152 B)
+BC = REC + VAL                      # before own-values the record held its values: 264 B
 def _without(typ, comps, of):       # the size of type `of` with the components `comps` of type `typ` left out
     T2 = copy.deepcopy(TYPES); T2[typ]["comps"] = [c for c in T2[typ]["comps"] if c["name"] not in comps]
     return TL.type_size(of, T2, {})[0]
 # compact-null-faces: the record's number in bc.txt (bc_type's rec) is in every stored record; before compact-null-faces
 # the record without it. rec fills a 4-byte gap of the record (after the nine integers of a connection): REC_ORD = 0 B
-BC0 = _without("bc_type", ("rec",), "fuss_bc_type") if any(c["name"] == "rec" for c in TYPES["bc_type"]["comps"]) else BC
+BC0 = (_without("bc_type", ("rec",), "fuss_bc_type") + VAL
+       if any(c["name"] == "rec" for c in TYPES["bc_type"]["comps"]) else BC)
 REC_ORD = BC - BC0
 TENS = tsize("fuss_tensor_3d_type") # 72
 VEC = tsize("fuss_vector_3d_type")  # 24
@@ -95,13 +100,14 @@ FMET = tsize("fuss_f_metrics_type") # 32
 WALL_ROW, CONN_ROW = tsize("bc_wall_type"), tsize("bc_conn_type")
 CHIM_ROW, ABL_ROW = tsize("bc_chim_type"), tsize("bc_abl_type")
 TR_ROW = tsize("fuss_bc_tr_type")
-# before slim-records every record held all of it: today's record without its two row indices (aux, tro), with a row of
-# each table (the ablating walls' without the exchange history of the tr-bdf2 step, which was a part of that step's
+# before slim-records every record held all of it: today's record without its row indices (aux, tro, val), with its
+# values, a row of each table (the ablating walls' without the exchange history of the tr-bdf2 step, which was a part of that step's
 # row), the ghost pressure stencil of a connection (6 reals), and the metric of the second ghost cell with both ghost
 # cells' lengths and volumes (a tensor, two vectors, two reals), which nothing read: 1320 B. The tr-bdf2 step had a row
 # per stored record: today's row of an open face, the two halves of a connection's face flow and that history (304 B)
 TR_HIST = ABL_ROW - _without("bc_abl_type", ("pwh", "twh", "nwh"), "bc_abl_type")
-BC_FULL = (_without("fuss_bc_type", ("aux", "tro"), "fuss_bc_type") + WALL_ROW + CONN_ROW + CHIM_ROW + ABL_ROW - TR_HIST
+BC_FULL = (_without("fuss_bc_type", ("aux", "tro", "val"), "fuss_bc_type") + VAL
+           + WALL_ROW + CONN_ROW + CHIM_ROW + ABL_ROW - TR_HIST
            + 6 * 8 + TENS + 2 * VEC + 2 * 8)
 TR_REC = TR_ROW + 2 * 8 + TR_HIST
 OPEN = (303, 305, 306, 307, 103)    # Darcy_Is_Open: 306, 307 and open-bc-types, whose default the gate's cases keep
@@ -113,7 +119,8 @@ if not all(t in MORPH_TYPES for t in ("morph_vec3_t", "morph_tens3_t", "morph_fa
 MVEC, MTENS, MFACE = (TL.type_size(t, MORPH_TYPES, {})[0]    # 24, 72, 32
                       for t in ("morph_vec3_t", "morph_tens3_t", "morph_face_t"))
 NULL_REC = tsize("bc_null_type") if "bc_null_type" in TYPES else 20  # compact-null-faces: a null face, (b, i, j, k, f): 20 B
-STATES = ("baseline", "local-frees", "partition-first", "compact-null-faces", "blockwise-writes", "slim-records")
+STATES = ("baseline", "local-frees", "partition-first", "compact-null-faces", "blockwise-writes", "slim-records",
+          "own-values")
 # the items of each state, in the order of the commits that bring them; a tree between two states holds the items of
 # the next one up to its own commit and names them on its code-state line: STATE+ITEM+...
 ITEMS = (("chi-on-connections", "local-frees"),         # chig on 101 records only
@@ -126,7 +133,8 @@ ITEMS = (("chi-on-connections", "local-frees"),         # chig on 101 records on
          ("null-faces-apart", "compact-null-faces"),
          ("blockwise-output", "blockwise-writes"),
          ("static-bundle-free", "blockwise-writes"),
-         ("record-tables", "slim-records"))             # the values of some codes' records in tables beside the records
+         ("record-tables", "slim-records"),             # the values of some codes' records in tables beside the records
+         ("values-by-rank", "own-values"))              # a record's values on the ranks that work on it
 def items_of(state):
     """the items of a code state: those of its state and of the states before it, and the items it names"""
     s, extra = state.split("+")[0], state.split("+")[1:]
@@ -382,8 +390,12 @@ def replay(case, N, rank, state, detail=False):
         H.phase = "bc"
         items_of(state)                                                  # refuses a state the model does not know
         slim = has(state, "record-tables")
-        A(("bc",), ((BC0 if slim else BC_FULL - REC_ORD) + (REC_ORD if has(state, "null-faces-apart") else 0)) * nstored,
-          cls="ALL")
+        byrank = has(state, "values-by-rank")
+        A(("bc",), ((BC0 - (VAL if byrank else 0) if slim else BC_FULL - REC_ORD)
+                    + (REC_ORD if has(state, "null-faces-apart") else 0)) * nstored, cls="ALL")
+        # own-values (Allocate_BC): the values of the records in a table of their own, a row for every record until
+        # the partition
+        if byrank: A(("bcv",), VAL * nstored, cls="ALL")
         if slim:
             # slim-records (Allocate_BC): the tables beside the records, a row per record of their codes, every row
             # given its default values (written whole); under the Darcy closure the ghost pressure stencil of the
@@ -407,7 +419,14 @@ def replay(case, N, rank, state, detail=False):
     # partition-first on the nodes, the boundary conditions and the partition, then the arrays (Wrap_Setup.f90).
     # Check_IC_Values, Check_State: no allocation
     if has(state, "partition-before-arrays"):
-        geometry(); bc(); data()
+        geometry(); bc()
+        # own-values (keep_own_values, right after the partition): the rows of the records the rank works on, those
+        # of its blocks and the connections whose source block is its own, copied to a table of their own; the table
+        # of every record freed. With every record the rank's own (one rank) nothing moves
+        if has(state, "values-by-rank") and n_local + nbsx < nstored:
+            H.phase = "partition"
+            A(("bcv.own",), VAL * (n_local + nbsx)); H.free(("bcv",))
+        data()
     else:
         data(); bc()
     # 4. partition, schedules (small), build_local_bc_index (Mod_GhostExchange.f90)
@@ -632,7 +651,8 @@ if __name__ == "__main__" and "--gate" in sys.argv:
 
 if __name__ == "__main__":
     cases = [a for a in sys.argv[1:] if not a.startswith("-")] or GATE_CASES
-    print("# FUSS_bc_type %d B (types_layout.py), tensor %d, vector %d, f_metrics %d" % (BC, TENS, VEC, FMET))
+    print("# FUSS_bc_type %d B, bc_val_type %d B (types_layout.py), tensor %d, vector %d, f_metrics %d"
+          % (REC, VAL, TENS, VEC, FMET))
     print("# MiB above the floor: the live bytes at the peak, and the phase of the peak")
     for case in cases:
         for N in (1, 4, 8):

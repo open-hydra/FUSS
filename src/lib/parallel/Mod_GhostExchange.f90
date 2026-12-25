@@ -160,6 +160,7 @@ module FUSS_Mod_GhostExchange
 
   public :: build_ghost_schedule
   public :: build_local_bc_index
+  public :: keep_own_values
   public :: connection_source_boxes
   public :: cleanup_ghost_schedule
   public :: exchange_ghost_T_post_recv, exchange_ghost_T_pack
@@ -437,6 +438,52 @@ contains
       end if
     end do
   end subroutine build_local_bc_index
+
+
+  !> The values of the records (domain%bcv, the row bc%val) after the partition: the rows of the records this rank
+  !> works on, in the order of the records, and row 0, outside the table, for every other record. A rank works on the
+  !> records of its own blocks (local_bc_idx) and on the connections (101) whose source block is its own
+  !> (local_bs_idx: it fills their ghost stencil and sends it, and the record computing the face leaves the other
+  !> cell's share of the flux there). The values a row held come with it (the wall temperature a restart gave an
+  !> ablating face). Where every row is already the rank's own nothing moves: one rank, or a second call. A record of
+  !> this rank that has lost its row (the blocks given to other ranks after a first call) stops the run.
+  subroutine keep_own_values(domain)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    ! Local
+    type(bc_val_type), allocatable :: own(:)
+    integer :: i, n
+    logical :: mine, lost
+
+    n = 0 ; lost = .false.
+    do i = 1, domain%nbound
+      mine = is_local_block(domain%bc(i)%b)
+      if ( .not. mine .and. domain%bc(i)%type == 101 ) mine = is_local_block(domain%bc(i)%bs)
+      if ( .not. mine ) cycle
+      n = n + 1
+      if ( domain%bc(i)%val == 0 ) lost = .true.
+    end do
+    if ( lost ) call mpi_stop_all( 'keep_own_values: a record of this rank has no row of values '// &
+                                   '(the blocks were given to the ranks twice)' )
+    if ( n == domain%n_val ) return
+
+    allocate( own(n) )
+    n = 0
+    do i = 1, domain%nbound
+      mine = is_local_block(domain%bc(i)%b)
+      if ( .not. mine .and. domain%bc(i)%type == 101 ) mine = is_local_block(domain%bc(i)%bs)
+      if ( mine ) then
+        n = n + 1
+        own(n) = domain%bcv(domain%bc(i)%val)
+        domain%bc(i)%val = n
+      else
+        domain%bc(i)%val = 0
+      end if
+    end do
+    call move_alloc( own, domain%bcv )
+    domain%n_val = n
+  end subroutine keep_own_values
 
 
   !> The bounding box, per block, of the source cells of the connections (101) whose receiving block lives on this
@@ -2282,10 +2329,10 @@ contains
         if (which == 2) then
           ghost_sched%Tg_send_buf(buf_pos+1:buf_pos+4) = domain%bcpg(3:6,domain%bc(bc_idx)%aux)
         else
-          ghost_sched%Tg_send_buf(buf_pos+1) = domain%bc(bc_idx)%Tg(3)
-          ghost_sched%Tg_send_buf(buf_pos+2) = domain%bc(bc_idx)%Tg(4)
-          ghost_sched%Tg_send_buf(buf_pos+3) = domain%bc(bc_idx)%Tg(5)
-          ghost_sched%Tg_send_buf(buf_pos+4) = domain%bc(bc_idx)%Tg(6)
+          ghost_sched%Tg_send_buf(buf_pos+1) = domain%bcv(domain%bc(bc_idx)%val)%Tg(3)
+          ghost_sched%Tg_send_buf(buf_pos+2) = domain%bcv(domain%bc(bc_idx)%val)%Tg(4)
+          ghost_sched%Tg_send_buf(buf_pos+3) = domain%bcv(domain%bc(bc_idx)%val)%Tg(5)
+          ghost_sched%Tg_send_buf(buf_pos+4) = domain%bcv(domain%bc(bc_idx)%val)%Tg(6)
         end if
       end do
       buf_pos = (ghost_sched%send_groups(r)%offset - 1) * entry_size + 1
@@ -2305,7 +2352,7 @@ contains
       call check_mpi_error(ierr)
     end if
 
-    ! Unpack into bc%Tg(3:6) (bcpg(3:6) of the record's row)
+    ! Unpack into bcv%Tg(3:6) (bcpg(3:6) of the record's row)
     do i = 1, nr
       bc_idx = ghost_sched%recv_list(i)%bc_idx
       buf_pos = (i - 1) * entry_size
@@ -2313,10 +2360,10 @@ contains
         domain%bcpg(3:6,domain%bc(bc_idx)%aux) = ghost_sched%Tg_recv_buf(buf_pos+1:buf_pos+4)
         cycle
       end if
-      domain%bc(bc_idx)%Tg(3) = ghost_sched%Tg_recv_buf(buf_pos+1)
-      domain%bc(bc_idx)%Tg(4) = ghost_sched%Tg_recv_buf(buf_pos+2)
-      domain%bc(bc_idx)%Tg(5) = ghost_sched%Tg_recv_buf(buf_pos+3)
-      domain%bc(bc_idx)%Tg(6) = ghost_sched%Tg_recv_buf(buf_pos+4)
+      domain%bcv(domain%bc(bc_idx)%val)%Tg(3) = ghost_sched%Tg_recv_buf(buf_pos+1)
+      domain%bcv(domain%bc(bc_idx)%val)%Tg(4) = ghost_sched%Tg_recv_buf(buf_pos+2)
+      domain%bcv(domain%bc(bc_idx)%val)%Tg(5) = ghost_sched%Tg_recv_buf(buf_pos+3)
+      domain%bcv(domain%bc(bc_idx)%val)%Tg(6) = ghost_sched%Tg_recv_buf(buf_pos+4)
     end do
 
     ! Wait for all sends to complete
@@ -2717,7 +2764,7 @@ contains
   end subroutine Ghost_Interrank
 
 
-  !> One flux per connection face (prompt 11): the share of the cell, bc%Fc, of the records whose partner (the record of
+  !> One flux per connection face (prompt 11): the share of the cell, bcv%Fc, of the records whose partner (the record of
   !> the same face seen from the other block) is the owner and lives on another rank. Every rank sends, for the records
   !> of its send list (remote records whose source block is here, so whose partner is local), the share the owner
   !> computed for them, and stores the shares it receives in the records of its receive list that do not own their face.
@@ -2763,7 +2810,7 @@ contains
 
     do r = 1, ghost_sched%n_send_ranks
       do i = ghost_sched%send_groups(r)%offset, ghost_sched%send_groups(r)%offset + ghost_sched%send_groups(r)%count - 1
-        Fc_send_buf(i) = domain%bc(ghost_sched%send_list(i)%bc_idx)%Fc
+        Fc_send_buf(i) = domain%bcv(domain%bc(ghost_sched%send_list(i)%bc_idx)%val)%Fc
       end do
       buf_pos = ghost_sched%send_groups(r)%offset
       call MPI_ISEND(Fc_send_buf(buf_pos), ghost_sched%send_groups(r)%count, MPI_DOUBLE_PRECISION, &
@@ -2779,7 +2826,7 @@ contains
 
     do i = 1, nr
       bc_idx = ghost_sched%recv_list(i)%bc_idx
-      if (.not. domain%bc(bc_idx)%owner) domain%bc(bc_idx)%Fc = Fc_recv_buf(i)
+      if (.not. domain%bc(bc_idx)%owner) domain%bcv(domain%bc(bc_idx)%val)%Fc = Fc_recv_buf(i)
     end do
 
     if (ghost_sched%n_send_ranks > 0) then

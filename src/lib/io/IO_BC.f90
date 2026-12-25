@@ -138,10 +138,16 @@ contains
     type(FUSS_domain_type) :: domain
     integer, intent(in)    :: nstored, nnull, nrow(4)
     ! Local
-    integer :: lo(4), hi(4), t
+    integer :: lo(4), hi(4), t, i
 
     domain % nbound = nstored
     allocate ( domain % bc ( domain % nbound ) )
+    ! the values of the records: a row for every record until the partition (keep_own_values keeps the rank's own)
+    domain % n_val = nstored
+    allocate ( domain % bcv ( domain % n_val ) )
+    do i = 1, nstored
+      domain % bc(i) % val = i
+    enddo
     domain % nrow = nrow
     do t = 1, 4
       lo(t) = sum ( nrow(1:t-1) ) + 1
@@ -579,7 +585,6 @@ contains
             call mpi_stop_all ( 'bc.txt error (see above)' )
           endif
           bca(r)%lambda = 0.0d0
-          bc(ist)%ext_flux = 0.0
           bca(r)%ibprime = Load_Bprime_Table( 'INPUT/'//trim(bfile) )
           if ( level == 1 ) then
             obj_ablation%enabled = .true.
@@ -621,7 +626,6 @@ contains
             ! Coupled wall as 103 (coupling flux, wall output); the donors are cells of the other solver
             if (level == 1) ncoupled = ncoupled + 1
             obj_io_bc%coupling_flag( bc(ist)%b , bc(ist)%f ) = .true.
-            bc(ist)%ext_flux = 0.0
           endif
           ! Both ghost rows need donors (104: MOSE donors, as checked on the MOSE side):
           ! without them the blended ghost state is 0 (104: cons2prim divides by rho = 0)
@@ -641,7 +645,6 @@ contains
           if ( ios /= 0 ) call BC_Line_Error ( i, bc(ist)%type, nline, pline )
           call Need_I ( i, bc(ist)%type, nline, [ bc(ist)%bs, bc(ist)%is, bc(ist)%js, bc(ist)%ks, bc(ist)%fs, &
                                                 bc(ist)%d11, bc(ist)%d12, bc(ist)%d21, bc(ist)%d22 ], 'bs is js ks fs d11 d12 d21 d22' )
-          bc(ist)%ext_flux = 0.0
       
       end select
       

@@ -307,7 +307,7 @@ contains
       domain%bca(ia)%sdot    = v(3)
       domain%bca(ia)%beta    = v(4)
       domain%bca(ia)%Bpg_lag = v(5)
-      domain%bc(i)%Tw_face = v(2)
+      domain%bcv(domain%bc(i)%val)%Tw_face = v(2)
       ! a 307 row holds the ten values, or fifteen with the exchange history nwh pw_1 pw_2 t_1 t_2 that
       ! time-scheme = tr-bdf2 writes; time-scheme = tr-bdf2 reads it (a row without it, of a backward-euler run: none,
       ! the first step takes the step-end value), backward-euler does not

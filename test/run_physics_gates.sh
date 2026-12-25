@@ -11,7 +11,7 @@
 #               scripts. The only automated correctness check in this tree was
 #               md5 identity to test/baseline/manifest.txt -- and a manifest
 #               is re-recordable on request (run_regression.sh -B). A change
-#               that breaks conservation, or halves bc%Mg1, or removes mg3's
+#               that breaks conservation, or halves bcv%Mg1, or removes mg3's
 #               coarse work, and is then baselined, passes every other gate in
 #               test/ without complaint. This script is the one that actually
 #               checks the physics, not just that the bytes did not move.
@@ -42,9 +42,9 @@
 #                                        the exact (piecewise-linear) interface
 #                                        temperature to 1e-6 K. This is the
 #                                        only case in the suite where the
-#                                        answer depends on bc%Mg1 being the
+#                                        answer depends on bcv%Mg1 being the
 #                                        NEIGHBOUR's metric and not the local
-#                                        one -- halving bc%Mg1 moves the answer
+#                                        one -- halving bcv%Mg1 moves the answer
 #                                        by 28 K here and changes nothing on
 #                                        any equal-spacing case.
 #                 receding              -- a receding surface
@@ -1678,7 +1678,7 @@ gate_ablation_atc23 () { gate_ablation_atc2x_receding atc23 ATC23; }
 
 # A 306 face whose env keeps the chemistry off, on tables with zero emissivity and absorptivity, hands the
 # face to the BC 303 kernel: every output but the wall files is byte-identical to a run of the unmodified 303 case,
-# under both gas closures (type 2 also checks that bc%Tw_face and bc%pw reach the Darcy path)
+# under both gas closures (type 2 also checks that bcv%Tw_face and bc%pw reach the Darcy path)
 gate_ablation_306_static () {
   local dest="$WORK/ablation_306_static" rc pair name rest src twin f n303 bad="" extra
   rm -rf "$dest"; mkdir -p "$dest"

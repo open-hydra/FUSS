@@ -104,7 +104,7 @@ contains
     call Setup_BC_Metrics ( domain )
 
     ! Face metrics of the diffusive fluxes from the positions of the cell centres (after the ghost metrics: the
-    ! connections read bc%Mg1)
+    ! connections read bcv%Mg1)
     call Setup_Face_Metrics ( domain )
 
   end subroutine Setup_Metrics
@@ -114,11 +114,11 @@ contains
   !> moving mesh (Update_Mesh): they are functions of the block geometry, and on a moving mesh left at their t = 0 values
   !> the geometry the solver describes at the boundary is not the one it solves on.
   !>
-  !> bc%Mg1 IS LOAD-BEARING. At a block connection (101) it is the neighbour's cell metric: the two-sided interface balance
+  !> bcv%Mg1 IS LOAD-BEARING. At a block connection (101) it is the neighbour's cell metric: the two-sided interface balance
   !> of diffusive-metric = mean (Connection_Face_Flux_Tint), the normal column of the stencil face metric and the width
   !> of the neighbour in the series conductivity (Lib_Stencil_Metrics, Connection_Face_Flux) all read it. Measured on
   !> test/numerics-features/conjugate_two_layer (dx2/dx1 = 4, exact solution piecewise linear) in an earlier version: correct
-  !> max |T - T_exact| = 4.5e-09 K, every bc%Mg1 halved 2.9e+01 K; on multimat_Plate (equal spacing at every interface)
+  !> max |T - T_exact| = 4.5e-09 K, every bcv%Mg1 halved 2.9e+01 K; on multimat_Plate (equal spacing at every interface)
   !> the same sabotage changes nothing. The Darcy flux of type 2 reads it per side (Mod_Darcy, Connection_Terms).
   !> The metric of the second ghost layer, the cell lengths and the volumes of the ghost cells are read nowhere: the
   !> metric routines write them in their intent(out) dummies, which this routine gives a scratch of each thread.
@@ -140,7 +140,7 @@ contains
     integer :: i, g, ii
     integer :: Bm, Im, Jm, Km, Fm, Bs, Is, Js, Ks, Fs, d11s, d12s, d21s, d22s
     ! What the metric routines return for the two ghost layers behind a face (metric, cell lengths, volume): a record
-    ! keeps the metric of the first layer alone (bc%Mg1, the only one read); a null face keeps nothing
+    ! keeps the metric of the first layer alone (bcv%Mg1, the only one read); a null face keeps nothing
     type(FUSS_tensor_3D_type) :: Mgn(2)
     type(FUSS_vector_3D_type) :: dlgn(2)
     real(R8)                  :: volgn(2)
@@ -181,22 +181,22 @@ contains
                                       Is, Js, Ks, Fs, domain % blk(Bs), d11s, d12s, d21s, d22s, &
                                       Mgn, dlgn, volgn )
           end if
-          domain % bc(i) % Mg1 = Mgn(1)
+          domain % bcv(domain % bc(i) % val) % Mg1 = Mgn(1)
         case(300) ! symmetry
           call BC_Symmetry_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), Mgn, dlgn, volgn, 1 )
-          domain % bc(i) % Mg1 = Mgn(1)
+          domain % bcv(domain % bc(i) % val) % Mg1 = Mgn(1)
         case(103, 307) ! coupled faces: hydra overwrites
           ! this metric once, after FUSS's setup, with the MOSE neighbour's, and
           ! its interface temperature reads it; a refresh must keep hydra's (no
           ! receding block owns a coupled face, guard abl_receding_coupled)
           if ( .not. is_refresh ) then
             call BC_Extrapolate_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), Mgn, dlgn, volgn, Bm, chimera = .false. )
-            domain % bc(i) % Mg1 = Mgn(1)
+            domain % bcv(domain % bc(i) % val) % Mg1 = Mgn(1)
           endif
         case default  ! chimera included
           call BC_Extrapolate_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), Mgn, dlgn, volgn, Bm, &
                                         chimera = ( domain % bc(i) % type == 102 ) )
-          domain % bc(i) % Mg1 = Mgn(1)
+          domain % bcv(domain % bc(i) % val) % Mg1 = Mgn(1)
       end select
     enddo
     !$omp end do
@@ -324,7 +324,7 @@ contains
     if ( nodeshift ) call Assert_Interface_Nodes ( domain )
 
     ! The ghost-cell metrics and then the face metrics of the diffusive fluxes are functions of the geometry that has just
-    ! moved: rebuilt in that order (Setup_Face_Metrics reads bc%Mg1 of the connections and the node planes brought
+    ! moved: rebuilt in that order (Setup_Face_Metrics reads bcv%Mg1 of the connections and the node planes brought
     ! above). Computed once, the face metrics would keep the t = 0 geometry in every interior, wall and connection flux:
     ! the stale inverse-metric red control of the chimera merge (2026-10-17) moved ATC 2.2 / 2.3 by 54 / 265 K,
     ! invisible to the 1-vs-N gate. TEST ONLY skip-bc-metrics-refresh keeps both stale: the red control of the

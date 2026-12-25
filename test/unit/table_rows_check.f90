@@ -51,6 +51,13 @@ program table_rows_check
       call check ( hi(t) == highs(t,c), 'the last row of a table',  c, t, hi(t), highs(t,c) )
     enddo
     call check ( size(d(c)%bc) == nrec(c), 'the records', c, 0, size(d(c)%bc), nrec(c) )
+    ! the values of the records (bcv): a row for every record, in the order of the records (test OwnRows: the rows
+    ! a rank keeps after the partition)
+    call check ( size(d(c)%bcv) == nrec(c) .and. d(c)%n_val == nrec(c), 'a row of values for every record', c, 0, &
+                 size(d(c)%bcv), nrec(c) )
+    do i = 1, nrec(c)
+      call check ( d(c)%bc(i)%val == i, 'the row of the values of a record', c, i, d(c)%bc(i)%val, i )
+    enddo
     call check ( .not. allocated(d(c)%bcpg),  'bcpg without the Darcy closure', c, 0, 1, 0 )
     call check ( .not. allocated(d(c)%bcaif), 'bcaif without the tr-bdf2 step', c, 0, 1, 0 )
     used = 0

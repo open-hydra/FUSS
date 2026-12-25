@@ -300,6 +300,8 @@ classDiagram
         +bcc(:) bc_conn_type
         +bch(:) bc_chim_type
         +bca(:) bc_abl_type
+        +bcv(:) bc_val_type
+        +n_val : integer
         +bcpg(:,:), bcaif(:,:) : real64
         +nul(:) bc_null_type
         +bctr(:) FUSS_bc_tr_type
@@ -320,10 +322,13 @@ classDiagram
     class FUSS_bc_type {
         +b, i, j, k, f, type, rec : integer
         +bs, is, js, ks, fs, d11..d22 : integer
-        +per, aux, tro : integer
-        +Tg, matIDg, Mg1
-        +ext_flux
+        +per, aux, tro, val : integer
         +pw, mdot_pg, edot_pg : real64
+    }
+    class bc_val_type {
+        +Tg(6), matIDg : real64
+        +Mg1 : FUSS_tensor_3D_type
+        +ext_flux, Tw_face, Fc : real64
     }
     class bc_wall_type {
         +qw, Tw, hconv, qrad, Tref, eps : real64
@@ -353,6 +358,7 @@ classDiagram
     FUSS_domain_type "1" --> "nrow(2)" bc_conn_type : bcc
     FUSS_domain_type "1" --> "nrow(3)" bc_chim_type : bch
     FUSS_domain_type "1" --> "nrow(4)" bc_abl_type : bca
+    FUSS_domain_type "1" --> "n_val" bc_val_type : bcv
     FUSS_domain_type "1" --> "n_nul" bc_null_type : nul
     FUSS_domain_type "1" --> "pairs" periodic_pair_type : per
 ```
@@ -362,7 +368,16 @@ faces (type 0), in the order of `bc.txt`, and `bc(i)%rec` is the entry's record 
 it); `nul(:)` holds the null faces, block, cell and face each, in file order (their ghost cells mirror the cell, and
 nothing else reads them). `n_bf(b, f)` counts the entries of `bc(:)` on face `f` of block `b`.
 
-An entry of `bc(:)` holds what a face of any code has. The values that only the faces of some codes use are rows of
+An entry of `bc(:)` holds what every rank reads of a face: where it is, its code and, of a connection, the other
+block's cell. The values a rank reads or writes only when it works on the face (the ghost stencil `Tg` and `matIDg`,
+the ghost metric `Mg1`, the flux of a coupled face `ext_flux`, the wall temperature of the stage `Tw_face`, the share
+`Fc` of a connection's flux) are a row of `bcv(:)`, and `bc(i)%val` is the row of entry `i`. From the read of `bc.txt`
+to the partition every entry has a row; then `keep_own_values` leaves a rank the rows of the entries it works on,
+those of its own blocks and the connections whose source block is its own (it fills and sends their ghost stencil),
+in the order of the entries, and gives every other entry row 0, outside the table: a build with bounds checking
+stops on a value asked of another rank's face. With one rank every entry keeps its row.
+
+The values that only the faces of some codes use are rows of
 four tables beside the records, one row per record of those codes, in the order of the records: `bcw(:)` for the walls
 301 to 305 (the values of the data line and the time table of a 301 or 302), `bcc(:)` for the connections (101, and a
 periodic face 201, which is stored as one), `bch(:)` for the chimera faces 102 and 104 (their donors), `bca(:)` for the

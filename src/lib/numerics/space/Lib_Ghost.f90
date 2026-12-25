@@ -88,7 +88,7 @@ contains
           Fs = domain % bc(i) % fs
           call Ghost_Connection ( Im, Jm, Km, Fm, domain % blk(Bm), &
                                   Is, Js, Ks, Fs, domain % blk(Bs), &
-                                  domain % bc(i) % Tg, domain % bc(i) % matIDg )
+                                  domain % bcv(domain % bc(i) % val) % Tg, domain % bcv(domain % bc(i) % val) % matIDg )
         case(301:305)
           call Ghost_Wall ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), domain % bcw(domain % bc(i) % aux), &
                             domain % time )
@@ -135,7 +135,8 @@ contains
     do ii = 1, domain % n_local_bc
       i = domain % local_bc_idx(ii)
       if (domain % bc(i) % type /= 102) cycle
-      call Ghost_Chimera ( domain % nb, domain % blk, domain % bc(i), domain % bch(domain % bc(i) % aux) )
+      call Ghost_Chimera ( domain % nb, domain % blk, domain % bc(i), domain % bcv(domain % bc(i) % val), &
+                           domain % bch(domain % bc(i) % aux) )
     enddo
 
     ! Chimera Tg(3:6): reads the ghost row written just above, so it must stay
@@ -153,7 +154,7 @@ contains
       Jm = domain % bc(i) % j
       Km = domain % bc(i) % k
       Fm = domain % bc(i) % f
-      call Fill_BC_Ghost_Chimera ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i) % Tg )
+      call Fill_BC_Ghost_Chimera ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bcv(domain % bc(i) % val) % Tg )
     enddo
 
     ! Tg(3:6) of connections whose source block is local. On a face edge they are ghost
@@ -176,7 +177,7 @@ contains
       d21s = domain % bc(i) % d21
       d22s = domain % bc(i) % d22
       call Fill_BC_Ghost_Connection ( Is, Js, Ks, Fs, d11s, d12s, d21s, d22s, &
-                                      domain % blk(Bs), domain % bc(i) % Tg )
+                                      domain % blk(Bs), domain % bcv(domain % bc(i) % val) % Tg )
     enddo
 
     ! Process INTER-RANK type-1 entries (Bm local, Bs remote)
@@ -192,7 +193,7 @@ contains
         Jm = domain % bc(i) % j
         Km = domain % bc(i) % k
         Fm = domain % bc(i) % f
-        call Ghost_Interrank(Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i) % Tg)
+        call Ghost_Interrank(Im, Jm, Km, Fm, domain % blk(Bm), domain % bcv(domain % bc(i) % val) % Tg)
       enddo
 
       ! Wait for T sends to complete before reusing buffers
@@ -482,12 +483,13 @@ contains
 
 
   !> The ghost cells of a chimera face (102) from its donors (ch: the record's row of the chimera table).
-  subroutine Ghost_Chimera ( nb, Blk, bc, ch )
+  subroutine Ghost_Chimera ( nb, Blk, bc, bv, ch )
     use FUSS_Lib_Solid
     implicit none
     integer, intent(in)                  :: nb
     type(FUSS_block_type), intent(inout) :: Blk(nb)
     type(FUSS_bc_type), intent(inout)    :: bc
+    type(bc_val_type), intent(inout)     :: bv      ! the record's row of the values (domain%bcv)
     type(bc_chim_type), intent(in)       :: ch
     ! Local
     integer  :: Bm, Im, Jm, Km, Fm, Ig, Jg, Kg, Ig2, Jg2, Kg2, Bs, Is, Js, Ks, c 
@@ -519,8 +521,8 @@ contains
       blk(Bm) % matID (Ig,Jg,Kg) = blk(Bs) % matID (Is,Js,Ks)  ! the donors of a ghost must share one material
     enddo
     call co_T ( blk(Bm) % matID (Ig,Jg,Kg), consg, blk(Bm) % T (Ig,Jg,Kg) )
-    bc % Tg (1) = blk(Bm) % T (Ig,Jg,Kg)
-    bc % matIDg = blk(Bm) % matID (Ig,Jg,Kg)
+    bv % Tg (1) = blk(Bm) % T (Ig,Jg,Kg)
+    bv % matIDg = blk(Bm) % matID (Ig,Jg,Kg)
           
     ! Second row of ghost cell coordinates
     consg = 0.d0
@@ -534,7 +536,7 @@ contains
       blk(Bm) % matID (Ig2,Jg2,Kg2) = blk(Bs) % matID (Is,Js,Ks)  ! as for the first row: nothing else sets it
     enddo
     call co_T ( blk(Bm) % matID (Ig2,Jg2,Kg2), consg, blk(Bm) % T (Ig2,Jg2,Kg2) )
-    bc % Tg (2) = blk(Bm) % T (Ig2,Jg2,Kg2)
+    bv % Tg (2) = blk(Bm) % T (Ig2,Jg2,Kg2)
           
   end subroutine Ghost_Chimera
 
@@ -678,7 +680,7 @@ contains
               Ig = Im - guide(Fm,1)
               Jg = Jm - guide(Fm,2)
               Kg = Km - guide(Fm,3)
-              domain % bc(i) % matIDg = domain % blk(Bm) % matID (Ig,Jg,Kg)
+              domain % bcv(domain % bc(i) % val) % matIDg = domain % blk(Bm) % matID (Ig,Jg,Kg)
           end select
         enddo
       enddo faces

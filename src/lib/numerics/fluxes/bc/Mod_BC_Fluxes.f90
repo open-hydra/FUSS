@@ -28,7 +28,7 @@ contains
     ! no rank scans the records of the whole domain. The records of one face of one block
     ! write distinct target cells, so one worksharing loop over them is race-free; its
     ! implicit barrier keeps the face contributions of a corner cell summed in the order 1..6.
-    ! A wall BC (301-307) also leaves its wall temperature in bc%Tw_face, which the
+    ! A wall BC (301-307) also leaves its wall temperature in bcv%Tw_face, which the
     ! type-2 gas-enthalpy flux of an open face reads later in the same stage.
     ! The 301/302 time tables are read in the ghost fill (Ghost_Wall), at the
     ! clock Mod_Explicit sets to the stage's time.
@@ -54,27 +54,28 @@ contains
           select case ( domain % bc(i) % type )
           
             case (101) ! block connection: the share of the flux of the face that its owner left in this cell (Connection_Fluxes)
-              domain % blk(Bm) % R(Im,Jm,Km) = domain % blk(Bm) % R(Im,Jm,Km) + domain % bc(i) % Fc
+              domain % blk(Bm) % R(Im,Jm,Km) = domain % blk(Bm) % R(Im,Jm,Km) + domain % bcv(domain % bc(i) % val) % Fc
               ! TEST ONLY interface-flux.txt: the heat into the cell, the opposite of its residual share
-              domain % bcc(domain % bc(i) % aux) % q_if = - domain % bc(i) % Fc
+              domain % bcc(domain % bc(i) % aux) % q_if = - domain % bcv(domain % bc(i) % val) % Fc
 
             case (102) ! chimera: two-sided balance with the cell metric and the ghost metric
-              call BC_Connection ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i) % Mg1, &
-                                   domain % bc(i) % Tg , domain % bc(i) % matIDg )
+              call BC_Connection ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bcv(domain % bc(i) % val) % Mg1, &
+                                   domain % bcv(domain % bc(i) % val) % Tg , domain % bcv(domain % bc(i) % val) % matIDg )
 
             ! 300 (symmetry) and 0 (null): no flux across the face
 
             case (301:305) ! walls: heat flux (301), temperature (302), convection (303), radiation (304, 305)
-              call BC_Wall ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), domain % bcw(domain % bc(i) % aux) )
+              call BC_Wall ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), domain % bcw(domain % bc(i) % aux), &
+                             domain % bcv(domain % bc(i) % val) % Tw_face )
 
             case (306, 307) ! wall: ablating, surface energy balance with the B' table and the env
                             ! table (307: the env of the hydra exchange, lambda = 0)
               call BC_Wall_Ablating ( Im, Jm, Km, Fm, domain % blk(Bm), domain % bc(i), &
                                       domain % bca(domain % bc(i) % aux), Ovar, count_clamps )
-              domain % bc(i) % Tw_face = Ovar(1)
+              domain % bcv(domain % bc(i) % val) % Tw_face = Ovar(1)
             
             case(103,104) ! Multi-Solver Coupling (104 = with chimera)
-              domain % blk(Bm) % R(Im,Jm,Km) = domain % blk(Bm) % R(Im,Jm,Km) + domain % bc(i) % ext_flux
+              domain % blk(Bm) % R(Im,Jm,Km) = domain % blk(Bm) % R(Im,Jm,Km) + domain % bcv(domain % bc(i) % val) % ext_flux
           
           end select
 

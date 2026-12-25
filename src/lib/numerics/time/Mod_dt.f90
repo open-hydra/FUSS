@@ -349,7 +349,7 @@ contains
       associate ( b => domain%bc(i)%b )
         lev%blk(b)%f(domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k) = &
           ibset ( lev%blk(b)%f(domain%bc(i)%i, domain%bc(i)%j, domain%bc(i)%k), domain%bc(i)%f - 1 )
-        if ( domain%bc(i)%matIDg /= domain%blk(b)%matID(1,1,1) ) lev%uniform(b) = .false.
+        if ( domain%bcv(domain%bc(i)%val)%matIDg /= domain%blk(b)%matID(1,1,1) ) lev%uniform(b) = .false.
       end associate
     enddo
 

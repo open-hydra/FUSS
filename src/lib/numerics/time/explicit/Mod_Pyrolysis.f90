@@ -11,7 +11,7 @@
 !>   (c) the gas-advection flux added to blk%R, which telescopes over the
 !>       interior faces of a line: the gas crosses an interior face at the
 !>       mean temperature of its two cells and leaves through the outflow face
-!>       at that face's wall temperature (bc%Tw_face). An earlier version took
+!>       at that face's wall temperature (bcv%Tw_face). An earlier version took
 !>       the upstream cell's temperature at every face (donor cell): first order,
 !>       ATC1's 100-cell mesh 7 K too hot at (1 mm, 1 s); now 1.9 K (type 2's
 !>       interior faces were central already). Central differencing of the
@@ -436,7 +436,7 @@ contains
     Tf = domain%blk(b)%T(i,j,k)
     ii = exit_bc(b1, b2, b)
     if ( ii > 0 ) then
-      if ( domain%bc(ii)%Tw_face > 0.0d0 ) Tf = domain%bc(ii)%Tw_face
+      if ( domain%bcv(domain%bc(ii)%val)%Tw_face > 0.0d0 ) Tf = domain%bcv(domain%bc(ii)%val)%Tw_face
     endif
 
   end function Exit_Temperature

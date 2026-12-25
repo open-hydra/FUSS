@@ -5,7 +5,7 @@ block recedes.
 
 Block 1 (k 50, 20 cells of 5 mm) recedes from its outer face at the TEST ONLY sdot-override of 1e-5 m/s (law nodeshift,
 uniform compression toward its pinned face, the 101 interface); block 2 (k 5, 5 cells of 20 mm) does not move. Every
-step after the move the ghost metrics are rebuilt (Setup_BC_Metrics): bc%Mg1 of block 2's interface faces must be the
+step after the move the ghost metrics are rebuilt (Setup_BC_Metrics): bcv%Mg1 of block 2's interface faces must be the
 CURRENT metric of block 1's compressed interface cells, or the two sides build different interface temperatures and
 the interface leaks energy.
 

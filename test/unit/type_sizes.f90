@@ -5,7 +5,7 @@
 program type_sizes
   use FUSS_Base_Types_m,     only: FUSS_tensor_3D_type, FUSS_vector_3D_type, FUSS_f_metrics_type
   use FUSS_Advanced_Types_m, only: bc_type, FUSS_bc_type, FUSS_bc_tr_type, bc_null_type, bc_wall_type, bc_conn_type, &
-                                   bc_chim_type, bc_abl_type
+                                   bc_chim_type, bc_abl_type, bc_val_type
   use Morph_Types_m,         only: morph_vec3_t, morph_tens3_t, morph_face_t
   implicit none
   type(FUSS_tensor_3D_type) :: tens
@@ -19,6 +19,7 @@ program type_sizes
   type(bc_conn_type)        :: conn
   type(bc_chim_type)        :: chim
   type(bc_abl_type)         :: abl
+  type(bc_val_type)         :: val
   type(morph_vec3_t)        :: mvec
   type(morph_tens3_t)       :: mtens
   type(morph_face_t)        :: mface
@@ -34,6 +35,7 @@ program type_sizes
   call line ( 'bc_conn_type',        storage_size(conn) )
   call line ( 'bc_chim_type',        storage_size(chim) )
   call line ( 'bc_abl_type',         storage_size(abl) )
+  call line ( 'bc_val_type',         storage_size(val) )
   call line ( 'morph_vec3_t',        storage_size(mvec) )
   call line ( 'morph_tens3_t',       storage_size(mtens) )
   call line ( 'morph_face_t',        storage_size(mface) )

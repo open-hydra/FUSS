@@ -51,12 +51,28 @@ module FUSS_Advanced_Types_m
     integer                    :: type                                      ! BC type (1,9)
     integer                    :: bs, is, js, ks, fs, d11, d12, d21, d22    ! BC 1 (connection) specifications
     integer                    :: rec = 0                                   ! the record's number in bc.txt (its messages)
+  end type bc_type
+
+  !> The values of a record that only the ranks working on its face read or write: one row per such record
+  !> (domain%bcv, the row bc%val). A rank holds the rows of the records of its own blocks and of the connections (101)
+  !> whose source block is its own (it fills their ghost stencil and sends it, and it leaves the other cell's share of
+  !> the face's flux there); every other record has row 0 there, outside the table (keep_own_values). With one
+  !> rank every record has a row.
+  type :: bc_val_type
     type(FUSS_tensor_3D_type)  :: Mg1                                       ! Metric tensor of the first ghost cell
     ! The reals default to 0: a stencil or a flux that no branch filled reads 0,
     ! not whatever the heap held (BC 303's never-assigned qw was such a read).
     real(R8)                   :: Tg(6) = 0d0, matIDg = 0d0                 ! Ghost cell primitive stencil
     real(R8)                   :: ext_flux = 0d0                            ! Multi-Solver Coupling
-  end type bc_type
+    ! Tw_face: the wall temperature the face's BC routine computed in the
+    ! current RK stage (BC_Fluxes, 301-307), read by the gas-enthalpy flux of
+    ! an open face (type 2) and of the outflow face (type 1); -1 where no wall
+    ! BC sets it, a coupled face (103) included: the cell value is used there.
+    real(R8)                   :: Tw_face = -1d0
+    ! One flux per connection face (101): the share of this cell (heat into the cell, W) that the record computing
+    ! the face (bc%owner) leaves in it
+    real(R8)                   :: Fc = 0d0
+  end type bc_val_type
   !! ------------------------------------------------------
   !! ------------------------------------------------------
 
@@ -136,7 +152,7 @@ module FUSS_Advanced_Types_m
     ! and the two INPUT/ files (the B' table, registry index ibprime, 0 for
     ! none; the env table). The current env values are set once per step by
     ! Ablation_Update_Env (the env p_w goes into the record's pw); then the state of
-    ! the last converged surface energy balance: T_w (also in the record's Tw_face, which
+    ! the last converged surface energy balance: T_w (also in bcv%Tw_face of the record, which
     ! the type-2 open-face gas enthalpy reads), the conduction flux, the
     ! recession rate, the char mass flux, B' = B'_pg + B'_ch, the recession,
     ! the blowing correction beta (the Picard start of the next solve) and the
@@ -174,21 +190,18 @@ module FUSS_Advanced_Types_m
     ! mdot_pg / edot_pg the gas mass [kg/m2/s] and enthalpy [W/m2] fluxes
     ! leaving through the face (outward positive), set by the solver.
     real(R8) :: pw = 0d0, mdot_pg = 0d0, edot_pg = 0d0
-    ! Tw_face: the wall temperature the face's BC routine computed in the
-    ! current RK stage (BC_Fluxes, 301-307), read by the gas-enthalpy flux of
-    ! an open face (type 2) and of the outflow face (type 1); -1 where no wall
-    ! BC sets it, a coupled face (103) included: the cell value is used there.
-    real(R8) :: Tw_face = -1d0
-    ! One flux per connection face (101): the record of the same face seen from the other block, whether this record
-    ! computes the face (owner), and the share of this cell (heat into the cell, W) that the owner leaves in it
+    ! One flux per connection face (101): the record of the same face seen from the other block and whether this
+    ! record computes the face (owner); the share it leaves in the other cell is that record's Fc (bc_val_type)
     integer  :: partner = 0
     logical  :: owner = .false.
-    real(R8) :: Fc = 0d0
     ! Periodic face (201: a connection 101 between two faces that are images of each other by a rigid motion): the
     ! index of its pair of faces in domain%per (Setup_Periodic), 0 for a block connection, -1 from the read of the BC
     ! file until Setup_Periodic. Every value of the record is that of a 101: only the positions of the cells of the
     ! other face are moved by the motion of the pair (the ghost nodes, the ghost centre and its neighbours)
     integer  :: per = 0
+    ! The row of this record in the table of the values that only the ranks working on its face hold (domain%bcv), 0
+    ! on a rank that does not (bc_val_type)
+    integer  :: val = 0
   end type FUSS_bc_type
 
   !> time-scheme = tr-bdf2: the values of the pressure step of an open face (Darcy_Is_Open: 306, 307 and the codes of
@@ -242,8 +255,12 @@ module FUSS_Advanced_Types_m
     type(bc_conn_type),    dimension(:), allocatable :: bcc              ! the connections 101
     type(bc_chim_type),    dimension(:), allocatable :: bch              ! the chimera faces 102 and 104
     type(bc_abl_type),     dimension(:), allocatable :: bca              ! the ablating walls 306 and 307
+    ! The values of the records this rank works on (bc_val_type), the row bc%val: every record from the read of
+    ! bc.txt to the partition, then the rank's own (keep_own_values); n_val: its rows
+    type(bc_val_type),     dimension(:), allocatable :: bcv
+    integer                                          :: n_val = 0
     ! The ghost gas-pressure stencil of the connections, bcpg(1:6, row) with the rows of bcc, filled by Fill_Ghost_p as
-    ! bc%Tg is by the ghost fill; allocated under the Darcy closure only
+    ! bcv%Tg is by the ghost fill; allocated under the Darcy closure only
     real(R8), dimension(:,:), allocatable            :: bcpg
     ! The tr-bdf2 step only: the b-weighted halves of the face flow of the connections over the step, bcaif(1:2, row)
     ! with the rows of bcc (1 this cell's Gamma, 2 the neighbour's)

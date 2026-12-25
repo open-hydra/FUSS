@@ -281,8 +281,8 @@ contains
       if ( .not. w .and. domain%bc(i)%type == 101 ) w = is_local_block(domain%bc(i)%bs)
       if ( .not. w ) cycle
       nkept = nkept + 1
-      kept_Tg(:,nkept)   = domain%bc(i)%Tg
-      kept_matIDg(nkept) = domain%bc(i)%matIDg
+      kept_Tg(:,nkept)   = domain%bcv(domain%bc(i)%val)%Tg
+      kept_matIDg(nkept) = domain%bcv(domain%bc(i)%val)%matIDg
     end do
     ! The wall solves of the output (the fill's Ghost_Wall and the face loop below) are not counted (Lib_BC_Fluxes_Wall)
     wall_newton_quiet = .true.
@@ -353,8 +353,8 @@ contains
       if ( .not. w .and. domain%bc(i)%type == 101 ) w = is_local_block(domain%bc(i)%bs)
       if ( .not. w ) cycle
       nkept = nkept + 1
-      domain%bc(i)%Tg     = kept_Tg(:,nkept)
-      domain%bc(i)%matIDg = kept_matIDg(nkept)
+      domain%bcv(domain%bc(i)%val)%Tg     = kept_Tg(:,nkept)
+      domain%bcv(domain%bc(i)%val)%matIDg = kept_matIDg(nkept)
     end do
     deallocate ( kept, kept_Tg, kept_matIDg )
 

@@ -29,7 +29,7 @@ contains
     use FUSS_Mod_Darcy,            only: Darcy_Setup_Blocks, Fill_Ghost_p, Darcy_Update_Velocity, Darcy_Print_Setup, &
                                          Darcy_Is_Open
     use FUSS_Mod_Timers,           only: timer_run_begin
-    use FUSS_Mod_GhostExchange,    only: build_ghost_schedule, build_local_bc_index, &
+    use FUSS_Mod_GhostExchange,    only: build_ghost_schedule, build_local_bc_index, keep_own_values, &
                                          allocate_exchange_schedules
     use FUSS_Mod_Recession,        only: Ablation_Update_Env, Setup_Ablation, Setup_Recession, Setup_Recession_Seams
     use FUSS_Mod_Periodic_Checks,  only: Check_Periodic_Translation, Check_Periodic_Permeability
@@ -162,6 +162,10 @@ contains
                 [3, simulation%domain(1)%nb]), &
         'INPUT/'//trim(FUSS_phase_prefix)//trim(obj_io%decomposition_map))
     end if
+    ! The values of the records (domain%bcv): from here on a rank holds the rows of the records it works on only
+    do m = 1, obj_multigrid%MGL
+      call keep_own_values(simulation%domain(m))
+    end do
 
     if ( obj_multigrid%MGL == 1 ) then
       ! The arrays of the blocks, whole for this rank's blocks, and the copy of the solution from IOfield; then every

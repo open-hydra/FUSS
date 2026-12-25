@@ -396,7 +396,7 @@ contains
     ! Initialise everything.
     !
     ! Setup_Metrics fills only the INTERIOR cells 1..n of vol/M/dl (ghost-cell
-    ! metric is stored separately in bc%Mg1), so the ghost entries of
+    ! metric is stored separately in bcv%Mg1), so the ghost entries of
     ! these arrays were previously left as whatever the allocator handed back.
     ! That was observable: adding fields to this derived type -- which shifts the
     ! heap layout and therefore the garbage -- changed the results of 254 of 262

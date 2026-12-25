@@ -23,14 +23,15 @@ module FUSS_Lib_BC_Fluxes_Wall
 contains
 
   !> Wall BCs 301-305: heat flux into the solid through the boundary face. The wall temperature
-  !> stays in bc%Tw_face: the type-2 gas-enthalpy flux of an open face (Mod_Darcy) and the exit
+  !> stays in Tw_face (the record's row of domain%bcv): the type-2 gas-enthalpy flux of an open face (Mod_Darcy) and the exit
   !> temperature of the type-1 gas (Mod_Pyrolysis) read it later in the same stage.
-  subroutine BC_Wall ( Im, Jm, Km, Fm, Blk, bc, w )
+  subroutine BC_Wall ( Im, Jm, Km, Fm, Blk, bc, w, Tw_face )
     implicit none
     integer, intent(in) :: Im, Jm, Km, Fm
     type(FUSS_block_type), intent(inout) :: Blk
     type(FUSS_bc_type), intent(inout) :: bc
     type(bc_wall_type), intent(in) :: w      ! the record's row of the wall table
+    real(R8), intent(out) :: Tw_face
     ! Local
     integer  :: Dir, Face_i, Face_j, Face_k
     real(R8) :: Tw, q_in
@@ -38,7 +39,7 @@ contains
     call Face_Index ( Fm, Dir, Im, Jm, Km, Face_i, Face_j, Face_k )
     call Wall_Temperature ( Im, Jm, Km, Fm, Blk, bc, w, .true., Tw, q_in )
     Blk % r (Im,Jm,Km) = Blk % r (Im,Jm,Km) - Blk % dir(Dir) % f(Face_i,Face_j,Face_k) % a * q_in
-    bc % Tw_face = Tw
+    Tw_face = Tw
 
   end subroutine BC_Wall
 

@@ -9,7 +9,7 @@ make_case.py test/pyrolysis/ablation/atc2off_306_static_t2 --kind atc2off --type
 
 The type-2 twin of `../atc2off_306_static`, with the same two edits on `test/pyrolysis/darcy/ATC2-chemistryOff-type2`. It also
 checks that the 306 face hands the Darcy path what a 303 face does:
-- `bc%Tw_face`, the wall temperature of the gas enthalpy leaving the open face;
+- `bcv%Tw_face`, the wall temperature of the gas enthalpy leaving the open face;
 - `bc%pw`, the env table's 101325 Pa, the p-wall of the 303 run.
 
 A 306 face is always open to the gas.

@@ -1127,7 +1127,7 @@ contains
             ! cells' own lagged coefficients, both tangential stencils -- so
             ! the two sides evaluate one flux and the gas mass is conserved
             q = domain%bcpg(1,domain%bc(ii)%aux)
-            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcpg(:,domain%bc(ii)%aux), &
+            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcv(domain%bc(ii)%val), domain%bcpg(:,domain%bc(ii)%aux), &
                                    domain%blk(b)%gam_pg(:,Im,Jm,Km), &
                                    domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
                                    domain%bc(ii)%ks), Cw, Ew, A )
@@ -1904,13 +1904,14 @@ contains
   !> cell's metric alone at a full-cell distance and the neighbour's tensor
   !> re-evaluated at its ghost state: on unequal spacing the two sides'
   !> conductances differed (by the spacing ratio at R5's dx2/dx1 = 4).
-  subroutine Connection_Terms ( blk, bcf, pgf, gloc, gnb, C, E, A )
-    use FUSS_Advanced_Types_m,     only: FUSS_block_type, FUSS_bc_type
+  subroutine Connection_Terms ( blk, bcf, bvf, pgf, gloc, gnb, C, E, A )
+    use FUSS_Advanced_Types_m,     only: FUSS_block_type, FUSS_bc_type, bc_val_type
     use FUSS_Lib_BC_Fluxes,        only: Face_Index
     use FUSS_Lib_Diffusive_Tensor, only: Darcy_Face
     implicit none
     type(FUSS_block_type), intent(in) :: blk
     type(FUSS_bc_type),    intent(in) :: bcf
+    type(bc_val_type),     intent(in) :: bvf     ! the record's row of the values (domain%bcv): the ghost metric
     real(R8), intent(in)  :: pgf(6)
     real(R8), intent(in)  :: gloc(9), gnb(9)
     real(R8), intent(out) :: C, E, A
@@ -1938,7 +1939,7 @@ contains
     end select
     Gf = 0.5d0 * ( Tensor9( gloc ) + Tensor9( gnb ) )
     call Darcy_Face( Gf, n, A, lb(1), lb(2), pgf(3), pgf(4), lc(1), lc(2), pgf(5), pgf(6), &
-                     blk%M(Im,Jm,Km)%c, bcf%Mg1%c, Dir, bb, cc, C, E )
+                     blk%M(Im,Jm,Km)%c, bvf%Mg1%c, Dir, bb, cc, C, E )
 
   end subroutine Connection_Terms
 
@@ -1962,7 +1963,7 @@ contains
       if ( .not. is_local_block(b) ) cycle
       Im = domain%bc(ii)%i ; Jm = domain%bc(ii)%j ; Km = domain%bc(ii)%k
       s = real( 1 - 2 * mod(domain%bc(ii)%f,2), R8 )
-      call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcpg(:,domain%bc(ii)%aux), &
+      call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcv(domain%bc(ii)%val), domain%bcpg(:,domain%bc(ii)%aux), &
                              domain%blk(b)%gam_pg(:,Im,Jm,Km), &
                              domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
                              domain%bc(ii)%ks), Cw, Ew, A )
@@ -2108,7 +2109,7 @@ contains
   !> blk%R with the convention of Diffusive_Flux (Res1 -= Flux, Res2 += Flux),
   !> the face tensor (g_L + g_R)/2 with g = h_g(p^(n+1), T_stage) Gamma^n; on
   !> an open face h_g(p_w, T_wall) times the pressure solve's face mass flux
-  !> (T_wall from the face's BC routine, bc%Tw_face). Called by Pyrolysis_Stage in place of the type-1 line
+  !> (T_wall from the face's BC routine, bcv%Tw_face). Called by Pyrolysis_Stage in place of the type-1 line
   !> integral, after BC_Fluxes, inside the parallel region. bc%edot_pg records
   !> the enthalpy flux leaving each open face for the energy budget.
   subroutine Darcy_Energy_Flux ( domain )
@@ -2198,7 +2199,7 @@ contains
             call Darcy_Cell_Coeffs( m, q, domain%blk(b)%TO(Im,Jm,Km), domain%blk(b)%chiO(:,Im,Jm,Km), &
                                     [b, Im, Jm, Km], eta_w, Gw, eps_w, rho_w, h_w )
             ! The gas crosses the face at the wall temperature its BC routine
-            ! computed this stage (bc%Tw_face; the cell's where no wall BC set
+            ! computed this stage (bcv%Tw_face; the cell's where no wall BC set
             ! one: a coupled face, 103), carried by the face mass flux of the pressure solve itself
             ! (Open_Face_Fluxes' expression): edot_pg = h_g(p_w, T_w) mdot_pg.
             ! An earlier version averaged h Gamma of the cell with
@@ -2206,7 +2207,7 @@ contains
             ! O(dx) flux error that made open faces first order (exact steady
             ! transpiration, test/pyrolysis/exact/transpiration).
             Tf = domain%blk(b)%T(Im,Jm,Km)
-            if ( domain%bc(ii)%Tw_face > 0.0d0 ) Tf = domain%bc(ii)%Tw_face
+            if ( domain%bcv(domain%bc(ii)%val)%Tw_face > 0.0d0 ) Tf = domain%bcv(domain%bc(ii)%val)%Tw_face
             call Gas_State( m, q, Tf, W, h, mu, [b, Im, Jm, Km] )
             Gf = 0.5d0 * ( Tensor9( domain%blk(b)%gam_pg(:,Im,Jm,Km) ) + Gw )
             call Wall_Terms( domain%blk(b), Gf, Im, Jm, Km, Fm, .true., Cw, Ew, A )
@@ -2217,7 +2218,8 @@ contains
             ! the gas enthalpy flux of the connection: Connection_Terms on the
             ! two cells' h Gamma of this stage
             q = domain%bcpg(1,domain%bc(ii)%aux)
-            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcpg(:,domain%bc(ii)%aux), wk(b)%g(:,Im,Jm,Km), &
+            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcv(domain%bc(ii)%val), domain%bcpg(:,domain%bc(ii)%aux), &
+                                   wk(b)%g(:,Im,Jm,Km), &
                                    wk(domain%bc(ii)%bs)%g(:,domain%bc(ii)%is,domain%bc(ii)%js,domain%bc(ii)%ks), &
                                    Cw, Ew, A )
             inflow = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
@@ -3054,7 +3056,7 @@ contains
             ! cells' own lagged coefficients, both tangential stencils -- so
             ! the two sides evaluate one flux and the gas mass is conserved
             q = domain%bcpg(1,domain%bc(ii)%aux)
-            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcpg(:,domain%bc(ii)%aux), &
+            call Connection_Terms( domain%blk(b), domain%bc(ii), domain%bcv(domain%bc(ii)%val), domain%bcpg(:,domain%bc(ii)%aux), &
                                    domain%blk(b)%gam_pg(:,Im,Jm,Km), &
                                    domain%blk(domain%bc(ii)%bs)%gam_pg(:,domain%bc(ii)%is,domain%bc(ii)%js, &
                                    domain%bc(ii)%ks), Cw, Ew, A )
@@ -3412,10 +3414,11 @@ contains
                                            + bwt * ( Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew )
       elseif ( domain%bc(n)%type == 101 ) then
         q = domain%bcpg(1,domain%bc(n)%aux)
-        call Connection_Terms( domain%blk(b), domain%bc(n), domain%bcpg(:,domain%bc(n)%aux), &
+        call Connection_Terms( domain%blk(b), domain%bc(n), domain%bcv(domain%bc(n)%val), domain%bcpg(:,domain%bc(n)%aux), &
                                domain%blk(b)%gam_pg(:,Im,Jm,Km), zero9, Cw, Ew, A )
         aL = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
-        call Connection_Terms( domain%blk(b), domain%bc(n), domain%bcpg(:,domain%bc(n)%aux), zero9, &
+        call Connection_Terms( domain%blk(b), domain%bc(n), domain%bcv(domain%bc(n)%val), domain%bcpg(:,domain%bc(n)%aux), &
+                               zero9, &
                                domain%blk(domain%bc(n)%bs)%gam_pg(:,domain%bc(n)%is,domain%bc(n)%js,domain%bc(n)%ks), &
                                Cw, Ew, A )
         aR = Cw * ( q - domain%blk(b)%p_pg(Im,Jm,Km) ) + s * Ew
@@ -3470,7 +3473,7 @@ contains
   !> blk%R with the convention of Diffusive_Flux (Res1 -= Flux, Res2 += Flux),
   !> the face tensor (g_L + g_R)/2 with g = h_g(p^(n+1), T_stage) Gamma^n; on
   !> an open face h_g(p_w, T_wall) times the pressure solve's face mass flux
-  !> (T_wall from the face's BC routine, bc%Tw_face). Called by Pyrolysis_Stage in place of the type-1 line
+  !> (T_wall from the face's BC routine, bcv%Tw_face). Called by Pyrolysis_Stage in place of the type-1 line
   !> integral, after BC_Fluxes, inside the parallel region. bc%edot_pg records
   !> the enthalpy flux leaving each open face for the energy budget.
   subroutine Darcy_Energy_Flux_TR ( domain, i_rk )
@@ -3570,7 +3573,7 @@ contains
               + cin * ( domain%bctr(domain%bc(ii)%tro)%qst(3) - domain%bctr(domain%bc(ii)%tro)%qst(1) )
             m = nint( domain%blk(b)%matID(Im,Jm,Km) )
             ! The gas crosses the face at the wall temperature its BC routine
-            ! computed this stage (bc%Tw_face; the cell's where no wall BC set
+            ! computed this stage (bcv%Tw_face; the cell's where no wall BC set
             ! one: a coupled face, 103), carried by the face mass flux of the pressure solve itself
             ! (Open_Face_Fluxes' expression): edot_pg = h_g(p_w, T_w) mdot_pg.
             ! Not the mean of the cell's h Gamma and h_g(p_w, T_cell) Gamma_w: the
@@ -3578,7 +3581,7 @@ contains
             ! open faces first order (exact steady transpiration,
             ! test/pyrolysis/exact/transpiration).
             Tf = domain%blk(b)%T(Im,Jm,Km)
-            if ( domain%bc(ii)%Tw_face > 0.0d0 ) Tf = domain%bc(ii)%Tw_face
+            if ( domain%bcv(domain%bc(ii)%val)%Tw_face > 0.0d0 ) Tf = domain%bcv(domain%bc(ii)%val)%Tw_face
             call Gas_State( m, q, Tf, W, h, mu, [b, Im, Jm, Km] )
             call Face_Index( Fm, Dir, Im, Jm, Km, Fi, Fj, Fk )
             A = domain%blk(b)%dir(Dir)%f(Fi,Fj,Fk)%A

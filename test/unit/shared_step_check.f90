@@ -476,7 +476,7 @@ contains
           ab5 = [ d % bca(d % bc(i) % aux) % Tw_prev, d % bca(d % bc(i) % aux) % qw_last, d % bca(d % bc(i) % aux) % sdot, &
                   d % bca(d % bc(i) % aux) % beta, d % bca(d % bc(i) % aux) % rhoeUeCH0 ]
         write(ust) ab5(1), ab5(2), ab5(3), d % bc(i) % mdot_pg, d % bc(i) % edot_pg, &
-                   d % bc(i) % Tw_face, ab5(4), ab5(5), d % bc(i) % pw
+                   d % bcv(d % bc(i) % val) % Tw_face, ab5(4), ab5(5), d % bc(i) % pw
       enddo
     end associate
   end subroutine Dump_State
