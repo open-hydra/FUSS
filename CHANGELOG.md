@@ -78,7 +78,7 @@ Where this branch behaves differently from upstream:
   `bca`; a coupling driver reads a 307 face's exchange values and state in its row `domain%bca(bc%aux)`), and the
   ghost stencil, the ghost metric and the fluxes of a face are a row of `domain%bcv` (152 B, the row `bc%val`), which
   a rank holds only for the records it works on (a coupling driver reads `Tg` and adds to `ext_flux` there, on the
-  rank of the face's block). `test/run_memory_gate.sh`
+  rank of the face's block); so are the rows of the walls and of the connections (`bcw`, `bcc`). `test/run_memory_gate.sh`
   checks every rank's peak memory against a model of its arrays.
 
 ## [1.2.0] - 2026-12-11

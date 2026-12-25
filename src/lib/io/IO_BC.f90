@@ -130,7 +130,8 @@ contains
 
 
   !> The records of bc.txt (nstored, domain%nbound), its null faces (nnull, domain%n_nul), kept apart, and the tables
-  !> beside the records (nrow rows each, numbered in one sequence: FUSS_domain_type).
+  !> beside the records (nrow rows each, numbered in one sequence: FUSS_domain_type). Every wall and every connection
+  !> has its row until the partition (the read fills the walls' rows); keep_own_rows then keeps the rank's own.
   subroutine Allocate_BC ( domain, nstored, nnull, nrow )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_darcy

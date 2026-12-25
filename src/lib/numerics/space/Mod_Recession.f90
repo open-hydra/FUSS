@@ -965,12 +965,14 @@ contains
 
   !> The state of every 306 / 307 face (nv = 25 values) and the TEST ONLY 101 interface
   !> fluxes (3 values) from the rank that owns the face's block to root, for root's
-  !> seb.txt, bc306-state.dat and interface-flux.txt. Exact copies,
-  !> unpacked into root's records and table rows of the other ranks' blocks. Collective. The buffer
+  !> seb.txt, bc306-state.dat and interface-flux.txt. Exact copies. The ablating faces' state is
+  !> unpacked into root's records and table rows of the other ranks' blocks; the interface fluxes are handed to the
+  !> caller as gathered (vq on root: three values per 101 record, in bc order), root having no row of a connection
+  !> it does not work on (keep_own_rows). Collective. The buffer
   !> holds the records of the output only (306 and 307, or 101), in bc order.
   !> With the faces' state, the temperature of each face's cell too: into tc on root, one entry per 306 / 307
   !> record in bc order (root holds no temperature of the other ranks' blocks).
-  subroutine Gather_Face_Outputs ( domain, which, tc )
+  subroutine Gather_Face_Outputs ( domain, which, tc, vq )
     use FUSS_Advanced_Types_m
     use FUSS_Config_Types_m, only: obj_darcy
     use FUSS_Mod_MPI, only: is_local_block, mpi_is_root, mpi_gather_block_segments
@@ -978,6 +980,7 @@ contains
     type(FUSS_domain_type), intent(inout) :: domain
     integer, intent(in) :: which      ! 1: the ablating faces' state, 2: the interface fluxes
     real(R8), intent(inout), optional :: tc(:)   ! which = 1, root: T of the face's cell, per 306 / 307 record
+    real(R8), allocatable, intent(out), optional :: vq(:)   ! which = 2, root: q_if, qm_if, qh_if per 101 record
     integer  :: b, i, lower, upper, o, nv, n
     integer  :: off(domain%nb + 1)
     real(R8), allocatable :: v(:)
@@ -1024,7 +1027,9 @@ contains
       enddo
     enddo
     call mpi_gather_block_segments ( v, off )
-    if ( mpi_is_root ) then
+    if ( which == 2 ) then
+      if ( mpi_is_root .and. present(vq) ) call move_alloc ( v, vq )
+    elseif ( mpi_is_root ) then
       n = 0
       do i = 1, domain%nbound
         if ( .not. Listed( domain%bc(i)%type ) ) cycle
@@ -1033,23 +1038,19 @@ contains
         if ( which == 1 .and. present(tc) ) tc(n) = v(o+nv)
         if ( is_local_block( domain%bc(i)%b ) ) cycle
         associate ( bc => domain%bc(i) )
-          if ( which == 1 ) then
-            associate ( ab => domain%bca(bc%aux) )
-              ab%Tw_prev = v(o+1) ; ab%beta = v(o+2) ; ab%Bpg = v(o+3) ; ab%Bch = v(o+4) ; ab%hw = v(o+5)
-              bc%mdot_pg = v(o+6) ; ab%mdot_ch = v(o+7) ; ab%seb_iter = nint(v(o+8)) ; ab%nclamp = nint(v(o+9:o+12))
-              ab%seb = v(o+13:o+20) ; ab%Bpg_lag = v(o+21) ; ab%sdot = v(o+22) ; ab%s_total = v(o+23)
-              ab%rhoeUeCH0 = v(o+24) ; ab%hr = v(o+25)        ! the env values seb.txt prints (Ablation_Update_Env)
-              if ( obj_darcy%trbdf2 ) then
-                ab%nwh = nint(v(o+26)) ; ab%pwh = v(o+27:o+28) ; ab%twh = v(o+29:o+30)
-              endif
-            end associate
-          else
-            domain%bcc(bc%aux)%q_if = v(o+1) ; domain%bcc(bc%aux)%qm_if = v(o+2) ; domain%bcc(bc%aux)%qh_if = v(o+3)
-          endif
+          associate ( ab => domain%bca(bc%aux) )
+            ab%Tw_prev = v(o+1) ; ab%beta = v(o+2) ; ab%Bpg = v(o+3) ; ab%Bch = v(o+4) ; ab%hw = v(o+5)
+            bc%mdot_pg = v(o+6) ; ab%mdot_ch = v(o+7) ; ab%seb_iter = nint(v(o+8)) ; ab%nclamp = nint(v(o+9:o+12))
+            ab%seb = v(o+13:o+20) ; ab%Bpg_lag = v(o+21) ; ab%sdot = v(o+22) ; ab%s_total = v(o+23)
+            ab%rhoeUeCH0 = v(o+24) ; ab%hr = v(o+25)        ! the env values seb.txt prints (Ablation_Update_Env)
+            if ( obj_darcy%trbdf2 ) then
+              ab%nwh = nint(v(o+26)) ; ab%pwh = v(o+27:o+28) ; ab%twh = v(o+29:o+30)
+            endif
+          end associate
         end associate
       enddo
     endif
-    deallocate( v )
+    if ( allocated(v) ) deallocate( v )
 
   contains
 
@@ -1277,11 +1278,13 @@ contains
     type(FUSS_domain_type), intent(inout) :: domain
     ! Local
     character(len=512) :: file
-    integer :: u, ios, i
+    integer :: u, ios, i, n
+    real(R8) :: q(3)
+    real(R8), allocatable :: vq(:)   ! several ranks: the gathered fluxes, three per 101 record in bc order
 
     if ( .not. obj_ablation%dump_interface_flux ) return
 #ifdef USE_MPI
-    if ( mpi_size_ > 1 ) call Gather_Face_Outputs ( domain, 2 )
+    if ( mpi_size_ > 1 ) call Gather_Face_Outputs ( domain, 2, vq = vq )
 #endif
     if ( .not. mpi_is_root ) return
     file = 'OUTPUT/'//trim(FUSS_phase_prefix)//'interface-flux.txt'
@@ -1296,11 +1299,18 @@ contains
       write(*,'(A)') ' [ERROR] cannot open '//trim(file)
       call fuss_abort ( 1 )
     endif
+    n = 0
     do i = 1, domain%nbound
       if ( domain%bc(i)%type /= 101 ) cycle
+      n = n + 1
       associate ( bc => domain%bc(i) )
+        if ( allocated(vq) ) then
+          q = vq(3*n-2 : 3*n)
+        else
+          q = [ domain%bcc(bc%aux)%q_if, domain%bcc(bc%aux)%qm_if, domain%bcc(bc%aux)%qh_if ]
+        endif
         write(u,'(ES24.16,10I8,3ES24.16)') domain%time, bc%b, bc%i, bc%j, bc%k, bc%f, bc%bs, bc%is, bc%js, bc%ks, &
-          bc%fs, domain%bcc(bc%aux)%q_if, domain%bcc(bc%aux)%qm_if, domain%bcc(bc%aux)%qh_if
+          bc%fs, q
       end associate
     enddo
     close( u )

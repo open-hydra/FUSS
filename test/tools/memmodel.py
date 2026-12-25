@@ -61,7 +61,9 @@ of the ones before it; test/memory-bounds.txt names the state its tree is in, on
   slim-records        a record keeps what every face has, the values of the walls, the connections, the chimera faces
                       and the ablating walls are rows of tables beside the records, one per record of their codes;
   own-values          the ghost stencil, the ghost metric and the fluxes of a record are a row of a table that a rank
-                      holds, after the partition, for the records it works on only.
+                      holds, after the partition, for the records it works on only;
+  own-rows            the rows of the walls and of the connections likewise: after the partition a rank holds those of
+                      the records it works on only.
 Each state is made of items, one per commit (ITEMS); a tree between two states holds the items of the next one up to
 its commit and names them on its code-state line, STATE+ITEM+... (--bounds and --gate then add its rows).
 
@@ -120,7 +122,7 @@ MVEC, MTENS, MFACE = (TL.type_size(t, MORPH_TYPES, {})[0]    # 24, 72, 32
                       for t in ("morph_vec3_t", "morph_tens3_t", "morph_face_t"))
 NULL_REC = tsize("bc_null_type") if "bc_null_type" in TYPES else 20  # compact-null-faces: a null face, (b, i, j, k, f): 20 B
 STATES = ("baseline", "local-frees", "partition-first", "compact-null-faces", "blockwise-writes", "slim-records",
-          "own-values")
+          "own-values", "own-rows")
 # the items of each state, in the order of the commits that bring them; a tree between two states holds the items of
 # the next one up to its own commit and names them on its code-state line: STATE+ITEM+...
 ITEMS = (("chi-on-connections", "local-frees"),         # chig on 101 records only
@@ -134,7 +136,8 @@ ITEMS = (("chi-on-connections", "local-frees"),         # chig on 101 records on
          ("blockwise-output", "blockwise-writes"),
          ("static-bundle-free", "blockwise-writes"),
          ("record-tables", "slim-records"),             # the values of some codes' records in tables beside the records
-         ("values-by-rank", "own-values"))              # a record's values on the ranks that work on it
+         ("values-by-rank", "own-values"),              # a record's values on the ranks that work on it
+         ("rows-by-rank", "own-rows"))                  # the walls' and the connections' rows likewise
 def items_of(state):
     """the items of a code state: those of its state and of the states before it, and the items it names"""
     s, extra = state.split("+")[0], state.split("+")[1:]
@@ -426,6 +429,22 @@ def replay(case, N, rank, state, detail=False):
         if has(state, "values-by-rank") and n_local + nbsx < nstored:
             H.phase = "partition"
             A(("bcv.own",), VAL * (n_local + nbsx)); H.free(("bcv",))
+        # own-rows (keep_own_rows, after keep_own_values): the rows of the walls of the rank's blocks and of the
+        # connections it works on (those of its blocks, those whose source block is its own), copied to tables of
+        # their own with the ghost pressure stencil, the halves of the face flow and, under pyrolysis, a ghost chi
+        # stencil allocated for each kept connection; then the whole tables freed, the stencils of their rows with
+        # them. With every row the rank's own (one rank) nothing moves
+        nw_own = sum(n for (b, _, n, t) in allrec if b in local and 301 <= t <= 305)
+        nc_own = sum(n for (b, _, n, t) in allrec if b in local and t == 101) + nbsx
+        if has(state, "rows-by-rank") and (nw_own < nrow_w or nc_own < n101):
+            H.phase = "partition"
+            A(("bcw.own",), WALL_ROW * nw_own); A(("bcc.own",), CONN_ROW * nc_own)
+            if darcy: A(("bcpg.own",), 8 * 6 * nc_own)
+            if tr: A(("bcaif.own",), 8 * 2 * nc_own)
+            if pyro:
+                H.nalloc += nc_own
+                A(("chig.own",), CHIG_TOTAL(nc_own))
+            for k in ("bcw", "bcc", "bcpg", "bcaif", "chig"): H.free((k,))
         data()
     else:
         data(); bc()

@@ -1,4 +1,4 @@
-# code-state = own-values
+# code-state = own-rows
 # the bounds of test/run_memory_gate.sh: the bytes each rank has written and holds at its peak (a block of 192 KiB or
 # more in the pages its writes touch), MiB above the floor of binary + MPI, with the allocator the gate sets; the lines
 # python3 -I test/tools/memmodel.py --bounds prints, unedited (regenerate them after any change of the model or code)
@@ -66,3 +66,12 @@ gatet2  8 other    56.7 own-values
 gate3d  1 root    212.1 own-values
 gate3d  8 root     68.0 own-values
 gate3d  8 other    51.9 own-values
+gate2d  1 root    209.1 own-rows
+gate2d  8 root     57.7 own-rows
+gate2d  8 other    46.5 own-rows
+gatet2  1 root    282.2 own-rows
+gatet2  8 root     73.3 own-rows
+gatet2  8 other    55.8 own-rows
+gate3d  1 root    212.1 own-rows
+gate3d  8 root     60.8 own-rows
+gate3d  8 other    44.7 own-rows

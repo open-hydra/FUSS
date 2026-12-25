@@ -385,7 +385,10 @@ ablating walls 306 and 307 (their values and their state). `bc(i)%aux` is the ro
 code, 0 for a code without a table (300, 103). The rows of the four tables are numbered in one sequence: table `t` has
 `nrow(t)` rows, from `sum(nrow(1:t-1)) + 1` to `sum(nrow(1:t))`, so that the row of one table lies outside the bounds
 of every other one. `bcpg(1:6, :)`, on the rows of `bcc(:)`, is the ghost gas-pressure stencil of the connections and
-is allocated under `gas-closure = type2` only.
+is allocated under `gas-closure = type2` only. After the partition `keep_own_rows` leaves a rank the rows of `bcw(:)`
+for the walls of its own blocks and the rows of `bcc(:)` (and of `bcpg`) for the connections it works on, by the rule
+of `bcv(:)`, each table from the first row it had; the walls and connections of the other ranks get row 0. `bch(:)`
+and `bca(:)` stay whole on every rank: rank 0 writes the gathered state of every ablating wall into its row.
 
 | Array | Bounds | Content |
 |-------|--------|---------|

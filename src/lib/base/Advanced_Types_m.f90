@@ -178,7 +178,8 @@ module FUSS_Advanced_Types_m
   end type bc_abl_type
 
   type, extends(bc_type) :: FUSS_bc_type
-    ! The row of this record in the table of its code, 0 when the code has none. The values that only the records of
+    ! The row of this record in the table of its code, 0 when the code has none and, after the partition, for a wall
+    ! 301-305 or a connection this rank does not work on (keep_own_rows). The values that only the records of
     ! some codes use are kept in tables beside the records (FUSS_domain_type: bcw, bcc, bch, bca). The rows of
     ! the tables are numbered in one sequence, so that a row of one table is outside the bounds of every other one
     integer  :: aux = 0
@@ -249,7 +250,9 @@ module FUSS_Advanced_Types_m
     ! The tables beside the records: the values that only the records of some codes use, one row per such record in
     ! the order of the records; bc%aux is the row of a record. nrow: the rows of each table, 1 the walls 301-305
     ! (bcw), 2 the connections 101, 3 the chimera faces 102 and 104, 4 the ablating walls 306 and 307; table t holds
-    ! the rows sum(nrow(1:t-1)) + 1 to sum(nrow(1:t))
+    ! the rows sum(nrow(1:t-1)) + 1 to sum(nrow(1:t)). After the partition the walls' and the connections' tables hold
+    ! the rows of the records this rank works on only, each from the first row it had (keep_own_rows); nrow keeps the
+    ! counts of the read
     integer                                          :: nrow(4) = 0
     type(bc_wall_type),    dimension(:), allocatable :: bcw              ! the walls 301-305
     type(bc_conn_type),    dimension(:), allocatable :: bcc              ! the connections 101
@@ -259,8 +262,8 @@ module FUSS_Advanced_Types_m
     ! bc.txt to the partition, then the rank's own (keep_own_values); n_val: its rows
     type(bc_val_type),     dimension(:), allocatable :: bcv
     integer                                          :: n_val = 0
-    ! The ghost gas-pressure stencil of the connections, bcpg(1:6, row) with the rows of bcc, filled by Fill_Ghost_p as
-    ! bcv%Tg is by the ghost fill; allocated under the Darcy closure only
+    ! The ghost gas-pressure stencil of the connections, bcpg(1:6, row) with the rows of bcc (the rank's own after
+    ! the partition, as bcc), filled by Fill_Ghost_p as bcv%Tg is by the ghost fill; allocated under the Darcy closure only
     real(R8), dimension(:,:), allocatable            :: bcpg
     ! The tr-bdf2 step only: the b-weighted halves of the face flow of the connections over the step, bcaif(1:2, row)
     ! with the rows of bcc (1 this cell's Gamma, 2 the neighbour's)

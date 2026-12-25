@@ -213,16 +213,21 @@ add_fortran_executable(table_rows_check unit/table_rows_check.f90)
 add_test(NAME TableRows COMMAND table_rows_check)
 set_tests_properties(TableRows PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
 
-# Rows of the values of the boundary records (OwnRows): after the partition a rank keeps the rows of the records it
-# works on (its blocks' records and the connections whose source block is its own), every other record gets row 0,
-# outside the table; on a list of records written by hand, as each rank of a run. OwnRowsLost: a record of the rank
-# without a row (the blocks given to the ranks twice) stops the run
+# Rows a rank keeps after the partition (OwnRows): the values of the records it works on (its blocks' records and the
+# connections whose source block is its own) and the rows of its walls and of those connections in their tables;
+# every other record gets row 0, outside the tables; on a list of records written by hand, as each rank of a run.
+# OwnRowsLost: a record of the rank without a row of values (the blocks given to the ranks twice) stops the run;
+# OwnTableRowsLost: so does a wall of the rank without a row of its table
 add_fortran_executable(own_rows_check unit/own_rows_check.f90)
 add_test(NAME OwnRows COMMAND own_rows_check)
 set_tests_properties(OwnRows PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
 add_test(NAME OwnRowsLost COMMAND own_rows_check lost)
 set_tests_properties(OwnRowsLost PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
                      PASS_REGULAR_EXPRESSION "STOP: keep_own_values: a record of this rank has no row of values"
+                     FAIL_REGULAR_EXPRESSION "OwnRows: FAIL")
+add_test(NAME OwnTableRowsLost COMMAND own_rows_check lostrow)
+set_tests_properties(OwnTableRowsLost PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "STOP: keep_own_rows: a wall or a connection of this rank has no row"
                      FAIL_REGULAR_EXPRESSION "OwnRows: FAIL")
 
 # Count of an MPI message (MessageCount): message_count multiplies the factors in 64 bits; the count is returned at

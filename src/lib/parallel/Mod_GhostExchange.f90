@@ -160,7 +160,7 @@ module FUSS_Mod_GhostExchange
 
   public :: build_ghost_schedule
   public :: build_local_bc_index
-  public :: keep_own_values
+  public :: keep_own_values, keep_own_rows
   public :: connection_source_boxes
   public :: cleanup_ghost_schedule
   public :: exchange_ghost_T_post_recv, exchange_ghost_T_pack
@@ -484,6 +484,95 @@ contains
     call move_alloc( own, domain%bcv )
     domain%n_val = n
   end subroutine keep_own_values
+
+
+  !> The rows of the walls 301-305 (domain%bcw) and of the connections 101 (domain%bcc and, on the same rows, bcpg
+  !> and bcaif) after the partition: the rows of the records this rank works on, in the order of the records, each
+  !> table from the first row it had; every other wall or connection gets row 0, outside every table. A rank works on
+  !> the walls of its own blocks, and on the connections keep_own_values names: those of its own blocks and those
+  !> whose source block is its own (it fills the ghost pressure of their row and sends it). The values a row held
+  !> come with it (the data line and the time table of a wall, the ghost chi stencil's allocation). The rows of the
+  !> chimera faces and of the ablating walls are left whole and where they are (root writes the gathered state of
+  !> every ablating wall into its row), so the rows of the four tables stay apart. Where every row is already the
+  !> rank's own nothing moves: one rank, or a second call. A wall or a connection of this rank that has lost its row
+  !> (the blocks given to other ranks after a first call) stops the run.
+  subroutine keep_own_rows(domain)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    ! Local
+    type(bc_wall_type), allocatable :: ownw(:)
+    type(bc_conn_type), allocatable :: ownc(:)
+    real(R8), allocatable :: ownpg(:,:), ownaif(:,:)
+    integer :: i, t, n(2), lo(2), r, drop
+    logical :: lost
+
+    ! the rows this rank keeps in each table, and the rows it holds of walls and connections it does not work on
+    n = 0 ; lost = .false. ; drop = 0
+    do i = 1, domain%nbound
+      select case ( domain%bc(i)%type )
+        case (301:305, 101)
+          t = table_kept( domain%bc(i) )
+          if ( t == 0 ) then
+            if ( domain%bc(i)%aux /= 0 ) drop = drop + 1
+          else
+            n(t) = n(t) + 1
+            if ( domain%bc(i)%aux == 0 ) lost = .true.
+          end if
+      end select
+    end do
+    if ( lost ) call mpi_stop_all( 'keep_own_rows: a wall or a connection of this rank has no row '// &
+                                   '(the blocks were given to the ranks twice)' )
+    if ( drop == 0 ) return
+
+    lo = [ lbound(domain%bcw, 1), lbound(domain%bcc, 1) ]
+    allocate( ownw(lo(1) : lo(1) + n(1) - 1), ownc(lo(2) : lo(2) + n(2) - 1) )
+    if ( allocated(domain%bcpg) )  allocate( ownpg(6, lo(2) : lo(2) + n(2) - 1) )
+    if ( allocated(domain%bcaif) ) allocate( ownaif(2, lo(2) : lo(2) + n(2) - 1) )
+    n = 0
+    do i = 1, domain%nbound
+      select case ( domain%bc(i)%type )
+        case (301:305, 101)
+          t = table_kept( domain%bc(i) )
+          if ( t == 0 ) then
+            domain%bc(i)%aux = 0
+            cycle
+          end if
+          r = lo(t) + n(t)
+          n(t) = n(t) + 1
+          if ( t == 1 ) then
+            ownw(r) = domain%bcw(domain%bc(i)%aux)
+          else
+            ownc(r) = domain%bcc(domain%bc(i)%aux)
+            if ( allocated(ownpg) )  ownpg(:,r)  = domain%bcpg(:,domain%bc(i)%aux)
+            if ( allocated(ownaif) ) ownaif(:,r) = domain%bcaif(:,domain%bc(i)%aux)
+          end if
+          domain%bc(i)%aux = r
+      end select
+    end do
+    call move_alloc( ownw, domain%bcw )
+    call move_alloc( ownc, domain%bcc )
+    if ( allocated(ownpg) )  call move_alloc( ownpg,  domain%bcpg )
+    if ( allocated(ownaif) ) call move_alloc( ownaif, domain%bcaif )
+
+  contains
+
+    !> The table whose row this rank keeps for a record: 1 a wall 301-305 of one of its blocks, 2 a connection 101 of
+    !> one of its blocks or with one of them as its source block, 0 any other record
+    integer function table_kept ( bc ) result ( t )
+      type(FUSS_bc_type), intent(in) :: bc
+      t = 0
+      select case ( bc%type )
+        case (301:305)
+          if ( is_local_block(bc%b) ) t = 1
+        case (101)
+          if ( is_local_block(bc%b) ) t = 2
+          if ( t == 0 ) then
+            if ( is_local_block(bc%bs) ) t = 2
+          end if
+      end select
+    end function table_kept
+  end subroutine keep_own_rows
 
 
   !> The bounding box, per block, of the source cells of the connections (101) whose receiving block lives on this
