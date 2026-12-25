@@ -7,9 +7,9 @@ Each record is a header line followed by the data line(s) of its code (none for 
 <data line>
 ```
 
-`b` is the block, `(i, j, k)` the cell (1-based) and `f` its face (1–6). Values are free format, separated by blanks or commas.
+`b` is the block, `(i, j, k)` the cell (1-based) and `f` its face (1–6). Values are free format, separated by blanks or commas. Every line is read whole: a line of a record is not continued on the next one, and a header leaves none of its six values empty. Blank lines are skipped.
 
-- The number of records must equal the number of boundary faces, $\sum_\text{blocks} 2\,(n_i n_j + n_j n_k + n_i n_k)$, or FUSS stops with `Boundary conditions number (...) is different than the one of the initial conditions (...)`.
+- The number of records must equal the number of boundary faces, $\sum_\text{blocks} 2\,(n_i n_j + n_j n_k + n_i n_k)$, or FUSS stops with `Boundary conditions number (...) is different than the one of the initial conditions (...)`. A line that cannot be read as what its record asks for stops the run with its number and the record's, for example `bc.txt line 3 (record 2): the line is not block, i, j, k, face and type: "..."`; a file that ends inside a record stops it with `bc.txt ends at line 28, before the end of record 12`.
 - Every block, face and cell index of a record is checked on every grid level: `b`, `i`, `j`, `k`, `f`; the partner `bs`, `is`, `js`, `ks`, `fs` of a connection (`101`) or of a periodic face (`201`, the record of a `101`); every donor `bD`, `iD`, `jD`, `kD` of a chimera record (`102`). A value out of range stops every rank with exit code 1, for example `bc.txt line 22 (record 11, type 101): partner block bs = 9 is outside the admissible range 1 to 2`. The partners of `103`, `307` and `104` belong to the other solver and are not checked.
 - Records are grouped by block (1, 2, ...) and, within a block, by face (1 to 6), the order ATLAS writes; the wall output relies on it.
 

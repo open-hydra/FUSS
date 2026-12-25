@@ -110,7 +110,13 @@ contains
   end subroutine Allocate_BC
 
 
-  !> bc.txt holds n records (an error message otherwise), n0 of them null faces (type 0).
+  !> bc.txt holds n records (an error message otherwise), n0 of them null faces (type 0). The lines are taken as
+  !> Read_BCfile takes them, so that the two readings give the same lines to the same records: the next line that is not
+  !> blank (Next_Line), a header read from its line as six integers, then the lines its code asks for (one; for a
+  !> chimera face its two numbers of donors, then one line per donor). Where this reading cannot go on (a header that
+  !> does not read so or leaves its code empty, numbers of donors that do not read, the end of the file inside a record)
+  !> it stops counting: if that record is one of the n, Read_BCfile stops on the same line, with its number and the
+  !> record's, and the message is left to it.
   function Check_BC (n, level, n0) result(ios)
     use FUSS_Config_Types_m, only: obj_io_bc
     use FUSS_Global_m,       only: FUSS_phase_prefix
@@ -119,8 +125,10 @@ contains
     integer, intent(in)  :: n, level
     integer, intent(out) :: n0
     integer              :: ios
-    integer              :: di(5), ti, unitfile, n_proof
-    integer              :: c, ci, cii
+    integer              :: di(5), ti, unitfile, nrec, nline
+    integer              :: c, nd(2)
+    logical              :: cut                      ! the reading stopped inside the record after the nrec counted
+    character(len=:), allocatable :: pline           ! a line of the file, read whole
 
     ios = 0
     rec_other = 0
@@ -137,36 +145,47 @@ contains
       return
     endif
 
-    ! Check BC file consistency
-    ios = 0; n_proof = -1
-    do while (ios==0)
-      read( unitfile,*,iostat=ios ) di(1), di(2), di(3), di(4), di(5), ti
-      if ( ios == 0 ) call Note_Code ( n_proof + 2, ti )
-      if ( ios == 0 ) then
-        if ( ti == 0 ) n0 = n0 + 1
-      endif
+    ! Count the records and the null faces
+    nrec = 0 ; nline = 0 ; cut = .false.
+    do
+      call Next_Line ( unitfile, pline, ios, nline )
+      if ( ios /= 0 ) exit                             ! the end of the file, after nrec records
+      ti = IEMPTY
+      read( pline,*,iostat=ios ) di(1), di(2), di(3), di(4), di(5), ti
+      cut = ios /= 0 .or. ti == IEMPTY                 ! a code left empty would be read as a record without lines
+      if ( cut ) exit
       select case(ti)
       case(101,201,301,302,303,304,305,306,307,103)
-        read( unitfile,*,iostat=ios )
+        call Next_Line ( unitfile, pline, ios, nline )
+        cut = ios /= 0
       case(102,104)
-        read( unitfile,*,iostat=ios ) ci, cii
-        do c = 1, ci+cii
-          read( unitfile,*,iostat=ios )
-        enddo
+        nd = 0
+        call Next_Line ( unitfile, pline, ios, nline )
+        if ( ios == 0 ) read( pline,*,iostat=ios ) nd(1), nd(2)
+        cut = ios /= 0
+        if ( .not. cut ) then
+          do c = 1, nd(1) + nd(2)
+            call Next_Line ( unitfile, pline, ios, nline )
+            cut = ios /= 0
+            if ( cut ) exit
+          enddo
+        endif
       end select
-      n_proof = n_proof + 1
+      if ( cut ) exit
+      nrec = nrec + 1
+      call Note_Code ( nrec, ti )
+      if ( ti == 0 ) n0 = n0 + 1
     enddo
-
-    if (n_proof /= n) then
-      obj_io_bc%error_message = '[ERROR] Boundary conditions number ('//str(.true.,n_proof)//') is different than the one of the initial conditions ('//str(.true.,n)//')'
-      obj_io_bc%error_message = trim(obj_io_bc%error_message)//Code_Hint ( n + 1 )
-      close(unitfile)
-      return
-    endif
-
-    ! Validation passed: reset ios (non-zero from EOF) to signal success
-    ios = 0
     close(unitfile)
+
+    ! n records (what follows them and is no record is not read): or fewer and the next one cut short, where
+    ! Read_BCfile stops with the line
+    ios = 0
+    if ( nrec == n .or. ( cut .and. nrec < n ) ) return
+    obj_io_bc%error_message = '[ERROR] Boundary conditions number ('//str(.true.,nrec)// &
+      ') is different than the one of the initial conditions ('//str(.true.,n)//')'
+    obj_io_bc%error_message = trim(obj_io_bc%error_message)//Code_Hint ( n + 1 )
+    ios = 1
 
   end function Check_BC
 
@@ -235,8 +254,8 @@ contains
     ! list-directed read does), then as its values; a line that is short or holds a value that is not a number stops
     ! every rank (BC_Line_Error: every rank reads the same file)
     ! i is the number of the record in the file (the messages); a record is stored at bc(ist), a null face at nul(inl),
-    ! whose sizes the first reading counted (Check_BC; a line it reads otherwise stops the run here, at or before the
-    ! first record where the two readings part, so neither array is overrun)
+    ! whose sizes the first reading counted (Check_BC), taking the same lines for the same records: a record or a null
+    ! face beyond its count (the file changed between the two readings) stops the run before it is stored (BC_Count_Error)
     nline = 0
     ist = 0
     inl = 0
@@ -244,7 +263,10 @@ contains
 
       ! First line is equal for every BC type
       call Next_Line ( unitfile, pline, ios, nline )
+      rb = IEMPTY ; ri = IEMPTY ; rj = IEMPTY ; rk = IEMPTY ; rf = IEMPTY ; rt = IEMPTY
       if ( ios == 0 ) read( pline,*,iostat=ios ) rb, ri, rj, rk, rf, rt
+      ! a value left empty (two commas, a slash) would keep what the record before held: not a header
+      if ( ios == 0 .and. any( [ rb, ri, rj, rk, rf, rt ] == IEMPTY ) ) ios = 1
       if ( ios /= 0 ) call BC_Line_Error ( i, -1, nline, pline )
       call Note_Code ( i, rt )
 
@@ -258,10 +280,12 @@ contains
 
       ! A null face (type 0): its block, cell and face, apart from the records (it has no second line)
       if ( rt == 0 ) then
+        if ( inl == size(nul) ) call BC_Count_Error ( i, nline, .true., size(nul) )
         inl = inl + 1
         nul(inl) = bc_null_type ( rb, ri, rj, rk, rf )
         cycle
       endif
+      if ( ist == size(bc) ) call BC_Count_Error ( i, nline, .false., size(bc) )
       ist = ist + 1
       bc(ist)%b = rb ; bc(ist)%i = ri ; bc(ist)%j = rj ; bc(ist)%k = rk ; bc(ist)%f = rf ; bc(ist)%type = rt
       bc(ist)%rec = i
@@ -683,6 +707,32 @@ contains
     call mpi_stop_all ( trim(head)//': "'//trim(line(1:min(len(line),200)))//'"'//Code_Hint ( n ) )
 
   end subroutine BC_Line_Error
+
+
+  !─────────────────────────────────────────────────────────────────────────────
+  ! BC_Count_Error: stop the run on record n, line nline of the boundary file, which is one more of its kind (a null
+  !   face, or a record of a type other than 0) than the nmax that the first reading of the file counted (Check_BC) and
+  !   that its array holds: stored, it would be written past the end of that array. The two readings take the same
+  !   lines for the same records, so the file changed between them. A rank finds this alone (the file can then differ
+  !   between the ranks): the stop of one rank, not the collective stop of the other errors of the file.
+  subroutine BC_Count_Error ( n, nline, null, nmax )
+    use IR_Precision, only: str
+    use FUSS_Mod_MPI, only: mpi_abort_all
+    implicit none
+    integer, intent(in) :: n, nline, nmax
+    logical, intent(in) :: null
+    ! Local
+    character(len=:), allocatable :: what
+
+    if ( null ) then
+      what = 'one null face (type 0) more than the '//trim(str(.true.,nmax))
+    else
+      what = 'one record more than the '//trim(str(.true.,nmax))//' of a type other than 0'
+    end if
+    call mpi_abort_all ( '[ERROR] '//trim(bc_name)//' line '//trim(str(.true.,nline))//' (record '//trim(str(.true.,n))// &
+      '): '//what//' counted at the first reading of the file: the file changed between its two readings' )
+
+  end subroutine BC_Count_Error
 
 
   !─────────────────────────────────────────────────────────────────────────────

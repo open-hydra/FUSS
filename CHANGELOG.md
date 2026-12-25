@@ -38,6 +38,11 @@ Where this branch behaves differently from upstream:
 
 - An unknown key in a FUSS section of `input.ini` stops the run:
   `[ERROR] unknown option in input.ini: [<section>] <key>`.
+- `bc.txt` is read line by line both when its records are counted and when they are stored: a blank line is skipped
+  wherever it stands (upstream stops with the count of the records when it stands before the partner line of a
+  connection or a donor line of a chimera face), a header that leaves one of its six values empty stops the run at its
+  line, and a file that ends inside a record stops it with its last line and the record, where upstream gives the
+  count of the records.
 - Under pyrolysis a face takes the mean of the two cells' conductivities `k_s` within one material and the two half
   cells in series between two materials, inside a block and at a block connection alike; the cell step stays, and
   it is stable up to the nominal `vnn` limits at a material jump. Test `pyrolysis_two_layer`: second order against

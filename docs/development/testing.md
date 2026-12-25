@@ -126,7 +126,7 @@ The tests of `test/input-io/` run scripts on copies of the cases. Each prints on
 |---|---|---|
 | `InputChecks` | `fast` | values out of their rule or unreadable, a probe out of range, a gap in the probe numbers, a missing or empty `input.ini`: exit code 1 with the key and value |
 | `RuntimeInput` | `fast` | `input.ini` changed during the run: `ini-error = warn` gives one warning and an unchanged history; `stop` gives exit code 1 |
-| `ExitCodes` | `fast` | errors in `bc.txt`, time tables, probes, FAS settings, the initial condition, `properties.dat`, a NaN wall temperature, a restart without a solution: exit code 1, the message, no solution |
+| `ExitCodes` | `fast` | errors in `bc.txt`, time tables, probes, FAS settings, the initial condition, `properties.dat`, a NaN wall temperature, a restart without a solution: exit code 1, the message, no solution; blank lines in `bc.txt` change no output file; a `bc.txt` that changes between its two readings (a named pipe) stops the run before a record is stored past its array |
 | `Restart` | `fast` | a run split in two writes the files of the run in one go (Tecplot ASCII and `vtk raw`, multigrid, FAS, probes, numbered solutions); restarts without counters; a transient run from a steady solution |
 | `RestartBinary` | `fast`, needs TecIO | the same split with `.szplt` |
 | `DecompositionMap` | `fast` | a map with every block on rank 0 equals the run without a map; every error of the map stops the run |
