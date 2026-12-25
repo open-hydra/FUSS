@@ -46,6 +46,20 @@ module FUSS_Mod_GhostExchange
     integer :: di, dj, dk       !< Precomputed guide(face,:)
   end type face_group_type
 
+  !> The halo of one field-list row: gc layers of ncomp values per
+  !> entry of the schedule's lists, one persistent send and receive per rank group, tagged
+  !> with the row's own constant (TAG_T, TAG_CHI, TAG_P_PG; set by init_halo_field). Every
+  !> exchanged field travels this one path; the row's code names its array to
+  !> Field_Cell_Get / Field_Cell_Set.
+  type :: halo_field_type
+    integer :: code = 0, ncomp = 0, tag = -1
+    logical :: init = .false.
+    real(R8), allocatable :: send_buf(:)     !< (ncomp * gc * n_send)
+    real(R8), allocatable :: recv_buf(:)     !< (ncomp * gc * n_recv)
+    integer,  allocatable :: send_req(:)     !< (n_send_ranks), persistent
+    integer,  allocatable :: recv_req(:)     !< (n_recv_ranks), persistent
+  end type halo_field_type
+
   !> Communication schedule: entries grouped by remote rank for aggregated messaging
   type :: ghost_schedule_type
     integer :: n_send = 0, n_recv = 0
@@ -67,7 +81,8 @@ module FUSS_Mod_GhostExchange
     integer :: n_recv_faces = 0
     type(face_group_type), allocatable :: recv_faces(:)
 
-    ! Pre-allocated MPI buffers (one contiguous buffer per rank group)
+    ! Pre-allocated MPI buffers (one contiguous buffer per rank group); the T halo
+    ! itself travels in halo(:), these carry R (IRS) and the one-shot matID
     real(R8), allocatable :: T_send_buf(:)   !< (gc * n_send)
     real(R8), allocatable :: T_recv_buf(:)   !< (gc * n_recv)
     real(R8), allocatable :: Tg_send_buf(:)  !< (4  * n_send)
@@ -75,13 +90,13 @@ module FUSS_Mod_GhostExchange
     integer, allocatable  :: send_req(:)     !< (n_send_ranks)
     integer, allocatable  :: recv_req(:)     !< (n_recv_ranks)
     integer, allocatable  :: mpi_stat(:,:)   !< (MPI_STATUS_SIZE, max(n_send_ranks, n_recv_ranks))
-    ! Persistent MPI requests for T exchange (initialized once, started each step)
-    integer, allocatable  :: T_send_req_pers(:)  !< (n_send_ranks)
-    integer, allocatable  :: T_recv_req_pers(:)  !< (n_recv_ranks)
+    ! Persistent MPI requests for R exchange (initialized once, started each step)
     integer, allocatable  :: R_send_req_pers(:)  !< (n_send_ranks)
     integer, allocatable  :: R_recv_req_pers(:)  !< (n_recv_ranks)
-    logical :: persistent_T_init = .false.
     logical :: persistent_R_init = .false.
+
+    ! The halo of every field-list row with exchange and has_ghost (T, chi, p_pg), by row
+    type(halo_field_type), allocatable :: halo(:)
 
     ! Chimera (type 102) donor-cell exchange: entries, per-rank groups, buffers
     integer :: n_chim_send = 0, n_chim_recv = 0
@@ -111,25 +126,58 @@ module FUSS_Mod_GhostExchange
   ! in increasing block order, and the messages between two ranks with one tag are
   ! matched in the order they were started (MPI 4.1, Sec. 3.7.4), so the k-th
   ! receive from a rank takes the k-th block that rank sends. All are below 32767,
-  ! the least MPI_TAG_UB the MPI standard allows. TAG_FC is reserved for the
-  ! exchange of the shared connection flux (not used yet).
+  ! the least MPI_TAG_UB the MPI standard allows. TAG_FC carries the shares of the
+  ! connection fluxes to the partner's rank (exchange_Fc_field, one flux per face).
   integer, parameter :: TAG_T = 0, TAG_TG = 1, TAG_CHIMERA = 2, TAG_R = 3, TAG_FC = 4, TAG_MATID = 6
   integer, parameter, public :: TAG_IO = 5
+  ! The exchanges of the pyrolysis, the Darcy pressure and the moving mesh, one
+  ! constant each, on the same rules: the halos of chi and p_pg (TAG_T is
+  ! the halo of T), the gas-pressure stencil pg(3:6) (TAG_TG is Tg(3:6)), the Darcy
+  ! entry values Gamma and h_g Gamma (Mod_Darcy), the gathers of the nodes and of the
+  ! field-list rows to root and the node planes between ranks. A gather posts one message
+  ! per block in increasing block order on both sides; exchange_node_planes posts its
+  ! transfers in the order of a list every rank builds alike: so one tag per exchange
+  ! matches the k-th receive from a rank with the k-th message that rank sends. Mod_MPI
+  ! holds TAG_BLOCK_GATHER = 15 and TAG_SEGMENT_GATHER = 16 (its block gathers) and
+  ! TAG_IC_SCATTER = 17 (the initial field from root to the ranks at set-up; Mod_MPI
+  ! comes first in the dependency order). Every value is distinct and below 7001 (hydra-MF's
+  ! own tags, 7001-7008, share MPI_COMM_WORLD).
+  integer, parameter :: TAG_CHI = 7, TAG_P_PG = 8, TAG_PG = 9
+  integer, parameter :: TAG_DARCY_GAM = 10, TAG_DARCY_G = 11
+  integer, parameter :: TAG_NODE_GATHER = 12, TAG_NODE_PLANE = 13, TAG_FIELD_GATHER = 14
 
   public :: allocate_exchange_schedules, set_active_mg_level
 
+  ! Node planes of the block connections between two ranks, built at the first
+  ! exchange: transfer t sends the planes 0..gc of face np_face(t) of block np_block(t) from that
+  ! block's rank to rank np_to(t)
+  logical :: np_built = .false.
+  integer :: np_n = 0
+  integer, allocatable :: np_block(:), np_face(:), np_to(:)
+
+  ! the field-list row of T, set with the halos
+  integer :: fl_T = 0
+
   public :: build_ghost_schedule
   public :: build_local_bc_index
+  public :: keep_own_values, keep_own_rows
+  public :: connection_source_boxes
   public :: cleanup_ghost_schedule
   public :: exchange_ghost_T_post_recv, exchange_ghost_T_pack
   public :: exchange_ghost_T_post_send, exchange_ghost_T_wait_unpack
   public :: exchange_ghost_T_wait_send
+  public :: exchange_ghost_post_recv, exchange_ghost_pack, exchange_ghost_post_send
+  public :: exchange_ghost_wait_unpack, exchange_ghost_wait_send
   public :: exchange_ghost_R
-  public :: exchange_ghost_Tg
+  public :: exchange_ghost_Tg, exchange_ghost_pg
+  public :: entry_send_count, entry_recv_count, entry_send_cell, entry_recv_cell, exchange_entry_values
+  public :: TAG_DARCY_GAM, TAG_DARCY_G
   public :: exchange_ghost_chimera_post_recv, exchange_ghost_chimera_pack
   public :: exchange_ghost_chimera_post_send, exchange_ghost_chimera_wait_recv
   public :: exchange_ghost_chimera_unpack, exchange_ghost_chimera_wait_send
   public :: gather_T_to_root, gather_matID_to_root, gather_qvol_to_root
+  public :: gather_node_to_root, exchange_node_planes
+  public :: gather_field_to_root
   public :: gather_diagnostic_to_root
   public :: mpi_io_barrier
   public :: Ghost_Interrank
@@ -152,7 +200,8 @@ contains
 
     if (.not. allocated(ghost_scheds)) call allocate_exchange_schedules(lev)
     if (lev < 1 .or. lev > size(ghost_scheds)) then
-      error stop 'set_active_mg_level: level outside allocated exchange schedules'
+      write(*,'(A)') ' [ERROR] set_active_mg_level: level outside allocated exchange schedules'
+      error stop 1
     end if
     ghost_sched => ghost_scheds(lev)
   end subroutine set_active_mg_level
@@ -272,8 +321,8 @@ contains
       end block
     end if
 
-    ! Initialize persistent MPI requests for T and R exchanges
-    call init_persistent_T_requests()
+    ! Persistent MPI requests: the halo of every exchanged field (T first), then R
+    call init_halo_fields()
     call init_persistent_R_requests()
 
     ! One-shot exchange of matID (static field) so ghost cells have correct material IDs
@@ -372,7 +421,194 @@ contains
       domain%local_bf_idx(next(b,f)) = i
       next(b,f) = next(b,f) + 1
     end do
+
+    ! The null faces (type 0, domain%nul) of the blocks of this rank, in file order: the ghost fills mirror their cells
+    n = 0
+    do i = 1, domain%n_nul
+      if (is_local_block(domain%nul(i)%b)) n = n + 1
+    end do
+    domain%n_local_nul = n
+    if (allocated(domain%local_nul_idx)) deallocate(domain%local_nul_idx)
+    allocate(domain%local_nul_idx(n))
+    n = 0
+    do i = 1, domain%n_nul
+      if (is_local_block(domain%nul(i)%b)) then
+        n = n + 1
+        domain%local_nul_idx(n) = i
+      end if
+    end do
   end subroutine build_local_bc_index
+
+
+  !> The values of the records (domain%bcv, the row bc%val) after the partition: the rows of the records this rank
+  !> works on, in the order of the records, and row 0, outside the table, for every other record. A rank works on the
+  !> records of its own blocks (local_bc_idx) and on the connections (101) whose source block is its own
+  !> (local_bs_idx: it fills their ghost stencil and sends it, and the record computing the face leaves the other
+  !> cell's share of the flux there). The values a row held come with it (the wall temperature a restart gave an
+  !> ablating face). Where every row is already the rank's own nothing moves: one rank, or a second call. A record of
+  !> this rank that has lost its row (the blocks given to other ranks after a first call) stops every rank: only a rank
+  !> that gained a block can find one, so every rank takes part in the stop (mpi_stop_if_any), before any return.
+  subroutine keep_own_values(domain)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    ! Local
+    type(bc_val_type), allocatable :: own(:)
+    integer :: i, n
+    logical :: mine, lost
+    character(len=160) :: detail
+
+    n = 0 ; lost = .false. ; detail = ''
+    do i = 1, domain%nbound
+      mine = is_local_block(domain%bc(i)%b)
+      if ( .not. mine .and. domain%bc(i)%type == 101 ) mine = is_local_block(domain%bc(i)%bs)
+      if ( .not. mine ) cycle
+      n = n + 1
+      if ( domain%bc(i)%val == 0 .and. .not. lost ) then
+        lost = .true.
+        write(detail,'(A,3(I0,A))') ' [ERROR] keep_own_values: bc.txt record ', domain%bc(i)%rec, ' (type ', &
+          domain%bc(i)%type, ', block ', domain%bc(i)%b, ') has no row of values'
+      end if
+    end do
+    call mpi_stop_if_any( lost, 'keep_own_values: a record of this rank has no row of values '// &
+                                '(the blocks were given to the ranks twice)', detail )
+    if ( n == domain%n_val ) return
+
+    allocate( own(n) )
+    n = 0
+    do i = 1, domain%nbound
+      mine = is_local_block(domain%bc(i)%b)
+      if ( .not. mine .and. domain%bc(i)%type == 101 ) mine = is_local_block(domain%bc(i)%bs)
+      if ( mine ) then
+        n = n + 1
+        own(n) = domain%bcv(domain%bc(i)%val)
+        domain%bc(i)%val = n
+      else
+        domain%bc(i)%val = 0
+      end if
+    end do
+    call move_alloc( own, domain%bcv )
+    domain%n_val = n
+  end subroutine keep_own_values
+
+
+  !> The rows of the walls 301-305 (domain%bcw) and of the connections 101 (domain%bcc and, on the same rows, bcpg
+  !> and bcaif) after the partition: the rows of the records this rank works on, in the order of the records, each
+  !> table from the first row it had; every other wall or connection gets row 0, outside every table. A rank works on
+  !> the walls of its own blocks, and on the connections keep_own_values names: those of its own blocks and those
+  !> whose source block is its own (it fills the ghost pressure of their row and sends it). The values a row held
+  !> come with it (the data line and the time table of a wall, the ghost chi stencil's allocation). The rows of the
+  !> chimera faces and of the ablating walls are left whole and where they are (root writes the gathered state of
+  !> every ablating wall into its row), so the rows of the four tables stay apart. Where every row is already the
+  !> rank's own nothing moves: one rank, or a second call. A wall or a connection of this rank that has lost its row
+  !> (the blocks given to other ranks after a first call) stops every rank, as in keep_own_values.
+  subroutine keep_own_rows(domain)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    ! Local
+    type(bc_wall_type), allocatable :: ownw(:)
+    type(bc_conn_type), allocatable :: ownc(:)
+    real(R8), allocatable :: ownpg(:,:), ownaif(:,:)
+    integer :: i, t, n(2), lo(2), r, drop
+    logical :: lost
+    character(len=160) :: detail
+
+    ! the rows this rank keeps in each table, and the rows it holds of walls and connections it does not work on
+    n = 0 ; lost = .false. ; drop = 0 ; detail = ''
+    do i = 1, domain%nbound
+      select case ( domain%bc(i)%type )
+        case (301:305, 101)
+          t = table_kept( domain%bc(i) )
+          if ( t == 0 ) then
+            if ( domain%bc(i)%aux /= 0 ) drop = drop + 1
+          else
+            n(t) = n(t) + 1
+            if ( domain%bc(i)%aux == 0 .and. .not. lost ) then
+              lost = .true.
+              write(detail,'(A,3(I0,A))') ' [ERROR] keep_own_rows: bc.txt record ', domain%bc(i)%rec, ' (type ', &
+                domain%bc(i)%type, ', block ', domain%bc(i)%b, ') has no row of its table'
+            end if
+          end if
+      end select
+    end do
+    call mpi_stop_if_any( lost, 'keep_own_rows: a wall or a connection of this rank has no row '// &
+                                '(the blocks were given to the ranks twice)', detail )
+    if ( drop == 0 ) return
+
+    lo = [ lbound(domain%bcw, 1), lbound(domain%bcc, 1) ]
+    allocate( ownw(lo(1) : lo(1) + n(1) - 1), ownc(lo(2) : lo(2) + n(2) - 1) )
+    if ( allocated(domain%bcpg) )  allocate( ownpg(6, lo(2) : lo(2) + n(2) - 1) )
+    if ( allocated(domain%bcaif) ) allocate( ownaif(2, lo(2) : lo(2) + n(2) - 1) )
+    n = 0
+    do i = 1, domain%nbound
+      select case ( domain%bc(i)%type )
+        case (301:305, 101)
+          t = table_kept( domain%bc(i) )
+          if ( t == 0 ) then
+            domain%bc(i)%aux = 0
+            cycle
+          end if
+          r = lo(t) + n(t)
+          n(t) = n(t) + 1
+          if ( t == 1 ) then
+            ownw(r) = domain%bcw(domain%bc(i)%aux)
+          else
+            ownc(r) = domain%bcc(domain%bc(i)%aux)
+            if ( allocated(ownpg) )  ownpg(:,r)  = domain%bcpg(:,domain%bc(i)%aux)
+            if ( allocated(ownaif) ) ownaif(:,r) = domain%bcaif(:,domain%bc(i)%aux)
+          end if
+          domain%bc(i)%aux = r
+      end select
+    end do
+    call move_alloc( ownw, domain%bcw )
+    call move_alloc( ownc, domain%bcc )
+    if ( allocated(ownpg) )  call move_alloc( ownpg,  domain%bcpg )
+    if ( allocated(ownaif) ) call move_alloc( ownaif, domain%bcaif )
+
+  contains
+
+    !> The table whose row this rank keeps for a record: 1 a wall 301-305 of one of its blocks, 2 a connection 101 of
+    !> one of its blocks or with one of them as its source block, 0 any other record
+    integer function table_kept ( bc ) result ( t )
+      type(FUSS_bc_type), intent(in) :: bc
+      t = 0
+      select case ( bc%type )
+        case (301:305)
+          if ( is_local_block(bc%b) ) t = 1
+        case (101)
+          if ( is_local_block(bc%b) ) t = 2
+          if ( t == 0 ) then
+            if ( is_local_block(bc%bs) ) t = 2
+          end if
+      end select
+    end function table_kept
+  end subroutine keep_own_rows
+
+
+  !> The bounding box, per block, of the source cells of the connections (101) whose receiving block lives on this
+  !> rank and whose source block does not: the cells of the recv entries of build_ghost_schedule, where the Darcy
+  !> halos write the source block's values and the connection rows read them. lo(:,b) > hi(:,b): no such cell.
+  subroutine connection_source_boxes(domain, lo, hi)
+    use FUSS_Advanced_Types_m
+
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    integer, intent(out) :: lo(3, domain%nb), hi(3, domain%nb)
+    ! Local
+    integer :: i, bs, c(3)
+
+    lo = huge(1); hi = -huge(1)
+    do i = 1, domain%nbound
+      if (domain%bc(i)%type /= 101) cycle
+      if (.not. is_local_block(domain%bc(i)%b)) cycle
+      bs = domain%bc(i)%bs
+      if (is_local_block(bs)) cycle
+      c = [domain%bc(i)%is, domain%bc(i)%js, domain%bc(i)%ks]
+      lo(:,bs) = min(lo(:,bs), c)
+      hi(:,bs) = max(hi(:,bs), c)
+    end do
+  end subroutine connection_source_boxes
 
 
   !> Free persistent MPI requests and deallocate schedule arrays.
@@ -392,48 +628,92 @@ contains
 
 
 #ifdef USE_MPI
-  !> Initialize persistent MPI requests for T field exchange.
-  !> Called once from build_ghost_schedule. Uses MPI_SEND_INIT/RECV_INIT.
-  subroutine init_persistent_T_requests()
+  !> The halos of the active schedule: one per field-list row with
+  !> exchange and has_ghost (T always; chi with pyrolysis, p_pg under type 2), each with
+  !> its buffers and persistent requests. Called once per level from build_ghost_schedule.
+  !> A row without an accessor code stops the setup: it would be exchanged by no one.
+  subroutine init_halo_fields()
+    use FUSS_Field_List_m, only: Field_List_Count, Field_List_Get, Field_List_Lookup, field_entry_t
+    implicit none
+    integer :: fl
+    type(field_entry_t) :: e
+
+    fl_T = Field_List_Lookup('T')
+    if (allocated(ghost_sched%halo)) deallocate(ghost_sched%halo)
+    allocate(ghost_sched%halo(Field_List_Count()))
+
+    do fl = 1, Field_List_Count()
+      e = Field_List_Get(fl)
+      if (.not. (e%exchange .and. e%has_ghost)) cycle
+      if (e%code == 0) then
+        write(*,'(A)') ' [ERROR] init_halo_fields: no accessor code for the exchanged field '//trim(e%name)
+        call mpi_stop_all('halo exchange set-up error (see above)')
+      end if
+      call init_halo_field(ghost_sched%halo(fl), e%code, e%ncomp)
+    end do
+  end subroutine init_halo_fields
+
+
+  !> Buffers and persistent requests of one field's halo (MPI_SEND_INIT / MPI_RECV_INIT).
+  subroutine init_halo_field(h, code, ncomp)
     use FUSS_Global_m, only: gc
+    use FUSS_Field_List_m, only: FLD_T, FLD_CHI, FLD_P_PG
     use mpi
 
     implicit none
+    type(halo_field_type), intent(inout) :: h
+    integer, intent(in) :: code, ncomp
     integer :: r, ierr, tag, buf_pos, entry_size
 
-    entry_size = gc
+    h%code = code
+    h%ncomp = ncomp
+    select case (code)
+      case (FLD_T);    h%tag = TAG_T
+      case (FLD_CHI);  h%tag = TAG_CHI
+      case (FLD_P_PG); h%tag = TAG_P_PG
+      case default
+        write(*,'(A,I0)') ' [ERROR] init_halo_field: no MPI tag for the exchanged field of code ', code
+        call mpi_stop_all('halo exchange set-up error (see above)')
+    end select
+    entry_size = ncomp * gc
 
+    ! A field without components (chi when no material has a reaction) carries nothing: it gets no buffers and
+    ! no requests, and every call on its halo returns at once, as on a rank without a neighbour (ncomp is the
+    ! same on every rank, so no rank posts a message for it)
+    if (entry_size == 0) return
     if (ghost_sched%n_send == 0 .and. ghost_sched%n_recv == 0) return
 
-    allocate(ghost_sched%T_recv_req_pers(max(ghost_sched%n_recv_ranks, 1)))
-    allocate(ghost_sched%T_send_req_pers(max(ghost_sched%n_send_ranks, 1)))
+    allocate(h%send_buf(entry_size * max(ghost_sched%n_send, 1)))
+    allocate(h%recv_buf(entry_size * max(ghost_sched%n_recv, 1)))
+    allocate(h%recv_req(max(ghost_sched%n_recv_ranks, 1)))
+    allocate(h%send_req(max(ghost_sched%n_send_ranks, 1)))
 
     ! Initialize persistent receives
     do r = 1, ghost_sched%n_recv_ranks
       buf_pos = (ghost_sched%recv_groups(r)%offset - 1) * entry_size + 1
-      tag = TAG_T
-      call MPI_RECV_INIT(ghost_sched%T_recv_buf(buf_pos), &
+      tag = h%tag
+      call MPI_RECV_INIT(h%recv_buf(buf_pos), &
                          ghost_sched%recv_groups(r)%count * entry_size, &
                          MPI_DOUBLE_PRECISION, &
                          ghost_sched%recv_groups(r)%rank, tag, &
-                         MPI_COMM_WORLD, ghost_sched%T_recv_req_pers(r), ierr)
+                         MPI_COMM_WORLD, h%recv_req(r), ierr)
       call check_mpi_error(ierr)
     end do
 
     ! Initialize persistent sends
     do r = 1, ghost_sched%n_send_ranks
       buf_pos = (ghost_sched%send_groups(r)%offset - 1) * entry_size + 1
-      tag = TAG_T
-      call MPI_SEND_INIT(ghost_sched%T_send_buf(buf_pos), &
+      tag = h%tag
+      call MPI_SEND_INIT(h%send_buf(buf_pos), &
                          ghost_sched%send_groups(r)%count * entry_size, &
                          MPI_DOUBLE_PRECISION, &
                          ghost_sched%send_groups(r)%rank, tag, &
-                         MPI_COMM_WORLD, ghost_sched%T_send_req_pers(r), ierr)
+                         MPI_COMM_WORLD, h%send_req(r), ierr)
       call check_mpi_error(ierr)
     end do
 
-    ghost_sched%persistent_T_init = .true.
-  end subroutine init_persistent_T_requests
+    h%init = .true.
+  end subroutine init_halo_field
 
 
   !> Initialize persistent MPI requests for R field exchange.
@@ -484,16 +764,19 @@ contains
   subroutine cleanup_persistent_requests()
     use mpi
     implicit none
-    integer :: ierr, r
+    integer :: ierr, r, fl
 
-    if (ghost_sched%persistent_T_init) then
-      do r = 1, ghost_sched%n_send_ranks
-        call MPI_REQUEST_FREE(ghost_sched%T_send_req_pers(r), ierr)
+    if (allocated(ghost_sched%halo)) then
+      do fl = 1, size(ghost_sched%halo)
+        if (.not. ghost_sched%halo(fl)%init) cycle
+        do r = 1, ghost_sched%n_send_ranks
+          call MPI_REQUEST_FREE(ghost_sched%halo(fl)%send_req(r), ierr)
+        end do
+        do r = 1, ghost_sched%n_recv_ranks
+          call MPI_REQUEST_FREE(ghost_sched%halo(fl)%recv_req(r), ierr)
+        end do
+        ghost_sched%halo(fl)%init = .false.
       end do
-      do r = 1, ghost_sched%n_recv_ranks
-        call MPI_REQUEST_FREE(ghost_sched%T_recv_req_pers(r), ierr)
-      end do
-      ghost_sched%persistent_T_init = .false.
     end if
 
     if (ghost_sched%persistent_R_init) then
@@ -520,7 +803,11 @@ contains
     do i = 2, n
       tmp = list(i)
       j = i - 1
-      do while (j >= 1 .and. list(j)%remote_rank > tmp%remote_rank)
+      ! the index test in a statement of its own: Fortran may evaluate both operands of .and., so a joined test
+      ! would read list(0)
+      do
+        if (j < 1) exit
+        if (list(j)%remote_rank <= tmp%remote_rank) exit
         list(j+1) = list(j)
         j = j - 1
       end do
@@ -691,10 +978,10 @@ contains
     ns = 0; nr = 0
     do i = 1, domain%nbound
       if (domain%bc(i)%type /= 102) cycle
-      if (.not. allocated(domain%bc(i)%donorID)) cycle
+      if (.not. allocated(domain%bch(domain%bc(i)%aux)%donorID)) cycle
       bm = domain%bc(i)%b
-      do c = 1, sum(domain%bc(i)%ni)
-        bs = domain%bc(i)%donorID(c,1)
+      do c = 1, sum(domain%bch(domain%bc(i)%aux)%ni)
+        bs = domain%bch(domain%bc(i)%aux)%donorID(c,1)
         if (is_local_block(bm) .and. (.not. is_local_block(bs))) nr = nr + 1
         if (is_local_block(bs) .and. (.not. is_local_block(bm))) ns = ns + 1
       end do
@@ -716,25 +1003,25 @@ contains
     ns = 0; nr = 0
     do i = 1, domain%nbound
       if (domain%bc(i)%type /= 102) cycle
-      if (.not. allocated(domain%bc(i)%donorID)) cycle
+      if (.not. allocated(domain%bch(domain%bc(i)%aux)%donorID)) cycle
       bm = domain%bc(i)%b
-      do c = 1, sum(domain%bc(i)%ni)
-        bs = domain%bc(i)%donorID(c,1)
+      do c = 1, sum(domain%bch(domain%bc(i)%aux)%ni)
+        bs = domain%bch(domain%bc(i)%aux)%donorID(c,1)
         if (is_local_block(bm) .and. (.not. is_local_block(bs))) then
           nr = nr + 1
           ghost_sched%chim_recv_list(nr)%remote_rank = block_owner(bs)
           ghost_sched%chim_recv_list(nr)%bs = bs
-          ghost_sched%chim_recv_list(nr)%is = domain%bc(i)%donorID(c,2)
-          ghost_sched%chim_recv_list(nr)%js = domain%bc(i)%donorID(c,3)
-          ghost_sched%chim_recv_list(nr)%ks = domain%bc(i)%donorID(c,4)
+          ghost_sched%chim_recv_list(nr)%is = domain%bch(domain%bc(i)%aux)%donorID(c,2)
+          ghost_sched%chim_recv_list(nr)%js = domain%bch(domain%bc(i)%aux)%donorID(c,3)
+          ghost_sched%chim_recv_list(nr)%ks = domain%bch(domain%bc(i)%aux)%donorID(c,4)
         end if
         if (is_local_block(bs) .and. (.not. is_local_block(bm))) then
           ns = ns + 1
           ghost_sched%chim_send_list(ns)%remote_rank = block_owner(bm)
           ghost_sched%chim_send_list(ns)%bs = bs
-          ghost_sched%chim_send_list(ns)%is = domain%bc(i)%donorID(c,2)
-          ghost_sched%chim_send_list(ns)%js = domain%bc(i)%donorID(c,3)
-          ghost_sched%chim_send_list(ns)%ks = domain%bc(i)%donorID(c,4)
+          ghost_sched%chim_send_list(ns)%is = domain%bch(domain%bc(i)%aux)%donorID(c,2)
+          ghost_sched%chim_send_list(ns)%js = domain%bch(domain%bc(i)%aux)%donorID(c,3)
+          ghost_sched%chim_send_list(ns)%ks = domain%bch(domain%bc(i)%aux)%donorID(c,4)
         end if
       end do
     end do
@@ -878,29 +1165,96 @@ contains
 #endif
 
 
-  !> Post persistent T receives. Call from !$omp master (primary thread).
+  !> The halo of field-list row fl, split so that packing and unpacking can run over the
+  !> whole thread team (the T path is the template):
+  !>   post_recv (master) -> pack (omp do over face groups) -> post_send (master)
+  !>   wait_unpack (master) -> wait_send (master)
+  !> A row without a halo on this rank (no block connection to another rank) is a no-op.
+
+  !> Post the persistent receives of row fl. Call from !$omp master.
+  subroutine exchange_ghost_post_recv(domain, fl)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: fl
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    call halo_post_recv(ghost_sched%halo(fl))
+#endif
+  end subroutine exchange_ghost_post_recv
+
+
+  !> Pack face groups fg_start..fg_end of row fl. Call from !$omp do over
+  !> 1..ghost_sched%n_send_faces.
+  subroutine exchange_ghost_pack(domain, fl, fg_start, fg_end)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    integer, intent(in) :: fl, fg_start, fg_end
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    call halo_pack_faces(ghost_sched%halo(fl), domain, fg_start, fg_end)
+#endif
+  end subroutine exchange_ghost_pack
+
+
+  !> Post the persistent sends of row fl. Call from !$omp master after the pack.
+  subroutine exchange_ghost_post_send(domain, fl)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: fl
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    call halo_post_send(ghost_sched%halo(fl))
+#endif
+  end subroutine exchange_ghost_post_send
+
+
+  !> Wait for the receives of row fl and unpack them into the ghost cells. Call from
+  !> !$omp master.
+  subroutine exchange_ghost_wait_unpack(domain, fl)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: fl
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    call halo_wait_recv(ghost_sched%halo(fl))
+    call halo_unpack_faces(ghost_sched%halo(fl), domain, 1, ghost_sched%n_recv_faces)
+#endif
+  end subroutine exchange_ghost_wait_unpack
+
+
+  !> Wait for the sends of row fl. Call from !$omp master.
+  subroutine exchange_ghost_wait_send(domain, fl)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: fl
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    call halo_wait_send(ghost_sched%halo(fl))
+#endif
+  end subroutine exchange_ghost_wait_send
+
+
+  !> The T halo: the calls above on T's row (upstream's names, kept for Fill_Ghost_Cell).
   subroutine exchange_ghost_T_post_recv(domain)
     use FUSS_Advanced_Types_m
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     if (mpi_size_ <= 1) return
-#ifdef USE_MPI
-    call exchange_T_post_recv()
-#endif
+    call exchange_ghost_post_recv(domain, fl_T)
   end subroutine exchange_ghost_T_post_recv
 
-
-  !> Pack T send buffer. Call from !$omp do over face groups.
-  !> n_send_faces is accessible via ghost_sched%n_send_faces.
   subroutine exchange_ghost_T_pack(domain, fg_start, fg_end)
     use FUSS_Advanced_Types_m
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
     integer, intent(in) :: fg_start, fg_end
     if (mpi_size_ <= 1) return
-#ifdef USE_MPI
-    call exchange_T_pack_faces(domain, fg_start, fg_end)
-#endif
+    call exchange_ghost_pack(domain, fl_T, fg_start, fg_end)
   end subroutine exchange_ghost_T_pack
 
 
@@ -910,22 +1264,17 @@ contains
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     if (mpi_size_ <= 1) return
-#ifdef USE_MPI
-    call exchange_T_post_send()
-#endif
+    call exchange_ghost_post_send(domain, fl_T)
   end subroutine exchange_ghost_T_post_send
 
 
-  !> Wait for T receives and unpack. Call wait from !$omp master (primary thread), unpack from !$omp do.
+  !> Wait for T receives and unpack. Call from !$omp master (primary thread).
   subroutine exchange_ghost_T_wait_unpack(domain)
     use FUSS_Advanced_Types_m
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     if (mpi_size_ <= 1) return
-#ifdef USE_MPI
-    call exchange_T_wait_recv()
-    call exchange_T_unpack_faces(domain, 1, ghost_sched%n_recv_faces)
-#endif
+    call exchange_ghost_wait_unpack(domain, fl_T)
   end subroutine exchange_ghost_T_wait_unpack
 
 
@@ -935,9 +1284,7 @@ contains
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     if (mpi_size_ <= 1) return
-#ifdef USE_MPI
-    call exchange_T_wait_send()
-#endif
+    call exchange_ghost_wait_send(domain, fl_T)
   end subroutine exchange_ghost_T_wait_send
 
 
@@ -959,15 +1306,316 @@ contains
   end subroutine exchange_ghost_R
 
 
+  !> Gather every remote block's nodes to root. A moving mesh moves each
+  !> block on its own rank only, and root writes every block's geometry: in the solution
+  !> file, which is also the restart, and in the wall output. Root's copies of the remote
+  !> nodes (kept since setup) are overwritten. Collective: every rank calls it.
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_node_to_root(domain, only)
+    use FUSS_Advanced_Types_m
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
+    integer :: b
+
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    block
+      use mpi
+      integer :: ierr, nreq, off, n, i, j, k
+      integer, allocatable :: reqs(:), stats(:,:), boff(:), bn(:)
+      real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
+
+      ! root holds the remote blocks, every other rank sends its own
+      allocate(boff(domain%nb), bn(domain%nb))
+      off = 0
+      do b = b1, b2
+        bn(b) = 3 * (domain%blk(b)%dim(1)+1) * (domain%blk(b)%dim(2)+1) * (domain%blk(b)%dim(3)+1)
+        boff(b) = off
+        if (mpi_is_root .neqv. is_local_block(b)) off = off + bn(b)
+      end do
+      allocate(buf(max(off, 1)), reqs(domain%nb), stats(MPI_STATUS_SIZE, domain%nb))
+
+      nreq = 0
+      do b = b1, b2
+        if (mpi_is_root .and. .not. is_local_block(b)) then
+          nreq = nreq + 1
+          call MPI_IRECV(buf(boff(b)+1), bn(b), MPI_DOUBLE_PRECISION, block_owner(b), &
+                         TAG_NODE_GATHER, MPI_COMM_WORLD, reqs(nreq), ierr)
+          call check_mpi_error(ierr)
+        else if (.not. mpi_is_root .and. is_local_block(b)) then
+          n = boff(b)
+          do k = 0, domain%blk(b)%dim(3); do j = 0, domain%blk(b)%dim(2); do i = 0, domain%blk(b)%dim(1)
+            buf(n+1:n+3) = domain%blk(b)%node(i,j,k)%c
+            n = n + 3
+          end do; end do; end do
+          nreq = nreq + 1
+          call MPI_ISEND(buf(boff(b)+1), bn(b), MPI_DOUBLE_PRECISION, 0, &
+                         TAG_NODE_GATHER, MPI_COMM_WORLD, reqs(nreq), ierr)
+          call check_mpi_error(ierr)
+        end if
+      end do
+      if (nreq > 0) then
+        call MPI_WAITALL(nreq, reqs(1:nreq), stats(:,1:nreq), ierr)
+        call check_mpi_error(ierr)
+      end if
+
+      if (mpi_is_root) then
+        do b = b1, b2
+          if (is_local_block(b)) cycle
+          n = boff(b)
+          do k = 0, domain%blk(b)%dim(3); do j = 0, domain%blk(b)%dim(2); do i = 0, domain%blk(b)%dim(1)
+            domain%blk(b)%node(i,j,k)%c = buf(n+1:n+3)
+            n = n + 3
+          end do; end do; end do
+        end do
+      end if
+      deallocate(buf, reqs, stats, boff, bn)
+    end block
+#endif
+  end subroutine gather_node_to_root
+
+
+  !> The node planes of every block connection between two ranks.
+  !> BC_Connect_Metrics builds a 101 face's ghost metric from the neighbour block's node
+  !> planes beyond the shared one (gc of them, Lib_Metrics). With the neighbour on another
+  !> rank this rank's copy of those nodes would be the setup geometry, so after every mesh
+  !> update each rank sends, for every face of its own blocks that a block of another rank
+  !> connects to, the planes 0..gc of that face, and receives its neighbours' into its
+  !> copies of their nodes. One message per (block, face, receiving rank); both ends list
+  !> the transfers in the same order, from the full bc list every rank holds.
+  subroutine exchange_node_planes(domain)
+    use FUSS_Advanced_Types_m
+    use FUSS_Global_m, only: gc
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    block
+      use mpi
+      integer :: ierr, t, i, b, f, nreq, n, off, ii, jj, kk
+      integer :: lo(3), hi(3)
+      integer :: r, c, ff
+      logical, allocatable :: seen(:,:,:)
+      logical, allocatable :: via(:,:,:)
+      integer, allocatable :: reqs(:), stats(:,:), toff(:), tn(:)
+      real(R8), allocatable :: buf(:)
+
+      if (.not. np_built) then
+        allocate(seen(6, domain%nb, 0:mpi_size_-1), via(6, domain%nb, domain%nb))
+        seen = .false.
+        via = .false.
+        ! via(f, c, b): a block connection of block b points at face f of block c
+        do i = 1, domain%nbound
+          if (domain%bc(i)%type /= 101) cycle
+          via(domain%bc(i)%fs, domain%bc(i)%bs, domain%bc(i)%b) = .true.
+        end do
+        do i = 1, domain%nbound
+          if (domain%bc(i)%type /= 101) cycle
+          b = domain%bc(i)%bs
+          f = domain%bc(i)%fs
+          r = block_owner(domain%bc(i)%b)
+          if (block_owner(b) /= r) seen(f, b, r) = .true.
+          ! The stencil face metric of this face (Lib_Stencil_Metrics, Connection_Face_Metric) also reads the ghost
+          ! positions of the source block b at its own connections, the source cells of the blocks c it connects to
+          ! (at a corner of b: a 2 x 2 split, the block diagonal to this one): their planes too
+          do c = 1, domain%nb
+            if (block_owner(c) == r) cycle
+            do ff = 1, 6
+              if (via(ff, c, b)) seen(ff, c, r) = .true.
+            end do
+          end do
+        end do
+        deallocate(via)
+        np_n = count(seen)
+        allocate(np_block(np_n), np_face(np_n), np_to(np_n))
+        t = 0
+        do b = 1, domain%nb; do f = 1, 6; do i = 0, mpi_size_-1
+          if (.not. seen(f, b, i)) cycle
+          t = t + 1
+          np_block(t) = b; np_face(t) = f; np_to(t) = i
+        end do; end do; end do
+        deallocate(seen)
+        np_built = .true.
+      end if
+      if (np_n == 0) return
+
+      allocate(toff(np_n), tn(np_n), reqs(np_n), stats(MPI_STATUS_SIZE, np_n))
+      off = 0
+      do t = 1, np_n
+        call plane_range(np_block(t), np_face(t), lo, hi)
+        tn(t) = 3 * (hi(1)-lo(1)+1) * (hi(2)-lo(2)+1) * (hi(3)-lo(3)+1)
+        toff(t) = off
+        if (block_owner(np_block(t)) == mpi_rank_ .or. np_to(t) == mpi_rank_) off = off + tn(t)
+      end do
+      allocate(buf(max(off, 1)))
+
+      nreq = 0
+      do t = 1, np_n
+        b = np_block(t)
+        if (np_to(t) == mpi_rank_) then
+          nreq = nreq + 1
+          call MPI_IRECV(buf(toff(t)+1), tn(t), MPI_DOUBLE_PRECISION, block_owner(b), &
+                         TAG_NODE_PLANE, MPI_COMM_WORLD, reqs(nreq), ierr)
+          call check_mpi_error(ierr)
+        else if (block_owner(b) == mpi_rank_) then
+          call plane_range(b, np_face(t), lo, hi)
+          n = toff(t)
+          do kk = lo(3), hi(3); do jj = lo(2), hi(2); do ii = lo(1), hi(1)
+            buf(n+1:n+3) = domain%blk(b)%node(ii,jj,kk)%c
+            n = n + 3
+          end do; end do; end do
+          nreq = nreq + 1
+          call MPI_ISEND(buf(toff(t)+1), tn(t), MPI_DOUBLE_PRECISION, np_to(t), &
+                         TAG_NODE_PLANE, MPI_COMM_WORLD, reqs(nreq), ierr)
+          call check_mpi_error(ierr)
+        end if
+      end do
+      if (nreq > 0) then
+        call MPI_WAITALL(nreq, reqs(1:nreq), stats(:,1:nreq), ierr)
+        call check_mpi_error(ierr)
+      end if
+
+      do t = 1, np_n
+        if (np_to(t) /= mpi_rank_) cycle
+        b = np_block(t)
+        call plane_range(b, np_face(t), lo, hi)
+        n = toff(t)
+        do kk = lo(3), hi(3); do jj = lo(2), hi(2); do ii = lo(1), hi(1)
+          domain%blk(b)%node(ii,jj,kk)%c = buf(n+1:n+3)
+          n = n + 3
+        end do; end do; end do
+      end do
+      deallocate(buf, toff, tn, reqs, stats)
+    end block
+#endif
+
+  contains
+
+    !> The node index ranges of the planes 0..gc of face f of block b (clamped to the block)
+    subroutine plane_range(b, f, lo, hi)
+      integer, intent(in)  :: b, f
+      integer, intent(out) :: lo(3), hi(3)
+      integer :: d
+      lo = 0
+      hi = domain%blk(b)%dim
+      d = (f + 1) / 2
+      if (mod(f, 2) == 1) then
+        hi(d) = min(gc, domain%blk(b)%dim(d))
+      else
+        lo(d) = max(0, domain%blk(b)%dim(d) - gc)
+      end if
+    end subroutine plane_range
+
+  end subroutine exchange_node_planes
+
+
+  !> Gather the interior cells of one field (the array with code `code`, ncomp values per
+  !> cell) of every block to root, for the solution file (the field-list
+  !> output rows and the state the auxiliary columns are computed from). Root's copy of a
+  !> remote block's array, freed at setup, is allocated first. Exact copies, one message
+  !> per block. Collective: every rank calls it, outside any parallel region.
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_field_to_root(domain, code, ncomp, only)
+    use FUSS_Advanced_Types_m
+    use FUSS_Field_List_m, only: Field_Cell_Get, Field_Cell_Set, Field_Allocate
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: code, ncomp
+    integer, intent(in), optional :: only
+    integer :: b
+
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    if (code == 0) then
+      write(*,'(A)') ' [ERROR] gather_field_to_root: an output field without an accessor code'
+      call fuss_abort(1)
+    end if
+    block
+      use mpi
+      integer :: ierr, nreq, off, n, i, j, k
+      integer, allocatable :: reqs(:), stats(:,:), boff(:), bn(:)
+      real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
+
+      ! root holds the remote blocks, every other rank sends its own
+      allocate(boff(domain%nb), bn(domain%nb))
+      off = 0
+      do b = b1, b2
+        bn(b) = ncomp * domain%blk(b)%dim(1) * domain%blk(b)%dim(2) * domain%blk(b)%dim(3)
+        boff(b) = off
+        if (mpi_is_root .neqv. is_local_block(b)) off = off + bn(b)
+      end do
+      allocate(buf(max(off, 1)), reqs(domain%nb), stats(MPI_STATUS_SIZE, domain%nb))
+
+      nreq = 0
+      do b = b1, b2
+        if (mpi_is_root .and. .not. is_local_block(b)) then
+          nreq = nreq + 1
+          call MPI_IRECV(buf(boff(b)+1), bn(b), MPI_DOUBLE_PRECISION, block_owner(b), &
+                         TAG_FIELD_GATHER, MPI_COMM_WORLD, reqs(nreq), ierr)
+          call check_mpi_error(ierr)
+        else if (.not. mpi_is_root .and. is_local_block(b)) then
+          n = boff(b)
+          do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
+            call Field_Cell_Get(domain%blk(b), code, i, j, k, buf(n+1:n+ncomp))
+            n = n + ncomp
+          end do; end do; end do
+          nreq = nreq + 1
+          call MPI_ISEND(buf(boff(b)+1), bn(b), MPI_DOUBLE_PRECISION, 0, &
+                         TAG_FIELD_GATHER, MPI_COMM_WORLD, reqs(nreq), ierr)
+          call check_mpi_error(ierr)
+        end if
+      end do
+      if (nreq > 0) then
+        call MPI_WAITALL(nreq, reqs(1:nreq), stats(:,1:nreq), ierr)
+        call check_mpi_error(ierr)
+      end if
+
+      if (mpi_is_root) then
+        do b = b1, b2
+          if (is_local_block(b)) cycle
+          call Field_Allocate(domain%blk(b), code, ncomp)
+          n = boff(b)
+          do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
+            call Field_Cell_Set(domain%blk(b), code, i, j, k, buf(n+1:n+ncomp))
+            n = n + ncomp
+          end do; end do; end do
+        end do
+      end if
+      deallocate(buf, reqs, stats, boff, bn)
+    end block
+#endif
+  end subroutine gather_field_to_root
+
+
   !> Gather all blocks' T interior data to rank 0 for I/O.
   !> Uses non-blocking MPI_ISEND/IRECV + WAITALL for overlap.
   !> Temporarily allocates T on root for remote blocks if not already allocated.
-  subroutine gather_T_to_root(domain)
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_T_to_root(domain, only)
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     ! Local
     integer :: b, n1, n2, n3, ncells
 
@@ -979,11 +1627,19 @@ contains
       integer, allocatable :: reqs(:), blk_offset(:), blk_ncells(:)
       integer, allocatable :: stats(:,:)
       real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       ! Compute per-block sizes and total buffer size
       allocate(blk_offset(domain%nb), blk_ncells(domain%nb))
       total_buf_size = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         n1 = domain%blk(b)%dim(1)
         n2 = domain%blk(b)%dim(2)
         n3 = domain%blk(b)%dim(3)
@@ -1001,7 +1657,7 @@ contains
 
       ! Recompute offsets contiguously
       offset = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         blk_offset(b) = offset
         if (mpi_is_root) then
           if (.not. is_local_block(b)) offset = offset + blk_ncells(b)
@@ -1013,7 +1669,7 @@ contains
       nreq = 0
       if (mpi_is_root) then
         ! Root: post all receives for remote blocks
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             nreq = nreq + 1
             call MPI_IRECV(buf(blk_offset(b)+1), blk_ncells(b), MPI_DOUBLE_PRECISION, &
@@ -1023,7 +1679,7 @@ contains
         end do
       else
         ! Non-root: pack local blocks and post all sends
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1046,7 +1702,7 @@ contains
 
       ! Root: unpack received data (allocate T if it was previously freed)
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1068,12 +1724,14 @@ contains
   !> Gather all blocks' T interior data to rank 0 for I/O.
   !> Uses non-blocking MPI_ISEND/IRECV + WAITALL for overlap.
   !> Temporarily allocates T on root for remote blocks if not already allocated.
-  subroutine gather_matID_to_root(domain)
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_matID_to_root(domain, only)
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     ! Local
     integer :: b, n1, n2, n3, ncells
 
@@ -1085,11 +1743,19 @@ contains
       integer, allocatable :: reqs(:), blk_offset(:), blk_ncells(:)
       integer, allocatable :: stats(:,:)
       real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       ! Compute per-block sizes and total buffer size
       allocate(blk_offset(domain%nb), blk_ncells(domain%nb))
       total_buf_size = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         n1 = domain%blk(b)%dim(1)
         n2 = domain%blk(b)%dim(2)
         n3 = domain%blk(b)%dim(3)
@@ -1107,7 +1773,7 @@ contains
 
       ! Recompute offsets contiguously
       offset = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         blk_offset(b) = offset
         if (mpi_is_root) then
           if (.not. is_local_block(b)) offset = offset + blk_ncells(b)
@@ -1119,7 +1785,7 @@ contains
       nreq = 0
       if (mpi_is_root) then
         ! Root: post all receives for remote blocks
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             nreq = nreq + 1
             call MPI_IRECV(buf(blk_offset(b)+1), blk_ncells(b), MPI_DOUBLE_PRECISION, &
@@ -1129,7 +1795,7 @@ contains
         end do
       else
         ! Non-root: pack local blocks and post all sends
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1152,7 +1818,7 @@ contains
 
       ! Root: unpack received data (allocate T if it was previously freed)
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1174,12 +1840,14 @@ contains
   !> Gather all blocks' T interior data to rank 0 for I/O.
   !> Uses non-blocking MPI_ISEND/IRECV + WAITALL for overlap.
   !> Temporarily allocates T on root for remote blocks if not already allocated.
-  subroutine gather_qvol_to_root(domain)
+  !> With `only`, block `only` alone (root writes the solution file block by block).
+  subroutine gather_qvol_to_root(domain, only)
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     ! Local
     integer :: b, n1, n2, n3, ncells
 
@@ -1191,11 +1859,19 @@ contains
       integer, allocatable :: reqs(:), blk_offset(:), blk_ncells(:)
       integer, allocatable :: stats(:,:)
       real(R8), allocatable :: buf(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       ! Compute per-block sizes and total buffer size
       allocate(blk_offset(domain%nb), blk_ncells(domain%nb))
       total_buf_size = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         n1 = domain%blk(b)%dim(1)
         n2 = domain%blk(b)%dim(2)
         n3 = domain%blk(b)%dim(3)
@@ -1213,7 +1889,7 @@ contains
 
       ! Recompute offsets contiguously
       offset = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         blk_offset(b) = offset
         if (mpi_is_root) then
           if (.not. is_local_block(b)) offset = offset + blk_ncells(b)
@@ -1225,7 +1901,7 @@ contains
       nreq = 0
       if (mpi_is_root) then
         ! Root: post all receives for remote blocks
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             nreq = nreq + 1
             call MPI_IRECV(buf(blk_offset(b)+1), blk_ncells(b), MPI_DOUBLE_PRECISION, &
@@ -1235,7 +1911,7 @@ contains
         end do
       else
         ! Non-root: pack local blocks and post all sends
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1258,7 +1934,7 @@ contains
 
       ! Root: unpack received data (allocate T if it was previously freed)
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1281,11 +1957,13 @@ contains
   !> On root, remote blocks may have had these arrays deallocated by
   !> deallocate_remote_computation_data, so they are re-allocated here
   !> to receive the data.  All ranks must call this (collective).
-  subroutine gather_diagnostic_to_root(domain)
+  !> With `only`, block `only` alone (root writes the diagnostic file block by block).
+  subroutine gather_diagnostic_to_root(domain, only)
     use FUSS_Advanced_Types_m
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in), optional :: only
     integer :: b, n1, n2, n3
 
     if (mpi_size_ <= 1) return
@@ -1299,12 +1977,20 @@ contains
       real(R8), allocatable :: buf(:)
       ! Per-block: n1*n2*n3 for R, n1*n2*n3 for dtlocal
       integer, allocatable :: blk_offset(:), blk_size(:)
+      integer :: b1, b2
+
+      b1 = 1
+      b2 = domain%nb
+      if (present(only)) then
+        b1 = only
+        b2 = only
+      end if
 
       allocate(blk_offset(domain%nb), blk_size(domain%nb))
 
       ! Compute buffer sizes
       total_buf_size = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         n1 = domain%blk(b)%dim(1)
         n2 = domain%blk(b)%dim(2)
         n3 = domain%blk(b)%dim(3)
@@ -1312,7 +1998,7 @@ contains
       end do
 
       offset = 0
-      do b = 1, domain%nb
+      do b = b1, b2
         blk_offset(b) = offset
         if (mpi_is_root) then
           if (.not. is_local_block(b)) offset = offset + blk_size(b)
@@ -1327,7 +2013,7 @@ contains
 
       ! On root: ensure R, dtlocal are allocated for remote blocks
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1343,7 +2029,7 @@ contains
       nreq = 0
       if (mpi_is_root) then
         ! Root: post receives for remote blocks
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             nreq = nreq + 1
             call MPI_IRECV(buf(blk_offset(b)+1), blk_size(b), MPI_DOUBLE_PRECISION, &
@@ -1353,7 +2039,7 @@ contains
         end do
       else
         ! Non-root: pack local blocks and send
-        do b = 1, domain%nb
+        do b = b1, b2
           if (is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1382,7 +2068,7 @@ contains
 
       ! Root: unpack received data
       if (mpi_is_root) then
-        do b = 1, domain%nb
+        do b = b1, b2
           if (.not. is_local_block(b)) then
             n1 = domain%blk(b)%dim(1)
             n2 = domain%blk(b)%dim(2)
@@ -1415,15 +2101,112 @@ contains
 
     if (mpi_size_ <= 1) return
 #ifdef USE_MPI
-    call exchange_Tg_field(domain)
+    call exchange_Tg_field(domain, 1)
 #endif
   end subroutine exchange_ghost_Tg
 
 
+  !> The gas-pressure stencil pg(3:6) of the inter-rank connections, as
+  !> Tg(3:6): the source block's tangential pressures, computed on its rank (Fill_Ghost_p).
+  subroutine exchange_ghost_pg(domain)
+    use FUSS_Advanced_Types_m
+
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    call exchange_Tg_field(domain, 2)
+#endif
+  end subroutine exchange_ghost_pg
+
+
+  !> The entries of the active schedule: a send entry is a block
+  !> connection whose source block lives here and whose receiving block on another rank, a
+  !> recv entry the converse. Both sides list them in bc order, so send entry e to a rank
+  !> pairs with that rank's recv entry e from here. 0 on one rank.
+  integer function entry_send_count() result(n)
+    n = 0
+    if (mpi_size_ <= 1) return
+    n = ghost_sched%n_send
+  end function entry_send_count
+
+  integer function entry_recv_count() result(n)
+    n = 0
+    if (mpi_size_ <= 1) return
+    n = ghost_sched%n_recv
+  end function entry_recv_count
+
+  !> The source cell of send entry e: block b (on this rank), cell (i, j, k) next to the face.
+  subroutine entry_send_cell(e, b, i, j, k)
+    integer, intent(in)  :: e
+    integer, intent(out) :: b, i, j, k
+    b = ghost_sched%send_list(e)%local_block
+    i = ghost_sched%send_list(e)%src_i
+    j = ghost_sched%send_list(e)%src_j
+    k = ghost_sched%send_list(e)%src_k
+  end subroutine entry_send_cell
+
+  !> The source cell of recv entry e: block b (on another rank), cell (i, j, k), and the bc
+  !> index ii of the connection (its receiving block lives here).
+  subroutine entry_recv_cell(e, b, i, j, k, ii)
+    integer, intent(in)  :: e
+    integer, intent(out) :: b, i, j, k, ii
+    b  = ghost_sched%recv_list(e)%remote_block
+    i  = ghost_sched%recv_list(e)%src_i
+    j  = ghost_sched%recv_list(e)%src_j
+    k  = ghost_sched%recv_list(e)%src_k
+    ii = ghost_sched%recv_list(e)%bc_idx
+  end subroutine entry_recv_cell
+
+  !> nv values per entry: sbuf(:, e) of every send entry e travels to the
+  !> rank of its receiving block, into rbuf(:, e) of the paired recv entry there. One
+  !> message per rank pair, tagged tag (TAG_DARCY_GAM, TAG_DARCY_G). The caller packs and
+  !> unpacks (entry_send_cell / entry_recv_cell). Master thread only (FUNNELED); every rank
+  !> that has entries calls it with the same tag.
+  subroutine exchange_entry_values(nv, sbuf, rbuf, tag)
+    integer,  intent(in)    :: nv, tag
+    real(R8), intent(in)    :: sbuf(nv,*)
+    real(R8), intent(inout) :: rbuf(nv,*)
+
+    if (mpi_size_ <= 1) return
+#ifdef USE_MPI
+    block
+      use mpi
+      integer :: r, ierr
+      integer, allocatable :: sreq(:), rreq(:), stats(:,:)
+      allocate(sreq(max(ghost_sched%n_send_ranks,1)), rreq(max(ghost_sched%n_recv_ranks,1)), &
+               stats(MPI_STATUS_SIZE, max(ghost_sched%n_send_ranks, ghost_sched%n_recv_ranks, 1)))
+      do r = 1, ghost_sched%n_recv_ranks
+        call MPI_IRECV(rbuf(1, ghost_sched%recv_groups(r)%offset), nv * ghost_sched%recv_groups(r)%count, &
+                       MPI_DOUBLE_PRECISION, ghost_sched%recv_groups(r)%rank, &
+                       tag, MPI_COMM_WORLD, rreq(r), ierr)
+        call check_mpi_error(ierr)
+      end do
+      do r = 1, ghost_sched%n_send_ranks
+        call MPI_ISEND(sbuf(1, ghost_sched%send_groups(r)%offset), nv * ghost_sched%send_groups(r)%count, &
+                       MPI_DOUBLE_PRECISION, ghost_sched%send_groups(r)%rank, &
+                       tag, MPI_COMM_WORLD, sreq(r), ierr)
+        call check_mpi_error(ierr)
+      end do
+      if (ghost_sched%n_recv_ranks > 0) then
+        call MPI_WAITALL(ghost_sched%n_recv_ranks, rreq, stats, ierr)
+        call check_mpi_error(ierr)
+      end if
+      if (ghost_sched%n_send_ranks > 0) then
+        call MPI_WAITALL(ghost_sched%n_send_ranks, sreq, stats, ierr)
+        call check_mpi_error(ierr)
+      end if
+      deallocate(sreq, rreq, stats)
+    end block
+#endif
+  end subroutine exchange_entry_values
+
+
   !> Chimera donor-cell exchange, split like the T exchange so that packing
   !> and unpacking run over the whole thread team:
-  !>   post_recv (single) -> pack (omp do) -> post_send (single)
-  !>   wait_recv (single) -> unpack (omp do) -> wait_send (single)
+  !>   post_recv (master) -> pack (omp do) -> post_send (master)
+  !>   wait_recv (master) -> unpack (omp do) -> wait_send (master)
   !> Unpacked cells land in the kept-alive T arrays of remote donor blocks,
   !> where Ghost_Chimera reads them.
 
@@ -1603,15 +2386,17 @@ contains
   end subroutine exchange_matID_once
 
   
-  !> Internal: exchange Tg(3:6) stencil using aggregated messaging.
-  subroutine exchange_Tg_field(domain)
+  !> Internal: exchange a tangential stencil using aggregated messaging: which = 1 the
+  !> temperature's Tg(3:6), 2 the gas pressure's pg(3:6).
+  subroutine exchange_Tg_field(domain, which)
     use FUSS_Advanced_Types_m
     use mpi
 
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
+    integer, intent(in) :: which
     ! Local
-    integer :: ns, nr, i, r, ierr, tag, bc_idx, buf_pos
+    integer :: ns, nr, i, r, ierr, tag, bc_idx, buf_pos, tag_stencil
     integer :: entry_size
     integer, parameter :: TG_NCOLS = 4   ! Tg columns 3..6
 
@@ -1620,11 +2405,13 @@ contains
     if (ns == 0 .and. nr == 0) return
 
     entry_size = TG_NCOLS
+    tag_stencil = TAG_TG                    ! Tg
+    if (which == 2) tag_stencil = TAG_PG    ! pg
 
     ! Post one receive per remote rank (aggregated)
     do r = 1, ghost_sched%n_recv_ranks
       buf_pos = (ghost_sched%recv_groups(r)%offset - 1) * entry_size + 1
-      tag = TAG_TG
+      tag = tag_stencil
       call MPI_IRECV(ghost_sched%Tg_recv_buf(buf_pos), &
                      ghost_sched%recv_groups(r)%count * entry_size, &
                      MPI_DOUBLE_PRECISION, &
@@ -1639,13 +2426,17 @@ contains
              ghost_sched%send_groups(r)%offset + ghost_sched%send_groups(r)%count - 1
         bc_idx = ghost_sched%send_list(i)%bc_idx
         buf_pos = (i - 1) * entry_size
-        ghost_sched%Tg_send_buf(buf_pos+1) = domain%bc(bc_idx)%Tg(3)
-        ghost_sched%Tg_send_buf(buf_pos+2) = domain%bc(bc_idx)%Tg(4)
-        ghost_sched%Tg_send_buf(buf_pos+3) = domain%bc(bc_idx)%Tg(5)
-        ghost_sched%Tg_send_buf(buf_pos+4) = domain%bc(bc_idx)%Tg(6)
+        if (which == 2) then
+          ghost_sched%Tg_send_buf(buf_pos+1:buf_pos+4) = domain%bcpg(3:6,domain%bc(bc_idx)%aux)
+        else
+          ghost_sched%Tg_send_buf(buf_pos+1) = domain%bcv(domain%bc(bc_idx)%val)%Tg(3)
+          ghost_sched%Tg_send_buf(buf_pos+2) = domain%bcv(domain%bc(bc_idx)%val)%Tg(4)
+          ghost_sched%Tg_send_buf(buf_pos+3) = domain%bcv(domain%bc(bc_idx)%val)%Tg(5)
+          ghost_sched%Tg_send_buf(buf_pos+4) = domain%bcv(domain%bc(bc_idx)%val)%Tg(6)
+        end if
       end do
       buf_pos = (ghost_sched%send_groups(r)%offset - 1) * entry_size + 1
-      tag = TAG_TG
+      tag = tag_stencil
       call MPI_ISEND(ghost_sched%Tg_send_buf(buf_pos), &
                      ghost_sched%send_groups(r)%count * entry_size, &
                      MPI_DOUBLE_PRECISION, &
@@ -1661,14 +2452,18 @@ contains
       call check_mpi_error(ierr)
     end if
 
-    ! Unpack into bc%Tg(3:6)
+    ! Unpack into bcv%Tg(3:6) (bcpg(3:6) of the record's row)
     do i = 1, nr
       bc_idx = ghost_sched%recv_list(i)%bc_idx
       buf_pos = (i - 1) * entry_size
-      domain%bc(bc_idx)%Tg(3) = ghost_sched%Tg_recv_buf(buf_pos+1)
-      domain%bc(bc_idx)%Tg(4) = ghost_sched%Tg_recv_buf(buf_pos+2)
-      domain%bc(bc_idx)%Tg(5) = ghost_sched%Tg_recv_buf(buf_pos+3)
-      domain%bc(bc_idx)%Tg(6) = ghost_sched%Tg_recv_buf(buf_pos+4)
+      if (which == 2) then
+        domain%bcpg(3:6,domain%bc(bc_idx)%aux) = ghost_sched%Tg_recv_buf(buf_pos+1:buf_pos+4)
+        cycle
+      end if
+      domain%bcv(domain%bc(bc_idx)%val)%Tg(3) = ghost_sched%Tg_recv_buf(buf_pos+1)
+      domain%bcv(domain%bc(bc_idx)%val)%Tg(4) = ghost_sched%Tg_recv_buf(buf_pos+2)
+      domain%bcv(domain%bc(bc_idx)%val)%Tg(5) = ghost_sched%Tg_recv_buf(buf_pos+3)
+      domain%bcv(domain%bc(bc_idx)%val)%Tg(6) = ghost_sched%Tg_recv_buf(buf_pos+4)
     end do
 
     ! Wait for all sends to complete
@@ -1795,33 +2590,37 @@ contains
   end subroutine chimera_wait_send
 
 
-  !> Post persistent receives for T field. Call from !$omp master (primary thread).
-  subroutine exchange_T_post_recv()
+  !> Start the persistent receives of a halo. Call from !$omp master.
+  subroutine halo_post_recv(h)
     use mpi
     implicit none
+    type(halo_field_type), intent(inout) :: h
     integer :: ierr
 
-    if (ghost_sched%n_send == 0 .and. ghost_sched%n_recv == 0) return
+    if (.not. h%init) return
     if (ghost_sched%n_recv_ranks > 0) then
-      call MPI_STARTALL(ghost_sched%n_recv_ranks, ghost_sched%T_recv_req_pers, ierr)
+      call MPI_STARTALL(ghost_sched%n_recv_ranks, h%recv_req, ierr)
       call check_mpi_error(ierr)
     end if
-  end subroutine exchange_T_post_recv
+  end subroutine halo_post_recv
 
 
-  !> Pack T send buffer. Safe to call from !$omp do over face groups.
-  subroutine exchange_T_pack_faces(domain, fg_start, fg_end)
+  !> Pack a halo's send buffer: the gc cells behind every sending face, ncomp values each
+  !> (Field_Cell_Get). Safe to call from !$omp do over face groups.
+  subroutine halo_pack_faces(h, domain, fg_start, fg_end)
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
+    use FUSS_Field_List_m, only: Field_Cell_Get
     implicit none
+    type(halo_field_type), intent(inout) :: h
     type(FUSS_domain_type), intent(in) :: domain
     integer, intent(in) :: fg_start, fg_end
     ! Local
-    integer :: fg, i, g, b, buf_pos
+    integer :: fg, i, g, b, buf_pos, nc
     integer :: Is, Js, Ks, di, dj, dk
-    integer :: entry_size
 
-    entry_size = gc
+    if (.not. h%init) return
+    nc = h%ncomp
 
     do fg = fg_start, fg_end
       b  = ghost_sched%send_faces(fg)%block
@@ -1833,58 +2632,63 @@ contains
         Is = ghost_sched%send_list(i)%src_i
         Js = ghost_sched%send_list(i)%src_j
         Ks = ghost_sched%send_list(i)%src_k
-        buf_pos = (i - 1) * entry_size
+        buf_pos = (i - 1) * gc * nc
         do g = 1, gc
-          ghost_sched%T_send_buf(buf_pos + g) = &
-            domain%blk(b)%T(Is+di*(g-1), Js+dj*(g-1), Ks+dk*(g-1))
+          call Field_Cell_Get(domain%blk(b), h%code, Is+di*(g-1), Js+dj*(g-1), Ks+dk*(g-1), &
+                              h%send_buf(buf_pos + (g-1)*nc + 1 : buf_pos + g*nc))
         end do
       end do
     end do
-  end subroutine exchange_T_pack_faces
+  end subroutine halo_pack_faces
 
 
-  !> Post persistent sends for T field. Call from !$omp master (primary thread) after pack.
-  subroutine exchange_T_post_send()
+  !> Start the persistent sends of a halo. Call from !$omp master after the pack.
+  subroutine halo_post_send(h)
     use mpi
     implicit none
+    type(halo_field_type), intent(inout) :: h
     integer :: ierr
 
-    if (ghost_sched%n_send == 0 .and. ghost_sched%n_recv == 0) return
+    if (.not. h%init) return
     if (ghost_sched%n_send_ranks > 0) then
-      call MPI_STARTALL(ghost_sched%n_send_ranks, ghost_sched%T_send_req_pers, ierr)
+      call MPI_STARTALL(ghost_sched%n_send_ranks, h%send_req, ierr)
       call check_mpi_error(ierr)
     end if
-  end subroutine exchange_T_post_send
+  end subroutine halo_post_send
 
 
-  !> Wait for T receives and unpack into ghost cells. Safe to call unpack from !$omp do.
-  subroutine exchange_T_wait_recv()
+  !> Wait for a halo's receives. Call from !$omp master.
+  subroutine halo_wait_recv(h)
     use mpi
     implicit none
+    type(halo_field_type), intent(inout) :: h
     integer :: ierr
 
-    if (ghost_sched%n_send == 0 .and. ghost_sched%n_recv == 0) return
+    if (.not. h%init) return
     if (ghost_sched%n_recv_ranks > 0) then
-      call MPI_WAITALL(ghost_sched%n_recv_ranks, ghost_sched%T_recv_req_pers, &
+      call MPI_WAITALL(ghost_sched%n_recv_ranks, h%recv_req, &
                        ghost_sched%mpi_stat(:,1:ghost_sched%n_recv_ranks), ierr)
       call check_mpi_error(ierr)
     end if
-  end subroutine exchange_T_wait_recv
+  end subroutine halo_wait_recv
 
 
-  !> Unpack T receive buffer. Safe to call from !$omp do over face groups.
-  subroutine exchange_T_unpack_faces(domain, fg_start, fg_end)
+  !> Unpack a halo's receive buffer into the gc ghost cells of every receiving face
+  !> (Field_Cell_Set). Safe to call from !$omp do over face groups.
+  subroutine halo_unpack_faces(h, domain, fg_start, fg_end)
     use FUSS_Advanced_Types_m
     use FUSS_Global_m, only: gc
+    use FUSS_Field_List_m, only: Field_Cell_Set
     implicit none
+    type(halo_field_type), intent(inout) :: h
     type(FUSS_domain_type), intent(inout) :: domain
     integer, intent(in) :: fg_start, fg_end
     ! Local
-    integer :: fg, i, g, b, buf_pos
+    integer :: fg, i, g, b, buf_pos, nc
     integer :: Id, Jd, Kd, di, dj, dk
-    integer :: entry_size
 
-    entry_size = gc
+    if (.not. h%init) return
+    nc = h%ncomp
 
     do fg = fg_start, fg_end
       b  = ghost_sched%recv_faces(fg)%block
@@ -1896,29 +2700,30 @@ contains
         Id = ghost_sched%recv_list(i)%dst_i
         Jd = ghost_sched%recv_list(i)%dst_j
         Kd = ghost_sched%recv_list(i)%dst_k
-        buf_pos = (i - 1) * entry_size
+        buf_pos = (i - 1) * gc * nc
         do g = 1, gc
-          domain%blk(b)%T(Id-di*g, Jd-dj*g, Kd-dk*g) = &
-            ghost_sched%T_recv_buf(buf_pos + g)
+          call Field_Cell_Set(domain%blk(b), h%code, Id-di*g, Jd-dj*g, Kd-dk*g, &
+                              h%recv_buf(buf_pos + (g-1)*nc + 1 : buf_pos + g*nc))
         end do
       end do
     end do
-  end subroutine exchange_T_unpack_faces
+  end subroutine halo_unpack_faces
 
 
-  !> Wait for T sends to complete. Call from !$omp master (primary thread).
-  subroutine exchange_T_wait_send()
+  !> Wait for a halo's sends. Call from !$omp master.
+  subroutine halo_wait_send(h)
     use mpi
     implicit none
+    type(halo_field_type), intent(inout) :: h
     integer :: ierr
 
-    if (ghost_sched%n_send == 0 .and. ghost_sched%n_recv == 0) return
+    if (.not. h%init) return
     if (ghost_sched%n_send_ranks > 0) then
-      call MPI_WAITALL(ghost_sched%n_send_ranks, ghost_sched%T_send_req_pers, &
+      call MPI_WAITALL(ghost_sched%n_send_ranks, h%send_req, &
                        ghost_sched%mpi_stat(:,1:ghost_sched%n_send_ranks), ierr)
       call check_mpi_error(ierr)
     end if
-  end subroutine exchange_T_wait_send
+  end subroutine halo_wait_send
 
 
   !> Internal: begin non-blocking exchange of R field using persistent requests.
@@ -2059,7 +2864,7 @@ contains
   end subroutine Ghost_Interrank
 
 
-  !> One flux per connection face (prompt 11): the share of the cell, bc%Fc, of the records whose partner (the record of
+  !> One flux per connection face (prompt 11): the share of the cell, bcv%Fc, of the records whose partner (the record of
   !> the same face seen from the other block) is the owner and lives on another rank. Every rank sends, for the records
   !> of its send list (remote records whose source block is here, so whose partner is local), the share the owner
   !> computed for them, and stores the shares it receives in the records of its receive list that do not own their face.
@@ -2105,7 +2910,7 @@ contains
 
     do r = 1, ghost_sched%n_send_ranks
       do i = ghost_sched%send_groups(r)%offset, ghost_sched%send_groups(r)%offset + ghost_sched%send_groups(r)%count - 1
-        Fc_send_buf(i) = domain%bc(ghost_sched%send_list(i)%bc_idx)%Fc
+        Fc_send_buf(i) = domain%bcv(domain%bc(ghost_sched%send_list(i)%bc_idx)%val)%Fc
       end do
       buf_pos = ghost_sched%send_groups(r)%offset
       call MPI_ISEND(Fc_send_buf(buf_pos), ghost_sched%send_groups(r)%count, MPI_DOUBLE_PRECISION, &
@@ -2121,7 +2926,7 @@ contains
 
     do i = 1, nr
       bc_idx = ghost_sched%recv_list(i)%bc_idx
-      if (.not. domain%bc(bc_idx)%owner) domain%bc(bc_idx)%Fc = Fc_recv_buf(i)
+      if (.not. domain%bc(bc_idx)%owner) domain%bcv(domain%bc(bc_idx)%val)%Fc = Fc_recv_buf(i)
     end do
 
     if (ghost_sched%n_send_ranks > 0) then

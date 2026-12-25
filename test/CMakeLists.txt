@@ -3,10 +3,13 @@
 # Tiers are expressed through LABELS, as in MOSE (test/TESTING-PLAN.md of MOSE):
 #   fast          under a minute each (the tier in about a minute at -j4): the selector of the pre-push check, ctest -L fast
 #   validation    comparison with an analytic or reference solution (also the cases of the fast tier that have one)
-#   verification  full forms of verification cases (families of grids, long runs): ConvergenceOrder, MultigridSolution; run on
-#                 request, ctest -L verification
+#   verification  full forms of verification cases (families of grids, long runs): ConvergenceOrder, MultigridSolution; and,
+#                 for now, every gate (below); run on request, ctest -L verification
 #   smoke         cases without a verifier, 300 iterations: the run must end cleanly (FUSS only; MOSE has none)
 #   needs-mpi     registered only with USE_MPI=ON: 2 ranks, or ranks x threads layouts, must give the same output files
+#   gate          the gate scripts of test/ (run_physics_gates.sh one test per gate, the restart, guard, runtime-input and
+#                 build checks; with USE_MPI=ON the MPI gates, label mpi-gate): ctest -L gate. Each also carries
+#                 verification, which keeps them out of the PR tier; a gate that skips a check is reported Not Run (77)
 # Second-level tags, as MOSE's: physics (a model or a boundary condition against its solution), numerics (a property of the
 # discretisation), implementation (inputs, stops, restart, parallel runs), unit (a program that calls a routine).
 #
@@ -81,9 +84,21 @@ fuss_register(ChimeraEdge 300 "fast;validation;numerics"
 # connection (one flux per face)
 fuss_add_folder_script(PatchTest       numerics-features/patch_test       run_patch.sh 300 "fast;validation;numerics")
 fuss_add_folder_script(ConnectionSplit numerics-features/connection_split run_split.sh 300 "fast;numerics")
+# Null faces on the six wall faces of a block, run with glibc's fill of new blocks on and its per-thread cache off: the
+# cell of each null face holds 0 in the wall file, not a value left unwritten (Not Run where the allocator does not fill)
+fuss_add_folder_script(NullWallFace    numerics-features/null_wall_face   run_null_face.sh 300 "fast;implementation")
+set_tests_properties(NullWallFace PROPERTIES SKIP_RETURN_CODE 77)
 # Periodic faces (201): one sector of a helical annular wall, as two blocks and as one block periodic with itself, against
 # the full ring of 101 connections (both metrics, to round-off), symmetric sides as the control, a wrong pairing stopped
 fuss_add_folder_script(PeriodicSector  numerics-features/periodic_sector  run_sector.sh 300 "fast;validation;numerics")
+# Left-handed blocks: four decks of the suite and their mirror images (one axis negated as text in the committed deck,
+# the deck's law mirrored with it) give the same output files but the sign of that axis's coordinates and of the gas
+# velocity's component along it
+fuss_add_folder_script(MirrorLeftHanded numerics-features/mirror       run_mirror.sh 600 "validation;numerics")
+# Opposite-handed blocks: seven decks cut into two blocks, and the same cuts with block 2's index running the other way
+# along i, j or k (the two blocks numbered with opposite hands), give the same outputs under the inverse renumbering,
+# within bounds measured from the solver's own round-off (numerics-features/mirror/README.md)
+fuss_add_folder_script(OppositeHanded   numerics-features/mirror       run_reversed.sh 600 "validation;numerics")
 
 # Stability limit of the time step (vnn 0.5 for euler, 0.628 for RK3, with the skew factor on rhombohedral cells): a noisy
 # constant field on Cartesian and skewed 16^3 boxes stays bounded for 500 iterations just under the limits and stops just over
@@ -140,6 +155,12 @@ add_fortran_executable(cell_volume_check unit/cell_volume_check.f90)
 add_test(NAME CellVolume COMMAND cell_volume_check)
 set_tests_properties(CellVolume PROPERTIES LABELS "fast;numerics;unit" TIMEOUT 60)
 
+# Geometry bundle of a static block (MorphBundle): after the set-up the adapter frees the block's MORPH bundle; the update
+# entry then refuses the block with the library's message instead of reading freed arrays, and a second set-up builds it
+add_fortran_executable(morph_bundle_check unit/morph_bundle_check.f90)
+add_test(NAME MorphBundle COMMAND morph_bundle_check)
+set_tests_properties(MorphBundle PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
+
 # Order of rounding (VolatileOrder): a difference stored in a VOLATILE variable and read back is rounded as written, also
 # with -ffast-math, which lets the compiler evaluate (q - c1) - (c2 - c1) as q - c2; Compute_Metric_Tensor takes its node
 # differences so. The values come from the command line (no folding).
@@ -155,12 +176,75 @@ add_test(NAME TableReader COMMAND table_reader_check
 set_tests_properties(TableReader PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
 
 # The step a coupler drives stage by stage (SharedStep): Shared_Step_Begin, _Stage and _End take Explicit_Step's step, bit
-# for bit, at its stage times and with its end-of-step controls, for euler, RK2 and RK3, in a copy of oscillating_Rod (a
-# wall temperature that follows a time table)
+# for bit, one path per process (the module state of pyrolysis, Darcy and the ablating walls is the process's): the state
+# after every step and every file of OUTPUT/. SharedStep: oscillating_Rod (a wall temperature that follows a time table),
+# euler, RK2, RK3. SharedStepFeatures: pyrolysis type 1, type 2 (a new run's double pass, a restart), the ablating walls
+# 306 (static, receding) and 307, mesh motion (translation, prescribed)
 add_fortran_executable(shared_step_check unit/shared_step_check.f90)
 fuss_register(SharedStep 120 "fast;numerics;unit"
               bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
-              ${CMAKE_CURRENT_SOURCE_DIR}/transient/oscillating_Rod ${_WORK}/SharedStep)
+              ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStep $<TARGET_FILE:${solver}> conduction)
+fuss_register(SharedStepFeatures 900 "numerics;unit"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+              ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepFeatures $<TARGET_FILE:${solver}> features)
+# its reds: Begin without the hook differs on a new type-2 run; a run that is not time-accurate is refused
+fuss_register(SharedStepRed 300 "numerics;unit"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+              ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepRed $<TARGET_FILE:${solver}> features)
+set_property(TEST SharedStepRed APPEND PROPERTY ENVIRONMENT "SHARED_STEP_SELFTEST=1")
+# a stage evaluated more than once (Open, retries with other exchange values, Update) is the stage
+fuss_register(SharedStepRetry 900 "numerics;unit"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+              ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepRetry $<TARGET_FILE:${solver}> retry)
+
+# Sizes of the memory model's types (TypeSizes): storage_size of every derived type whose size test/tools/memmodel.py
+# takes from test/tools/types_layout.py, compiled with the tests (unit/type_sizes.f90), against the parser's sizes of the
+# same sources (this tree's src/lib/base and MORPH_PATH's); every type the model sizes must be among them
+add_fortran_executable(type_sizes unit/type_sizes.f90)
+target_link_libraries(type_sizes PRIVATE MORPHL)
+add_test(NAME TypeSizes COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_type_sizes.py $<TARGET_FILE:type_sizes>
+         --fuss ${CMAKE_SOURCE_DIR}/src/lib/base --morph ${MORPH_PATH}/src/lib/base --model ${CMAKE_CURRENT_SOURCE_DIR}/tools/memmodel.py)
+set_tests_properties(TypeSizes PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
+
+# Rows of the tables beside the boundary records (TableRows): Allocate_BC numbers the rows of the four tables in one
+# sequence and Next_Row gives a record the next row of the table of its code, so the row of a record lies inside its
+# own table and outside every other one (a build with bounds checking stops on a row asked of another code's table)
+add_fortran_executable(table_rows_check unit/table_rows_check.f90)
+add_test(NAME TableRows COMMAND table_rows_check)
+set_tests_properties(TableRows PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
+
+# Rows a rank keeps after the partition (OwnRows): the values of the records it works on (its blocks' records and the
+# connections whose source block is its own) and the rows of its walls and of those connections in their tables;
+# every other record gets row 0, outside the tables; on a list of records written by hand, as each rank of a run.
+# OwnRowsLost: a record of the rank without a row of values (the blocks given to the ranks twice) stops the run;
+# OwnTableRowsLost: so does a wall of the rank without a row of its table (on three ranks, one of them finding the record:
+# OwnRowsLostMPI and OwnTableRowsLostMPI, in the MPI tier)
+add_fortran_executable(own_rows_check unit/own_rows_check.f90)
+add_test(NAME OwnRows COMMAND own_rows_check)
+set_tests_properties(OwnRows PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
+add_test(NAME OwnRowsLost COMMAND own_rows_check lost)
+set_tests_properties(OwnRowsLost PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "STOP: keep_own_values: a record of this rank has no row of values"
+                     FAIL_REGULAR_EXPRESSION "OwnRows: FAIL")
+add_test(NAME OwnTableRowsLost COMMAND own_rows_check lostrow)
+set_tests_properties(OwnTableRowsLost PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "STOP: keep_own_rows: a wall or a connection of this rank has no row"
+                     FAIL_REGULAR_EXPRESSION "OwnRows: FAIL")
+
+# Count of an MPI message (MessageCount): message_count multiplies the factors in 64 bits; the count is returned at
+# 2**31 - 1 and below, and the run stops with exit code 1 and the message just above it, on a negative factor and past
+# 64 bits
+add_fortran_executable(message_count_check unit/message_count_check.f90)
+add_test(NAME MessageCount COMMAND message_count_check)
+set_tests_properties(MessageCount PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60)
+
+# Associate names and OpenMP (OmpAssociateNames): in this tree's src/, in MORPH_PATH's and in the unit programs no name of
+# an ASSOCIATE or SELECT TYPE construct crosses an OpenMP construct (check_associate_omp.py, which runs its self-test
+# first). Such code conforms, and ifx 2023.1 and 2024.1.0 compile some of it wrong (docs/getting-started/installation.md);
+# the pull-request check builds with gfortran only, so it reads the sources instead
+fuss_register(OmpAssociateNames 60 "fast;implementation"
+              python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/check_associate_omp.py
+              ${CMAKE_SOURCE_DIR}/src ${MORPH_PATH}/src ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 
 # ===========================================================================
 #  Smoke runs of the cases without a verifier
@@ -194,6 +278,16 @@ if (USE_MPI)
                 bash ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/periodic_sector/run_sector.sh
                 ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/periodic_sector ${_WORK}/PeriodicSectorMPI $<TARGET_FILE:${solver}> --mpi 2)
   set_tests_properties(PeriodicSectorMPI PROPERTIES PROCESSORS 2)
+  # the two periodic decks of MirrorLeftHanded (two blocks each) and their mirror images on two ranks
+  fuss_register(MirrorLeftHandedMPI 600 "needs-mpi;implementation"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/mirror/run_mirror.sh
+                ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/mirror ${_WORK}/MirrorLeftHandedMPI $<TARGET_FILE:${solver}> --mpi 2)
+  set_tests_properties(MirrorLeftHandedMPI PROPERTIES PROCESSORS 2)
+  # the seven decks of OppositeHanded and their reversed cuts on two ranks, each rank owning a block
+  fuss_register(OppositeHandedMPI 600 "needs-mpi;implementation"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/mirror/run_reversed.sh
+                ${CMAKE_CURRENT_SOURCE_DIR}/numerics-features/mirror ${_WORK}/OppositeHandedMPI $<TARGET_FILE:${solver}> --mpi 2)
+  set_tests_properties(OppositeHandedMPI PROPERTIES PROCESSORS 2)
 
   # The same output bits on 1x1, 1x4, 2x1, 4x1 and 2x2 (ranks x threads) on a box of 4 blocks and a chimera pair
   fuss_add_mpi_script(MPIBitIdentity       mpi/bit-identity/run.sh        900 "needs-mpi;implementation")
@@ -210,5 +304,184 @@ if (USE_MPI)
   fuss_add_mpi_script(MPIRuntimeInput      input-io/mpi-runtime-input.sh  300 "needs-mpi;implementation")
   fuss_add_mpi_script(MPIExitCodes         input-io/mpi-exit-codes.sh     300 "needs-mpi;implementation")
   fuss_add_mpi_script(MPIRestart           input-io/mpi-restart.sh        300 "needs-mpi;implementation")
+  # the exchange history of a 307 face under tr-bdf2 on 2 ranks (the face on rank 0 and on rank 1) and its restart there
+  fuss_add_mpi_script(MPIRestart307        input-io/mpi-restart-307.sh    300 "needs-mpi;implementation")
+  # the tr-bdf2 fallback of a set of joined blocks split across 2 and 3 ranks, byte for byte against 1 rank
+  fuss_add_mpi_script(MPITrbdf2Fallback    input-io/mpi-trbdf2-fallback.sh 300 "needs-mpi;implementation")
   fuss_add_mpi_script(MPIDecompositionMap  input-io/mpi-decomposition-map.sh 300 "needs-mpi;implementation")
+  # the stage-by-stage step on two ranks: each path's state on every rank and OUTPUT/, byte for byte
+  fuss_register(SharedStepMPI 600 "needs-mpi;unit"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/shared_step.sh $<TARGET_FILE:shared_step_check>
+                ${CMAKE_CURRENT_SOURCE_DIR} ${_WORK}/SharedStepMPI $<TARGET_FILE:${solver}> mpi)
+  set_tests_properties(SharedStepMPI PROPERTIES PROCESSORS 2)
+  # the stops of OwnRowsLost and OwnTableRowsLost on three ranks, rank 1 alone finding a record without its row: every
+  # rank stops, with exit code 1 and its STOP line, within the script's time limit (own_rows_mpi.sh)
+  fuss_register(OwnRowsLostMPI 120 "needs-mpi;implementation;unit"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/own_rows_mpi.sh $<TARGET_FILE:own_rows_check>
+                ${_WORK}/OwnRowsLostMPI values)
+  set_tests_properties(OwnRowsLostMPI PROPERTIES PROCESSORS 3)
+  fuss_register(OwnTableRowsLostMPI 120 "needs-mpi;implementation;unit"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/own_rows_mpi.sh $<TARGET_FILE:own_rows_check>
+                ${_WORK}/OwnTableRowsLostMPI rows)
+  set_tests_properties(OwnTableRowsLostMPI PROPERTIES PROCESSORS 3)
+endif()
+
+# ===========================================================================
+#  Gate scripts (gate): the scripts of test/ run by hand, under CTest
+#  ctest -L gate (all), ctest -R Gate_Pyrolysis -V (one); every gate also carries verification (outside the PR tier)
+# ===========================================================================
+# Each runs in its own folder runs/gates/<test name>, on this tree's executable ($<TARGET_FILE>); exit code 77 is a skip
+# (a check the script could not run), which ctest reports as Not Run. FUSS_GATE_WORK moves the folders: a build tree on
+# NFS slows the gates that write at every iteration by 10 to 200 times (measured 2026-11-26), use a local disk there
+set(FUSS_GATE_WORK "${_WORK}/gates" CACHE PATH "Folder of the work folders of the gate tests (default: runs/gates of the build tree)")
+set(_GATES "${FUSS_GATE_WORK}")
+if (USE_MPI)
+  set(_FUSS_PRESET mpi)        # the preset check_build_config.sh compares this tree with
+else()
+  set(_FUSS_PRESET default)
+endif()
+set(FUSS_GATE_THREADS 8 CACHE STRING "Threads of the cross-thread legs of the gates (pyrolysis, determinism): their PROCESSORS")
+
+# fuss_add_gate(NAME TIMEOUT LABELS command...): a gate script, with SKIP_RETURN_CODE 77 and no __pycache__ written
+function(fuss_add_gate NAME TIMEOUT LABELS)
+  fuss_register(${NAME} ${TIMEOUT} "${LABELS}" ${ARGN})
+  set_tests_properties(${NAME} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "PYTHONDONTWRITEBYTECODE=1;FUSS_GATE_PRESET=${_FUSS_PRESET};FUSS_GATE_P8_THREADS=${FUSS_GATE_THREADS};FUSS_GATE_XTHREADS=${FUSS_GATE_THREADS}")
+endfunction()
+
+# Physics gates: `run_physics_gates.sh -c <gate>` per gate, 1 thread. TIMEOUT >= 5 x the walls of 2026-11-26 (pcprop9,
+# 1 thread, work folders on a local disk: the hand runs and this registration's first ctest run; ATC 2.2 and 2.3 on 200
+# cells: 577 s and 1288 s solver walls; pyrolysis with its 0-D and conduction ladder rungs: 109 s), at least 300 s.
+# DarcyTrbdf2Fallback 900 s: nine solver runs of the kinetic slab (the pressure-drop deck checked, then it and the
+# finest rung of the second ladder with each of the two pressure solvers at 1 and at FUSS_GATE_XTHREADS threads,
+# compared byte for byte). Measured on a 24-core machine: alone 154.74 s (load 2.48 to 2.90), 273.91 s (6.54 to 9.91)
+# and 281.91 s (9.05 to 12.61), through ctest alone 175.55 s (6.25 to 10.05), in a run of the whole gate tier a stop at
+# the 300 s it had (20 to 22 processes busy); on a 48-core machine, in a run of the whole tier, 276.23 s (the tier's
+# load 35.0 at its start, 34.6 at its end)
+set(_PHYSICS_GATES
+  Freestream:freestream:300 Conservation:conservation:300 Bc303Qrad:bc303_qrad:300 Bc303Qrad1d:bc303_qrad_1d:300
+  RadiationEquilibrium:radiation_equilibrium:300 ConjugateTwoLayer:conjugate_two_layer:300
+  ConjugateReceding:conjugate_receding:300 ConjugateRecedingT2:conjugate_receding_t2:300 Receding:receding:300
+  ResidualConvergence:residual_convergence:1500 Pyrolysis:pyrolysis:600
+  Pyrolysis103:pyrolysis_103:300 PyrolysisTwoLayer:pyrolysis_two_layer:300
+  DarcySealedNosource:darcy_sealed_nosource:300 DarcyMassBalance1d:darcy_mass_balance_1d:300
+  DarcySealedProfile:darcy_sealed_profile:300 DarcyKlinkenberg:darcy_klinkenberg:300
+  DarcyTensorLinear2d:darcy_tensor_linear_2d:300 Darcy0d:darcy_0d:300 DarcyAtc2ChemistryOff:darcy_atc2_chemistry_off:300
+  BenchPressureTransient:bench_pressure_transient:300 BenchTranspiration:bench_transpiration:300
+  BenchSharpFront:bench_sharp_front:300 BenchBaumAtreya:bench_baum_atreya:300 BenchZhang2010:bench_zhang2010:300
+  AblationZeroBlowing:ablation_zero_blowing:300 AblationSebClosure:ablation_seb_closure:300
+  Ablation306Static:ablation_306_static:400 AblationAtc21:ablation_atc21:300
+  AblationNodeshiftInert:ablation_nodeshift_inert:300 AblationRemapUniform:ablation_remap_uniform:300
+  AblationAtc22:ablation_atc22:3000 AblationAtc23:ablation_atc23:6600 AblationCoupled307:ablation_coupled307:300
+  AblationSmoothing:ablation_smoothing:300 AblationRecedingFront:ablation_receding_front:300
+  PeriodicMotion:periodic_motion:300 PeriodicReceding:periodic_receding:300 PeriodicDarcy:periodic_darcy:300
+  BenchDtLadderT1:bench_dt_ladder_t1:300 BenchDtLadderT2:bench_dt_ladder_t2:300 BenchDtLadderT3:bench_dt_ladder_t3:300
+  DarcyTrbdf2Fallback:darcy_trbdf2_fallback:900 DarcyTrbdf2Groups:darcy_trbdf2_groups:300
+  BenchBaumAtreyaTrbdf2:bench_baum_atreya_trbdf2:300 DarcyMassBalance1dTrbdf2:darcy_mass_balance_1d_trbdf2:300
+  DarcyTrbdf2MovingPw:darcy_trbdf2_moving_pw:300 DarcyTrbdf2MovingEta:darcy_trbdf2_moving_eta:300
+  DarcyTrbdf2StepJump:darcy_trbdf2_step_jump:900 PeriodicDarcyTrbdf2:periodic_darcy_trbdf2:300
+  AblationRemapUniformTrbdf2:ablation_remap_uniform_trbdf2:300
+  AblationRecedingFrontTrbdf2:ablation_receding_front_trbdf2:300 AblationCoupled307Trbdf2:ablation_coupled307_trbdf2:300
+  DarcyTrbdf2Uniform:darcy_trbdf2_uniform:300 DarcyTrbdf2Pricing:darcy_trbdf2_pricing:300
+  DarcyTrbdf2Blocks:darcy_trbdf2_blocks:300 DarcyTrbdf2Restart:darcy_trbdf2_restart:300
+  DarcyTrbdf2Restart307Moving:darcy_trbdf2_restart307_moving:300
+  Darcy0dTrbdf2:darcy_0d_trbdf2:300 BenchPressureTransientTrbdf2:bench_pressure_transient_trbdf2:300
+  BenchTranspirationTrbdf2:bench_transpiration_trbdf2:300 BenchSharpFrontTrbdf2:bench_sharp_front_trbdf2:300 DarcyAtc2ChemistryOffTrbdf2:darcy_atc2_chemistry_off_trbdf2:300)
+# fuss_add_physics_gate(NAME GATE TIMEOUT [options]): Gate_<NAME> runs the gate GATE of run_physics_gates.sh
+function(fuss_add_physics_gate NAME GATE TIMEOUT)
+  fuss_add_gate(Gate_${NAME} ${TIMEOUT} "gate;physics;verification"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/run_physics_gates.sh -b $<TARGET_FILE:${solver}>
+                -w ${_GATES}/Gate_${NAME} -c ${GATE} ${ARGN})
+endfunction()
+foreach(_g IN LISTS _PHYSICS_GATES)
+  string(REPLACE ":" ";" _g "${_g}")
+  list(GET _g 0 _name)
+  list(GET _g 1 _gate)
+  list(GET _g 2 _timeout)
+  fuss_add_physics_gate(${_name} ${_gate} ${_timeout})
+endforeach()
+# receding with its .slow grids N160/N320 (-a; 637 s at 1 thread)
+fuss_add_physics_gate(RecedingAll receding 3600 -a)
+# the cross-thread leg of pyrolysis (energy_audit at 1 and FUSS_GATE_THREADS threads, byte for byte)
+set_tests_properties(Gate_Pyrolysis PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
+# the cross-thread leg of the tr-bdf2 fallback gate (1 and FUSS_GATE_THREADS threads, byte for byte)
+set_tests_properties(Gate_DarcyTrbdf2Fallback PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
+
+# The other gate scripts, 1 thread; TIMEOUT as above (local-disk walls of 2026-11-26: restart 27 s, guard demos 16 s,
+# determinism 21 s; the MPI gates on sprop2, 2026-11-27, alone and beside other tests: Gate_MPI 161-173 s, Gate_RestartMPI
+# 1.9-2.5 s, Gate_GuardDemosMPI 110-138 s (67 s on pcprop9), Gate_RuntimeIniMPI 6.5-7.5 s). The runtime-input gates take
+# 6 x their per-run bound (300 s, 900 s on N > 1 ranks) plus a margin, so that the script reports a hung run itself.
+# ctest_requires.sh turns a missing requirement into a skip (77): Intel MPI for the
+# MPI gates, the build's own compiler (its version: gfortran reads only its own .mod files), CMakePresets.json
+set(_REQ bash ${CMAKE_CURRENT_SOURCE_DIR}/ctest_requires.sh)
+set(_FC "fc=${CMAKE_Fortran_COMPILER}")
+if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+  set(_FC "fc=${CMAKE_Fortran_COMPILER}:${CMAKE_Fortran_COMPILER_VERSION}")
+endif()
+# a run split in two halves with a restart between reproduces the continuous run (run_restart_gate.sh)
+fuss_add_gate(Gate_Restart 300 "gate;implementation;verification"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/run_restart_gate.sh -b $<TARGET_FILE:${solver}> -w ${_GATES}/Gate_Restart)
+# every set-up refusal stops the configuration it is meant to reject, with its text and exit code 1
+fuss_add_gate(Gate_GuardDemos 300 "gate;implementation;verification"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/run_guard_demos.sh -b $<TARGET_FILE:${solver}> -w ${_GATES}/Gate_GuardDemos)
+# input.ini read again during the run: only the runtime-mutable keys apply (each run bounded at 300 s)
+fuss_add_gate(Gate_RuntimeIni 2400 "gate;implementation;verification"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/run_runtime_ini_gate.sh -b $<TARGET_FILE:${solver}> -w ${_GATES}/Gate_RuntimeIni)
+# the per-stage hook is checked at compile time, against this tree's modules
+fuss_add_gate(Gate_HookInterface 300 "gate;implementation;verification"
+              ${_REQ} ${_FC} -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_hook_interface_check.sh)
+set_property(TEST Gate_HookInterface APPEND PROPERTY ENVIRONMENT
+             "FC=${CMAKE_Fortran_COMPILER}" "FUSS_MODULE_DIR=${CMAKE_Fortran_MODULE_DIRECTORY}")
+# MORPH (MORPH_PATH of this tree) depends on no FUSS module, stops nowhere, compiles -Wall clean; its unit programs give
+# the same output at 1 and 8 threads (MORPH's own script). TIMEOUT 900 s: it compiles the library with -Wall and each of
+# its 22 unit programs with the library's sources, and runs each program at 1 and at 8 threads. Measured on a 24-core
+# machine: alone 260.90 s (load 11.04 to 8.52), through ctest alone 260.35 s (7.36 to 6.25), in a run of the whole gate
+# tier 259.79 s (20 to 22 processes busy); on a 48-core machine: alone 311.29 s (26.95 to 29.69), through ctest alone a
+# stop at the 300 s it had (32.40 to 31.73), in a run of the whole tier a stop at 300 s (the tier's load 35.0 at its
+# start, 34.6 at its end)
+fuss_add_gate(Gate_MorphGuards 900 "gate;implementation;verification"
+              ${_REQ} ${_FC} -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_morph_guards.sh)
+set_property(TEST Gate_MorphGuards APPEND PROPERTY ENVIRONMENT "FC=${CMAKE_Fortran_COMPILER}" "MORPH_PATH=${MORPH_PATH}")
+set_tests_properties(Gate_MorphGuards PROPERTIES PROCESSORS 8)
+# every point-to-point MPI call of src/ carries a distinct named tag constant (static)
+fuss_add_gate(Gate_MPITags 300 "gate;implementation;verification"
+              python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/check_mpi_tags.py --dir ${CMAKE_SOURCE_DIR}/src)
+# this tree was configured as its preset of CMakePresets.json says (mpi with USE_MPI, else default); skip without one
+fuss_add_gate(Gate_BuildConfig 300 "gate;implementation;verification"
+              ${_REQ} file=${CMAKE_SOURCE_DIR}/CMakePresets.json --
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/check_build_config.sh --preset ${_FUSS_PRESET})
+
+# The cross-thread section of run_determinism_gate.sh (-X): three cases at 1 and FUSS_GATE_THREADS threads, field.tec
+# byte for byte, in the work folder only. Not registered: its two full passes and run_init_sweep.sh, which run every case
+# in place through run_regression.sh (they replace the OUTPUT/ and bin/ folders of the cases in the source tree), and
+# the init sweep also builds twice into bin/ of the source tree (docs/development/testing.md)
+fuss_add_gate(Gate_Determinism 300 "gate;implementation;verification"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/run_determinism_gate.sh -X -b $<TARGET_FILE:${solver}>
+              -w ${_GATES}/Gate_Determinism)
+set_tests_properties(Gate_Determinism PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
+
+# MPI gates (mpi-gate, not needs-mpi: CI's MPI job runs Open MPI, these launch Intel MPI's $I_MPI_ROOT/bin/mpirun and
+# skip without it). The forms and rank counts of the records: run_mpi_gate.sh (up to 4 ranks), the restart of the
+# 4-block receding slab on 4 ranks, the guard demos on 2, the runtime input on 4, the memory gate on 1 and 8
+if (USE_MPI)
+  fuss_add_gate(Gate_MPI 900 "gate;mpi-gate;verification"
+                ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_mpi_gate.sh -b $<TARGET_FILE:${solver}>
+                -w ${_GATES}/Gate_MPI)
+  fuss_add_gate(Gate_RestartMPI 300 "gate;mpi-gate;verification"
+                ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_restart_gate.sh -b $<TARGET_FILE:${solver}>
+                -w ${_GATES}/Gate_RestartMPI -m 4 -c test/moving-mesh/receding_4blk:200)
+  fuss_add_gate(Gate_GuardDemosMPI 700 "gate;mpi-gate;verification"
+                ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_guard_demos.sh -b $<TARGET_FILE:${solver}>
+                -w ${_GATES}/Gate_GuardDemosMPI -m 2)
+  fuss_add_gate(Gate_RuntimeIniMPI 6000 "gate;mpi-gate;verification"
+                ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_runtime_ini_gate.sh -b $<TARGET_FILE:${solver}>
+                -w ${_GATES}/Gate_RuntimeIniMPI -m 4)
+  # the peak memory of every rank against the array model (test/tools/memmodel.py, test/memory-bounds.txt):
+  # three generated cases and their floor twins at 1 and 8 ranks, then their 8-rank outputs against the 1-rank ones
+  fuss_add_gate(Gate_Memory 1800 "gate;mpi-gate;verification"
+                ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_memory_gate.sh -b $<TARGET_FILE:${solver}>
+                -w ${_GATES}/Gate_Memory -M ${MORPH_PATH})
+  set_tests_properties(Gate_Memory PROPERTIES PROCESSORS 8)
+  set_tests_properties(Gate_MPI Gate_RestartMPI Gate_RuntimeIniMPI PROPERTIES PROCESSORS 4)
+  set_tests_properties(Gate_GuardDemosMPI PROPERTIES PROCESSORS 2)
 endif()

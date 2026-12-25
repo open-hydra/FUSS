@@ -141,6 +141,7 @@ nav:
         - Diffusive Flux: theory/numerics/spatial/diffusive-flux.md
         - Face Conductivity: theory/numerics/spatial/face-conductivity.md
         - Boundary Faces: theory/numerics/spatial/boundary-faces.md
+        - Pyrolysis-Gas Fluxes: theory/numerics/spatial/pyrolysis-gas-fluxes.md
         - Ghost Cells: theory/numerics/spatial/ghost-cells.md
         - Grid Metrics: theory/numerics/spatial/metrics.md
       - Time Integration:
@@ -150,6 +151,8 @@ nav:
         - Multigrid:
           - Grid Sequencing: theory/numerics/time/multigrid/index.md
           - The FAS Cycle: theory/numerics/time/multigrid/fas-cycle.md
+    - Pyrolysis: theory/pyrolysis.md
+    - Ablating Walls: theory/ablation.md
 
   - Verification & Validation:
     - vv/index.md
@@ -170,6 +173,15 @@ nav:
       - Mesh Independence: vv/fas/mesh-independence.md
       - Difficult Meshes: vv/fas/difficult-meshes.md
     - Parallel Scaling: vv/parallel-scaling.md
+    - Parallel Identity: vv/parallel-identity.md
+    - Pyrolysis Kinetics and 0-D Decomposition: vv/pyrolysis-kinetics-0d.md
+    - Pyrolysis Energy Audit: vv/pyrolysis-energy-audit.md
+    - Two Materials in One Block under Pyrolysis: vv/pyrolysis-two-layer.md
+    - Ablation Test Case 1: vv/pyrolysis-atc1.md
+    - Ablation Test Case 2 (chemistry off): vv/pyrolysis-atc2.md
+    - Darcy Gas Closure, Exact Solutions: vv/darcy-exact.md
+    - Pyrolysis Literature Benchmarks: vv/pyrolysis-literature.md
+    - Ablating Wall: vv/ablating-wall.md
 
   - Developer Guide:
     - development/index.md

@@ -1,38 +1,63 @@
 module FUSS_Mod_Metrics
+  use FUSS_Mod_MPI, only: fuss_abort, is_local_block
   use iso_fortran_env, only: I4 => int32, R8 => real64
-  
+
   implicit none
 
 contains
 
+  !> Geometry of every block and every ghost-cell interface, on every multigrid level.
+  !>
+  !> The interior cells (volume, metric tensor, cell lengths, face normals and areas) come from MORPH through Adapter_Morph
+  !> a moving mesh refreshes them, vol_old and the swept volumes from the same kernel every step (Update_Mesh),
+  !> so the discrete GCL holds by construction. Lib_Metrics gives the mesh type, the ghost-cell metrics and the set-up
+  !> checks of the cells; Lib_Stencil_Metrics the face metrics of the diffusive fluxes, refreshed by Update_Mesh too.
   subroutine Setup_Metrics ( domain )
     use FUSS_Base_Types_m
     use FUSS_Advanced_Types_m
     use FUSS_Global_m
-    use FUSS_Lib_Metrics
+    use FUSS_Lib_Metrics, only: Check_Mesh_Type, Compute_Metric_Tensor, Stop_On_Bad_Metric, bad_metric, skew_factor_max
+    use FUSS_Adapter_Morph, only: Adapter_Block_Metrics
     use FUSS_Lib_Stencil_Metrics, only: Setup_Face_Metrics
     use FUSS_Lib_Periodic, only: Setup_Periodic
     use FUSS_Mod_MPI, only: is_local_block, mpi_allreduce_max_r8, mpi_stop_if_any
     use FUSS_Mod_dt, only: Skew_Factor
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
-    logical :: bad
     ! Local
-    integer :: b, i, j, k, g
-    real(R8) :: fmax
-    integer :: Bm, Im, Jm, Km, Fm, Bs, Is, Js, Ks, Fs, d11s, d12s, d21s, d22s
-    type(FUSS_vector_3D_type) :: N1, N2, N3, N4, N5, N6, N7, N8
+    logical  :: bad, ok
+    integer  :: b, i, j, k, ci, cj, ck
+    real(R8) :: fmax, volx
+    character(len=256) :: message
+    type(FUSS_vector_3D_type) :: N1, N2, N3, N4, N5, N6, N7, N8, dlx
+    type(FUSS_tensor_3D_type) :: Mx
 
+    ! Mesh type (ndir, delthe) from the nodes of every block (upstream a207291)
     call Check_Mesh_Type ( domain )
 
     ! A cell folded at one of its corners, or turned against its block, stops the run here
     call Check_Folded_Cells ( domain, bad )
     call mpi_stop_if_any ( bad, 'degenerate or folded cell in the mesh (see above)', '' )
+
+    ! Interior cells: MORPH. A block it rejects stops every rank together
+    bad = .false.
     do b = 1, domain % nb
       if (.not. is_local_block(b)) cycle
-      !$omp parallel
-      ! Compute metric tensor and cell dimension across i,j,k. => block % M, & block % dl      
-      !$omp do collapse(3) private(i, j, k, N1, N2, N3, N4, N5, N6, N7, N8)
+      call Adapter_Block_Metrics ( domain%blk(b), domain%nb, b, ok, message, ci, cj, ck )
+      if ( .not. ok ) then
+        write(*,'(A)')            ' [ERROR] mesh geometry is invalid'
+        write(*,'(A,A)')          '         ', trim(message)
+        write(*,'(A,4(I0,A))')    '         at block ', b, ', cell (', ci, ',', cj, ',', ck, ')'
+        bad = .true.
+        exit
+      endif
+    enddo
+    call mpi_stop_if_any ( bad, 'mesh geometry is invalid (see above)', '' )
+
+    ! The size, sign and volume checks of Compute_Metric_Tensor on the interior cells, into scratch: MORPH's values stay
+    do b = 1, domain % nb
+      if (.not. is_local_block(b)) cycle
+      !$omp parallel do collapse(3) private(i, j, k, N1, N2, N3, N4, N5, N6, N7, N8, Mx, dlx, volx)
       do k = 1, domain % blk(b) % dim(3)
       do j = 1, domain % blk(b) % dim(2)
       do i = 1, domain % blk(b) % dim(1)
@@ -44,16 +69,10 @@ contains
         N6 % c = domain % blk(b) % node(i  ,j-1,k  ) % c
         N7 % c = domain % blk(b) % node(i  ,j  ,k-1) % c
         N8 % c = domain % blk(b) % node(i  ,j  ,k  ) % c
-        call Compute_Metric_Tensor ( N1, N2, N3, N4, N5, N6, N7, N8, domain % blk(b) % M(i,j,k), domain % blk(b) % dl(i,j,k), domain % blk(b) % vol(i,j,k), &
-                                     loc = [b, i, j, k, 0] )
+        call Compute_Metric_Tensor ( N1, N2, N3, N4, N5, N6, N7, N8, Mx, dlx, volx, loc = [b, i, j, k, 0] )
       enddo; enddo; enddo
-      !$omp end parallel
-      ! A degenerate or inverted cell (Compute_Metric_Tensor wrote the first one): no further block here; every rank
-      ! stops together below
+      !$omp end parallel do
       if ( bad_metric ) exit
-
-      ! Compute Normal & Area
-      call Compute_Norm_Area ( domain % blk(b) )
     enddo
     call Stop_On_Bad_Metric ( )
 
@@ -82,24 +101,69 @@ contains
       call mpi_allreduce_max_r8 ( fmax, skew_factor_max )
     end if
 
+    call Setup_BC_Metrics ( domain )
+
+    ! Face metrics of the diffusive fluxes from the positions of the cell centres (after the ghost metrics: the
+    ! connections read bcv%Mg1)
+    call Setup_Face_Metrics ( domain )
+
+  end subroutine Setup_Metrics
+
+
+  !> Ghost-cell metrics of every boundary record of the blocks of this rank, at set-up and on the per-step refresh of a
+  !> moving mesh (Update_Mesh): they are functions of the block geometry, and on a moving mesh left at their t = 0 values
+  !> the geometry the solver describes at the boundary is not the one it solves on.
+  !>
+  !> bcv%Mg1 IS LOAD-BEARING. At a block connection (101) it is the neighbour's cell metric: the two-sided interface balance
+  !> of diffusive-metric = mean (Connection_Face_Flux_Tint), the normal column of the stencil face metric and the width
+  !> of the neighbour in the series conductivity (Lib_Stencil_Metrics, Connection_Face_Flux) all read it. Measured on
+  !> test/numerics-features/conjugate_two_layer (dx2/dx1 = 4, exact solution piecewise linear) in an earlier version: correct
+  !> max |T - T_exact| = 4.5e-09 K, every bcv%Mg1 halved 2.9e+01 K; on multimat_Plate (equal spacing at every interface)
+  !> the same sabotage changes nothing. The Darcy flux of type 2 reads it per side (Mod_Darcy, Connection_Terms).
+  !> The metric of the second ghost layer, the cell lengths and the volumes of the ghost cells are read nowhere: the
+  !> metric routines write them in their intent(out) dummies, which this routine gives a scratch of each thread.
+  !>
+  !> Every record of a block of another rank is skipped, at set-up and on the refresh alike: the ghost metrics of a block
+  !> are read only by its rank, and the sign check of Compute_Metric_Tensor reads the metric of the first cell, which only
+  !> that rank computed (MORPH's loop in Setup_Metrics skips the other blocks).
+  subroutine Setup_BC_Metrics ( domain, refresh )
+    use FUSS_Base_Types_m, only: FUSS_tensor_3D_type, FUSS_vector_3D_type
+    use FUSS_Advanced_Types_m
+    use FUSS_Global_m, only: gc
+    use FUSS_Lib_Metrics, only: BC_Connect_Metrics, BC_Symmetry_Metrics, BC_Extrapolate_Metrics, Stop_On_Bad_Metric
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    !> .true. on the per-step refresh of a moving mesh (Update_Mesh)
+    logical, intent(in), optional :: refresh
+    ! Local
+    logical :: is_refresh
+    integer :: i, g, ii
+    integer :: Bm, Im, Jm, Km, Fm, Bs, Is, Js, Ks, Fs, d11s, d12s, d21s, d22s
+    ! What the metric routines return for the two ghost layers behind a face (metric, cell lengths, volume): a record
+    ! keeps the metric of the first layer alone (bcv%Mg1, the only one read); a null face keeps nothing
+    type(FUSS_tensor_3D_type) :: Mgn(2)
+    type(FUSS_vector_3D_type) :: dlgn(2)
+    real(R8)                  :: volgn(2)
+
+    is_refresh = .false.
+    if ( present(refresh) ) is_refresh = refresh
+
     !$omp parallel private(g)
-    ! Create the nodes for gc layers of ghost cell (of the symmetry faces the first layer only: below)
-    !$omp do schedule (dynamic) private(i, Bm, Im, Jm, Km, Fm, Bs, Is, Js, Ks, Fs, d11s, d12s, d21s, d22s)
+    ! The first ghost layer of every record (of the symmetry faces the first layer only: below)
+    !$omp do schedule (dynamic) private(i, Bm, Im, Jm, Km, Fm, Bs, Is, Js, Ks, Fs, d11s, d12s, d21s, d22s, Mgn, dlgn, volgn)
     do i = 1, domain % nbound
       Bm = domain % bc(i) % b
-      ! Ghost metrics land in blk(Bm) and bc(i), read only by the rank owning Bm (BC_Fluxes skips the others), and the
-      ! sign check reads the metric of the first cell, computed by that rank only
       if (.not. is_local_block(Bm)) cycle
-      Im = domain % bc(i) % i 
-      Jm = domain % bc(i) % j 
-      Km = domain % bc(i) % k 
+      Im = domain % bc(i) % i
+      Jm = domain % bc(i) % j
+      Km = domain % bc(i) % k
       Fm = domain % bc(i) % f
       select case ( domain % bc(i) % type )
         case(101) ! block connection
           Bs = domain % bc(i) % bs
-          Is = domain % bc(i) % is 
-          Js = domain % bc(i) % js 
-          Ks = domain % bc(i) % ks 
+          Is = domain % bc(i) % is
+          Js = domain % bc(i) % js
+          Ks = domain % bc(i) % ks
           Fs = domain % bc(i) % fs
           d11s = domain % bc(i) % d11
           d12s = domain % bc(i) % d12
@@ -109,55 +173,175 @@ contains
             ! periodic face (201): the nodes of the source block moved by the motion of the pair
             call BC_Connect_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), &
                                       Is, Js, Ks, Fs, domain % blk(Bs), d11s, d12s, d21s, d22s, &
-                                      domain % bc(i) % Mg, domain % bc(i) % dlg, domain % bc(i) % volg, &
+                                      Mgn, dlgn, volgn, &
                                       Rp = domain % per(domain % bc(i) % per) % R, &
                                       tp = domain % per(domain % bc(i) % per) % t )
           else
             call BC_Connect_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), &
                                       Is, Js, Ks, Fs, domain % blk(Bs), d11s, d12s, d21s, d22s, &
-                                      domain % bc(i) % Mg, domain % bc(i) % dlg, domain % bc(i) % volg)
+                                      Mgn, dlgn, volgn )
           end if
+          domain % bcv(domain % bc(i) % val) % Mg1 = Mgn(1)
         case(300) ! symmetry
-          call BC_Symmetry_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), &
-                                     domain % bc(i) % Mg, domain % bc(i) % dlg, domain % bc(i) % volg, 1 )
+          call BC_Symmetry_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), Mgn, dlgn, volgn, 1 )
+          domain % bcv(domain % bc(i) % val) % Mg1 = Mgn(1)
+        case(103, 307) ! coupled faces: hydra overwrites
+          ! this metric once, after FUSS's setup, with the MOSE neighbour's, and
+          ! its interface temperature reads it; a refresh must keep hydra's (no
+          ! receding block owns a coupled face, guard abl_receding_coupled)
+          if ( .not. is_refresh ) then
+            call BC_Extrapolate_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), Mgn, dlgn, volgn, Bm, chimera = .false. )
+            domain % bcv(domain % bc(i) % val) % Mg1 = Mgn(1)
+          endif
         case default  ! chimera included
-          call BC_Extrapolate_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), &
-                                        domain % bc(i) % Mg, domain % bc(i) % dlg, domain % bc(i) % volg, Bm, &
+          call BC_Extrapolate_Metrics ( Im, Jm, Km, Fm, domain % blk(Bm), Mgn, dlgn, volgn, Bm, &
                                         chimera = ( domain % bc(i) % type == 102 ) )
+          domain % bcv(domain % bc(i) % val) % Mg1 = Mgn(1)
       end select
+    enddo
+    !$omp end do
+    ! The null faces of the local blocks (domain%nul, type 0): the block's ghost cells as the case default above
+    !$omp do schedule (dynamic) private(ii, i, Bm, Mgn, dlgn, volgn)
+    do ii = 1, domain % n_local_nul
+      i  = domain % local_nul_idx(ii)
+      Bm = domain % nul(i) % b
+      call BC_Extrapolate_Metrics ( domain % nul(i) % i, domain % nul(i) % j, domain % nul(i) % k, domain % nul(i) % f, &
+                                    domain % blk(Bm), Mgn, dlgn, volgn, Bm, chimera = .false. )
     enddo
     !$omp end do
     ! The further layers of the symmetry faces copy the cells g - 1 behind the face, which in a direction with fewer
     ! cells than g are ghost cells of the opposite face: one layer at a time, after every face has written the previous
     ! one (the barrier at the end of each loop), so that no face reads a ghost cell that another one is writing
     do g = 2, gc
-      !$omp do schedule (dynamic) private(i, Bm)
+      !$omp do schedule (dynamic) private(i, Bm, Mgn, dlgn, volgn)
       do i = 1, domain % nbound
         if ( domain % bc(i) % type /= 300 ) cycle
         Bm = domain % bc(i) % b
         if (.not. is_local_block(Bm)) cycle
         call BC_Symmetry_Metrics ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k, &
-                                   domain % bc(i) % f, domain % blk(Bm), &
-                                   domain % bc(i) % Mg, domain % bc(i) % dlg, domain % bc(i) % volg, g )
+                                   domain % bc(i) % f, domain % blk(Bm), Mgn, dlgn, volgn, g )
       enddo
       !$omp end do
     enddo
     !$omp end parallel
-    ! A degenerate or inverted ghost cell (Compute_Metric_Tensor wrote the first one): every rank stops together
+    ! A degenerate or inverted ghost cell (Compute_Metric_Tensor wrote the first one): every rank stops together, on the
+    ! refresh too (one reduction of a flag per step)
     call Stop_On_Bad_Metric ( )
 
-    ! Face metrics of the diffusive fluxes from the positions of the cell centres
-    call Setup_Face_Metrics ( domain )
+  end subroutine Setup_BC_Metrics
 
-  end subroutine Setup_Metrics
 
+  !> Advance the mesh one step and refresh all geometry. Called once per time
+  !> step, NOT once per Runge-Kutta stage: the swept volumes describe the motion
+  !> over the whole step, and re-applying the law per stage would move the mesh
+  !> n_RK times as far.
+  !>
+  !> Must be called OUTSIDE any OpenMP parallel region -- the MORPH kernels open
+  !> their own, exactly as Setup_Metrics does.
+  !>
+  !> `dt` here only decides WHERE the mesh is placed. The discrete GCL holds for
+  !> whatever motion actually occurred, because the swept volumes are computed
+  !> from the old and new node positions themselves, not from dt. So an imperfect
+  !> dt estimate costs accuracy, never conservation.
+  subroutine Update_Mesh ( domain, t, dt )
+    use FUSS_Advanced_Types_m
+    use FUSS_Config_Types_m, only: obj_mesh_motion
+    use FUSS_Adapter_Morph,  only: Adapter_Update_Mesh
+    use FUSS_Mod_Recession,  only: Compute_Node_Recession, Assert_Interface_Nodes
+    use FUSS_Mod_GhostExchange, only: exchange_node_planes
+    use FUSS_Mod_Periodic_Checks, only: Check_Periodic_Faces
+    use FUSS_Lib_Stencil_Metrics, only: Setup_Face_Metrics
+    implicit none
+    type(FUSS_domain_type), intent(inout) :: domain
+    real(R8),               intent(in)    :: t, dt
+    ! Local
+    integer  :: b, ci, cj, ck, si, sj, sk
+    logical  :: ok, nodeshift
+    real(R8) :: gcl_rel, sweep_ratio
+    character(len=256) :: message
+
+    if ( .not. obj_mesh_motion%enabled ) return
+
+    ! Surface recession: one displacement per surface
+    ! node, over every block that shares it, BEFORE any per-block law.
+    nodeshift = ( trim(obj_mesh_motion%law) == 'nodeshift' )
+    if ( nodeshift ) call Compute_Node_Recession ( domain, dt )
+
+    do b = 1, domain%nb
+      if (.not. is_local_block(b)) cycle
+
+      call Adapter_Update_Mesh ( domain%blk(b), domain%nb, b, t, dt, &
+                                 gcl_rel, sweep_ratio, si, sj, sk, &
+                                 ok, message, ci, cj, ck )
+
+      if ( .not. ok ) then
+        write(*,'(A)')         ' [ERROR] mesh update failed'
+        write(*,'(A,A)')       '         ', trim(message)
+        write(*,'(A,4(I0,A))') '         at block ', b, ', cell (', ci, ',', cj, ',', ck, ')'
+        call fuss_abort ( 1 )
+      endif
+
+      ! Assert the discrete GCL every step. A violation means the geometry and
+      ! the ALE state update disagree about how much volume was swept, which
+      ! corrupts the solution silently -- so it is fatal, not a warning.
+      if ( gcl_rel > obj_mesh_motion%gcl_tol ) then
+        write(*,'(A)')          ' [ERROR] discrete Geometric Conservation Law violated'
+        write(*,'(A,ES12.4,A,ES12.4)') '         relative residual ', gcl_rel, &
+                                       ' exceeds tolerance ', obj_mesh_motion%gcl_tol
+        write(*,'(A,I0)')       '         block ', b
+        call fuss_abort ( 1 )
+      endif
+
+      ! Moving-mesh stability. The GCL says the geometry is self-consistent; it
+      ! says nothing about the mesh having moved too far in one step. Once a
+      ! cell sweeps out more than its own volume the remap's coefficient on that
+      ! cell's own state goes negative and the update extrapolates. dt is chosen
+      ! from conduction alone and carries no mesh-velocity limit, so nothing
+      ! upstream prevents this.
+      if ( sweep_ratio >= 1.0d0 ) then
+        write(*,'(A)')          ' [ERROR] the mesh moved too far in one time step'
+        write(*,'(A,ES12.4,A)') '         a cell swept out ', sweep_ratio, ' times its own volume;'
+        write(*,'(A)')          '         the conservative remap is unstable at or above 1.'
+        write(*,'(A,4(I0,A))')  '         worst at block ', b, ', cell (', si, ',', sj, ',', sk, ')'
+        write(*,'(A)')          '         Reduce the mesh velocity or the time step (lower vnn).'
+        call fuss_abort ( 1 )
+      endif
+    enddo
+
+    ! A block connection between two ranks builds its ghost metric from the
+    ! neighbour's node planes: bring them to this rank first.
+    call exchange_node_planes ( domain )
+
+    ! Periodic faces (201): the two faces of every pair must still be images by the pair's motion of the set-up, the
+    ! motion the ghost metrics below are rebuilt with (Mod_Periodic_Checks); after the exchange, which
+    ! brings the other face of a pair across ranks
+    call Check_Periodic_Faces ( domain )
+
+    ! The shared nodes of every block interface must still coincide bitwise; after
+    ! the exchange, so that a face shared with another rank's block is checked
+    ! against that block's moved nodes. A periodic face (201)
+    ! shares no node: Check_Periodic_Faces above checks it by images.
+    if ( nodeshift ) call Assert_Interface_Nodes ( domain )
+
+    ! The ghost-cell metrics and then the face metrics of the diffusive fluxes are functions of the geometry that has just
+    ! moved: rebuilt in that order (Setup_Face_Metrics reads bcv%Mg1 of the connections and the node planes brought
+    ! above). Computed once, the face metrics would keep the t = 0 geometry in every interior, wall and connection flux:
+    ! the stale inverse-metric red control of the chimera merge (2026-10-17) moved ATC 2.2 / 2.3 by 54 / 265 K,
+    ! invisible to the 1-vs-N gate. TEST ONLY skip-bc-metrics-refresh keeps both stale: the red control of the
+    ! receding conjugate case.
+    if ( .not. obj_mesh_motion%skip_bc_metrics_refresh ) then
+      call Setup_BC_Metrics ( domain, refresh = .true. )
+      call Setup_Face_Metrics ( domain )
+    endif
+
+  end subroutine Update_Mesh
 
   !> A cell is the image of the unit cube by the trilinear map of its eight nodes, and a finite volume needs that map
   !> one-to-one: its Jacobian keeps the sign of the block in the whole cell. At a corner the Jacobian is
   !> J = e_i . (e_j x e_k), with e_i, e_j and e_k the three edges from that corner along i, j and k. The run stops at
   !> setup when, at a corner of a cell of a local block, s J <= 1e-12 |e_i| |e_j| |e_k| (Hadamard's bound, the measure of
   !> the determinant check of Compute_Metric_Tensor), with s the sign of the determinant of the mean edges of the first
-  !> cell of the block, the cell from which Compute_Norm_Area takes the orientation of the normals; a degenerate first
+  !> cell of the block, the cell from which MORPH takes the orientation of the normals; a degenerate first
   !> cell, which gives the block no orientation, stops the run there, as that determinant check would. A corner with an
   !> edge of zero length (nodes that coincide on an axis) is not checked. On a 2-D mesh, plane or a wedge whose nodes are
   !> off the axis, the corners decide for the whole cell; in 3-D they are a necessary condition
@@ -285,7 +469,7 @@ contains
       if ( n >= gc .or. seen(b,f) ) cycle
       seen(b,f) = .true.
       write(*,'(A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A)') ' [ERROR] Mesh'//trim(lev)//': block ', b, ', face ', f, &
-        ' (connection record ', r, '): block ', bs, ' across it has ', n, ' cell(s) across its face ', fs, &
+        ' (connection record ', domain % bc(r)%rec, '): block ', bs, ' across it has ', n, ' cell(s) across its face ', fs, &
         ', fewer than the ', gc, ' that the ghost cells of a connection need'
       bad = .true.
     enddo

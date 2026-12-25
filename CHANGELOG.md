@@ -8,6 +8,81 @@ input or a build.
 
 ## [Unreleased]
 
+### Pyrolysis, ablating walls and mesh motion (branch `worktree-porous-pyrolysis`)
+
+In this branch only; upstream `main` up to `937b8cc` (release 1.2.0) is merged in.
+
+- Pyrolysing porous materials, `[FUSS-Pyrolysis]`: `gas-closure = type1` (quasi-steady one-dimensional outflow of the
+  pyrolysis gas) or `type2` (Darcy pressure, `[FUSS-Darcy]`).
+- Ablating wall, BC `306`: surface energy balance with B′ tables, `[FUSS-Ablation]`; the wall recedes with
+  `[FUSS-MeshMotion] law = nodeshift`. Coupled ablating wall, BC `307`: the same balance, with the exchange values given
+  by hydra.
+- Mesh motion through MORPH (the submodule `lib/MORPH`): `[FUSS-MeshMotion] law` = `static`, `prescribed`,
+  `translation` or `nodeshift`; the solution is remapped onto the moved mesh (conservative, first order).
+- MPI for all of the above: pyrolysis and Darcy, the ablating walls, the receding mesh.
+- The combinations refused at set-up, each with a message (pyrolysis with IRS or with more than one grid level,
+  type-1 pyrolysis with periodic faces, a receding wall with multigrid, among others), are listed in
+  `docs/user/input.md`.
+- Periodic faces (`201`) with these features: a moving mesh whose motion takes a node of a periodic face and its image
+  to images (translation along the axis of the pair, prescribed motions of that kind, the receding wall of
+  `law = nodeshift`, whose nodes on a periodic seam are joined with their images), checked at set-up and every step;
+  type-2 pyrolysis across periodic faces when the permeability tensors are invariant under the pair's rotation.
+- The hook that a coupling driver (hydra) passes to the solve has an explicit interface: one argument,
+  `type(FUSS_domain_type), intent(inout) :: domain`.
+- The step a coupler drives stage by stage (`Shared_Step_Begin`, `_Stage`, `_End`) takes pyrolysis (both gas closures, a
+  new run's provisional first pass, a restart) and the ablating walls `306` and `307`: it is `Explicit_Step`'s, bit for bit
+  (tests `SharedStep`, `SharedStepFeatures`, `SharedStepMPI`). `Shared_Step_Begin` takes an optional hook (the
+  provisional pass calls it); a `307` face reads `bc%env_now` before Begin (its p_w, for the whole step) and before each
+  Stage (the coefficient, h_r, q_rad of the stage). Begin stops a run that is neither time-accurate nor under a
+  time-accurate coupler; before, it stopped every run with pyrolysis or an ablating wall.
+- A stage of that step can be evaluated more than once before its update (`Shared_Step_Stage_Open`, `_Retry`,
+  `_Update`), for a coupler that iterates its exchange within a stage: each retry starts from the stage's start, so the
+  stage is what one evaluation makes of the last exchange values (test `SharedStepRetry`). `Shared_Step_Stage`, `_Open`,
+  `_Retry` and `_Update` stop the run for a stage index outside 1 .. n_RK.
+- A coupled face (`103`) is accepted under pyrolysis: type 1 may end its outflow lines there, type 2 opens it by default
+  (`open-bc-types` default `303 305 306 103`, pressure `p-wall`); the gas leaves it at the cell temperature. The gas is
+  not passed to the gas solver: its mass and enthalpy leave FUSS's energy budget only, and a notice at set-up says so.
+  Chimera faces (`102`, `104`) stay refused.
+
+Where this branch behaves differently from upstream:
+
+- An unknown key in a FUSS section of `input.ini` stops the run:
+  `[ERROR] unknown option in input.ini: [<section>] <key>`.
+- `bc.txt` is read line by line both when its records are counted and when they are stored: a blank line is skipped
+  wherever it stands (upstream stops with the count of the records when it stands before the partner line of a
+  connection or a donor line of a chimera face), a header that leaves one of its six values empty stops the run at its
+  line, and a file that ends inside a record stops it with its last line and the record, where upstream gives the
+  count of the records. A record that comes after one of a later block, or of a later face of its block, stops the run
+  at its line: the loops over the records of a block or of a face rely on the order ATLAS writes (blocks 1, 2, ...,
+  faces 1 to 6 within a block); the null faces may stand anywhere.
+- Under pyrolysis a face takes the mean of the two cells' conductivities `k_s` within one material and the two half
+  cells in series between two materials, inside a block and at a block connection alike; the cell step stays, and
+  it is stable up to the nominal `vnn` limits at a material jump. Test `pyrolysis_two_layer`: second order against
+  the exact two-layer solution, stable at the nominal `vnn` limits for conductivity ratios 20 and 100 and cells five
+  times larger on either side, and a block cut at the interface gives the uncut result.
+- A steady run with a 301/302 time table warns at set-up that the table is held at its value at time −1. A 304/305
+  wall whose temperature does not converge in 50 Newton steps warns (the first time on each rank; the count is printed
+  at the end of the run); as upstream, the last iterate is used and the run goes on.
+- Build: `-fno-underscoring` is set only without MPI (the MPI Fortran library exports the underscored names);
+  `install.sh` takes `--include-morph=<path>` with `build` and `--preset=NAME` with `compile`.
+- Built with ifx 2023.1 and OpenMP, a pyrolysis run on a receding mesh stopped at its first step: ifx (2023.1 and
+  2024.1.0) compiles wrong an associate name used inside an OpenMP `do` or `single` construct that begins after the
+  association and is not inside a `parallel` construct of the same procedure (conforming code, which gfortran
+  compiles right). The remap of the pyrolysis state names its block in full inside its OpenMP constructs, and the
+  test `OmpAssociateNames` (`test/check_associate_omp.py`, in the pull-request check) keeps associate names out of
+  the OpenMP constructs of the sources.
+- Memory of MPI runs: a rank allocates the whole arrays of its own blocks only and, of a block of another rank, only
+  what it reads. With one grid level rank 0 alone reads the initial field and sends each rank its blocks (a run
+  launched with one working folder per rank therefore takes every block's initial field from rank 0's folder); for
+  the output rank 0 holds the fields of one block of another rank at a time. A boundary record holds what every rank
+  reads of a face (112 B, from 1320): the values of the walls, of the connections, of the chimera faces and of the
+  ablating walls are rows of tables beside the records, one per record of their codes (`domain%bcw`, `bcc`, `bch`,
+  `bca`; a coupling driver reads a 307 face's exchange values and state in its row `domain%bca(bc%aux)`), and the
+  ghost stencil, the ghost metric and the fluxes of a face are a row of `domain%bcv` (152 B, the row `bc%val`), which
+  a rank holds only for the records it works on (a coupling driver reads `Tg` and adds to `ext_flux` there, on the
+  rank of the face's block); so are the rows of the walls and of the connections (`bcw`, `bcc`). `test/run_memory_gate.sh`
+  checks every rank's peak memory against a model of its arrays.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added

@@ -67,12 +67,11 @@ diverge: use hydra's coupled cycle for a conjugate case.
 
 ## Changes during a run
 
-`level<m>-iter` (and `iter-threshold` without multigrid) is re-read with `input.ini`. Lowering it below the iterations
-already done ends that level at the next reading.
-
-- Switching cycles on from `none` is ignored, with a warning: the coarse arrays are allocated at set-up only.
-- An edit that breaks a rule of set-up is undone.
-- `v` ↔ `w`, and valid `pre-iter`, `post-iter` and `coarse-iter` edits, take effect.
+`iter-threshold` (without multigrid) is re-read with `input.ini`: lowering it to or below the iterations already
+done ends the run at the next reading. `level<m>-iter`, `prolongated-diter` and the cycle keys (`cycle`, `pre-iter`,
+`post-iter`, `coarse-iter`) keep their set-up values: none of them is a key a reading of `input.ini` may change (see
+[Changes During a Run](../configure/runtime-changes.md)), and a changed value is listed in
+`OUTPUT/<prefix>runtime-ini-ignored.txt`.
 
 ## Counters and output
 
@@ -84,7 +83,7 @@ already done ends that level at the next reading.
   the state a restart goes on from. `res-threshold` and `time-threshold` end the run at once.
 - **Coarse levels.** Every field write of a coarse level also writes its solution prolongated to the finest level
   (`field-prolongated`, `wall-prolongated`). On a large mesh that write can cost more than the coarse iterations
-  between two writes: `prolongated-diter` spaces it out. The end of a level always writes it.
+  between two writes: `prolongated-diter` (its set-up value) spaces it out. The end of a level always writes it.
 
 ## Restart
 

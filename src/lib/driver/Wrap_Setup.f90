@@ -14,18 +14,25 @@ contains
     use FUSS_Read_Ini,             only: Read_Inifile
     use FUSS_Load_Table,           only: Load_Table
     use FUSS_Assign_Setup,         only: Assign_Setup
-    use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution
-    use FUSS_Mod_Allocate_Data,    only: Setup_Data_Structure, deallocate_remote_computation_data
+    use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution, Share_Read_IC
+    use FUSS_Mod_Allocate_Data,    only: Setup_Block_Geometry, Setup_Data_Structure, deallocate_remote_computation_data, &
+                                         Root_Reads_IC, Setup_Cell_State
     use FUSS_Mod_Multigrid,        only: Setup_Multigrid, Restriction
     use FUSS_IO_BC,                only: Setup_BC
     use FUSS_Mod_Metrics,          only: Setup_Metrics
     use FUSS_IO_Probes,            only: Setup_Probes, Restart_Probes, Drop_Probe_Rows, Drop_Rows_After
-    use FUSS_IO_Wall,              only: Initialize_Wall_File, IOwall
+    use FUSS_IO_Wall,              only: Initialize_Wall_File, Set_Wall_Variables, IOwall
     use FUSS_Lib_Ghost,            only: Fill_Ghost_Cell, Fill_matIDg
     use FUSS_Mod_MPI,              only: mpi_is_root, partition_blocks, mpi_stop_all, mpi_stop_if_any, mpi_bcast_logical
+    use FUSS_Load_Pyrolysis,       only: Load_Pyrolysis_Tables, Check_Pyrolysis_Tables
+    use FUSS_Mod_Pyrolysis,        only: Write_Energy_Budget
+    use FUSS_Mod_Darcy,            only: Darcy_Setup_Blocks, Fill_Ghost_p, Darcy_Update_Velocity, Darcy_Print_Setup, &
+                                         Darcy_Is_Open
     use FUSS_Mod_Timers,           only: timer_run_begin
-    use FUSS_Mod_GhostExchange,    only: build_ghost_schedule, build_local_bc_index, &
+    use FUSS_Mod_GhostExchange,    only: build_ghost_schedule, build_local_bc_index, keep_own_values, keep_own_rows, &
                                          allocate_exchange_schedules
+    use FUSS_Mod_Recession,        only: Ablation_Update_Env, Setup_Ablation, Setup_Recession, Setup_Recession_Seams
+    use FUSS_Mod_Periodic_Checks,  only: Check_Periodic_Translation, Check_Periodic_Permeability
     implicit none
     type(FUSS_simulation_type), intent(inout) :: simulation
     ! Local
@@ -46,10 +53,32 @@ contains
 
     ! Read input.ini
     call Read_Inifile ()
+    ! Flags DERIVED from the ini must exist before Check_Input, or a guard that
+    ! tests them is a comment for the input that sets them indirectly.
+    ! Example: `irs-beta > 0` enables IRS, but the promotion lived in
+    ! Assign_Setup, which runs after Check_Input, so `irs-beta = 0.5` with no
+    ! `irs` key passed the mesh-motion IRS guard and smoothed the remapped
+    ! residual anyway. Guard demo: run_guard_demos.sh irs_beta.
+    ! irs-beta alone switches IRS (upstream 3447dd9: the `irs` key is gone)
+    obj_irs%enabled = ( obj_irs%beta > 0d0 )
+    ! Same reason: the Darcy closure is selected by a [FUSS-Pyrolysis]
+    ! key; every guard, the table checks and Assign_Setup read this flag.
+    obj_darcy%enabled = obj_pyrolysis%enabled .and. ( trim(obj_pyrolysis%gas_closure) == 'type2' )
+    ! The scheme the pressure step RUNS: tr-bdf2 only without quasi-steady (the key is then ignored, not refused),
+    ! whose single solve has no time derivative (Check_Pyrolysis_Compatibility warns). Here, before Check_Input and
+    ! Assign_Setup: Field_List_Init reads it before Darcy_Assign_Setup runs.
+    obj_darcy%trbdf2 = obj_darcy%enabled .and. trim(obj_darcy%time_scheme) == 'tr-bdf2' .and. .not. obj_darcy%quasi_steady
     setup_error = .false.
     if (mpi_is_root) call Check_Input ( setup_error )
     call Stop_Together ( setup_error, 'input file error (see above)' )
     call Check_FAS ()
+
+    ! Pyrolysis material files: loaded on every rank once the input is validated (a file every
+    ! rank reads stops every rank together, mpi_stop_all), value-checked on rank 0
+    if (obj_pyrolysis%enabled) call Load_Pyrolysis_Tables ()
+    setup_error = .false.
+    if (mpi_is_root .and. obj_pyrolysis%enabled) call Check_Pyrolysis_Tables ( setup_error )
+    call Stop_Together ( setup_error, 'pyrolysis material error (see above)' )
 
     ! Allocate container objects Domain and IOfield.
     allocate ( simulation%domain  ( obj_multigrid%MGL ) )
@@ -59,37 +88,63 @@ contains
     ! Assign setup
     call Assign_Setup ()
 
-    ! Read file for initial solution.
-    call Read_IC ( simulation%IOfield(1) )
+    ! Read file for initial solution. One grid level on several ranks: rank 0 alone reads the files and gives the other
+    ! ranks what they use of them (Share_Read_IC; the blocks in Setup_Block_Geometry and Setup_Data_Structure); with
+    ! multigrid every rank reads them
+    if ( Root_Reads_IC() .and. .not. mpi_is_root ) then
+      allocate ( simulation%IOfield(1)%block(0) )
+    else
+      call Read_IC ( simulation%IOfield(1) )
+    endif
     ! The ranks decide together on an error of the read (Check_IC)
-    call Check_IC ()
+    call Check_IC ( Root_Reads_IC() )
+    if ( Root_Reads_IC() ) call Share_Read_IC ( simulation%IOfield(1) )
     ! A restart goes on from the time of the solution it reads: the physical time of a time-accurate solution, minus the
     ! global iteration count of a steady one. A solution that holds no time (a vtk file without TIME, a Tecplot ASCII
-    ! file without SOLUTIONTIME) cannot tell where to go on: stop. Each rank reads the solution itself (with one folder
-    ! per rank, its own file), so the ranks decide together: the first rank that found no time writes the message
+    ! file without SOLUTIONTIME) cannot tell where to go on: stop. The ranks decide together (every rank holds the
+    ! verdict of rank 0's read, or of its own with multigrid): the first rank that found no time writes the message
     call mpi_stop_if_any ( .not. obj_sim_param%newrun .and. .not. obj_io%restart%time_found, &
       'restart from a solution without a time (see above)', &
       ' [ERROR] Restart from '//trim(obj_io%nameinit)//': the solution holds no time (vtk TIME, Tecplot SOLUTIONTIME), '// &
       'and a restart goes on from the time of its solution. To start from this solution, use it as the initial '// &
       'condition: INPUT/ic.* with newrun = true.' )
 
-    ! Allocation of data structures and copy solution from IOfield.
-    call Setup_Data_Structure ( simulation%domain(1), simulation%IOfield(1) )
-    ! Every value that the initial condition gives the domain is finite, before the state is tested and the coarse
-    ! levels are built from it
-    call Check_IC_Values ( simulation%domain(1) )
-    call Check_State ( simulation%domain(1) )
-
-    ! With multigrid, allocate Grid and IOfield 2,...,MGL
-    if ( obj_multigrid%MGL > 1 ) then
+    if ( obj_multigrid%MGL == 1 ) then
+      ! One grid level: the blocks and their nodes now, which the boundary conditions and the partition read; the
+      ! arrays after the partition, whole for this rank's blocks only (Setup_Data_Structure below)
+      call Setup_Block_Geometry ( simulation%domain(1), simulation%IOfield(1) )
+    else
+      ! Multigrid builds the coarse levels from every fine block on every rank: the arrays of every block before the
+      ! partition. Allocation of data structures and copy solution from IOfield.
+      call Setup_Data_Structure ( simulation%domain(1), simulation%IOfield(1) )
+      ! Every value that the initial condition gives the domain is finite, before the state is tested and the coarse
+      ! levels are built from it; then the Darcy and pyrolysis state of the cells, which reads the material tables at
+      ! each cell's matID and T that Check_State has accepted
+      call Check_IC_Values ( simulation%domain(1) )
+      call Check_State ( simulation%domain(1) )
+      call Setup_Cell_State ( simulation%domain(1) )
+      ! Allocate Grid and IOfield 2,...,MGL
       call Setup_Multigrid ( simulation )
     end if
 
     ! Read Boundary Conditions file
     call Setup_BC ( simulation%domain )
+    ! The checks of rank 0 on the boundary conditions, in the order of a run that stops at the first refusal: a later
+    ! check reads what an earlier one refused
     setup_error = .false.
-    if (mpi_is_root) call Check_BC ( setup_error )
+    if (mpi_is_root) then
+      call Check_BC ( setup_error )
+      if ( .not. setup_error .and. obj_pyrolysis%enabled ) &
+        call Check_Pyrolysis_BC_Topology ( simulation%domain(1), setup_error )
+      ! Ablating walls: their rules hold with or without pyrolysis, so they are checked apart
+      if ( .not. setup_error .and. obj_ablation%enabled ) call Check_Ablation ( simulation%domain(1), setup_error )
+      if ( .not. setup_error .and. ( obj_ablation%enabled .or. trim(obj_mesh_motion%law) == 'nodeshift' ) ) &
+        call Check_Ablation_BC_Topology ( simulation%domain(1), setup_error )
+    end if
     call Stop_Together ( setup_error, 'boundary condition error (see above)' )
+    ! A restart reads the ablating faces' state back; law = nodeshift: the receding faces, the surface-node map
+    call Setup_Ablation ( simulation%domain(1), obj_sim_param%newrun )
+    call Setup_Recession ( simulation%domain(1) )
     
     ! MPI: partition blocks once on finest-level cell counts (restriction and
     ! prolongation are block-local, so a block must live on the same rank at
@@ -107,6 +162,23 @@ contains
                 [3, simulation%domain(1)%nb]), &
         'INPUT/'//trim(FUSS_phase_prefix)//trim(obj_io%decomposition_map))
     end if
+    ! The values of the records (domain%bcv) and the rows of the walls and of the connections (bcw, bcc, bcpg,
+    ! bcaif): from here on a rank holds the rows of the records it works on only
+    do m = 1, obj_multigrid%MGL
+      call keep_own_values(simulation%domain(m))
+      call keep_own_rows(simulation%domain(m))
+    end do
+
+    if ( obj_multigrid%MGL == 1 ) then
+      ! The arrays of the blocks, whole for this rank's blocks, and the copy of the solution from IOfield; then every
+      ! value that the initial condition gives the domain is finite, before the state is tested; then the Darcy and
+      ! pyrolysis state of the cells, which reads the material tables at each cell's matID and T that Check_State has
+      ! accepted (every rank stops together at a refusal, before its own cells are set up)
+      call Setup_Data_Structure ( simulation%domain(1), simulation%IOfield(1) )
+      call Check_IC_Values ( simulation%domain(1) )
+      call Check_State ( simulation%domain(1) )
+      call Setup_Cell_State ( simulation%domain(1) )
+    end if
 
     call allocate_exchange_schedules(obj_multigrid%MGL)
     do m = 1, obj_multigrid%MGL
@@ -116,10 +188,24 @@ contains
       call fill_matIDg (simulation%domain(m))
     end do
 
+    ! Darcy closure: the per-block sweep direction and
+    ! the sweep work arrays, once the BC types and the block ownership are known.
+    if (obj_darcy%enabled) call Darcy_Setup_Blocks ( simulation%domain(1) )
+
     ! Read grid file and setup metrics in each grid level.
     do m = 1, obj_multigrid%MGL
       call Setup_Metrics ( simulation%domain(m) )
     end do
+
+    ! Periodic faces (201) with ours' features, on the pairs of the finest level (the only level of a
+    ! moving mesh, Check_Mesh_Motion_Compatibility), fitted by Setup_Metrics; every rank, from the same data.
+    ! law = translation: a velocity that the copies of the periodic domain cannot follow stops here (Mod_Periodic_Checks)
+    call Check_Periodic_Translation ( simulation%domain(1) )
+    ! law = nodeshift: the periodic seams of the receding surface, then its smoothing windows (Mod_Recession; also
+    ! without a periodic face: the windows are built here too)
+    call Setup_Recession_Seams ( simulation%domain(1) )
+    ! gas-closure = type2: the permeability tensors invariant under the rotation of every pair (Mod_Periodic_Checks)
+    call Check_Periodic_Permeability ( simulation%domain(1) )
     
     ! Setup probes location, output files, and variables to be printed (before the
     ! nodes of remote blocks are freed: placing a probe searches every block)
@@ -134,8 +220,10 @@ contains
     ! Solution setup
     call Setup_Output_Solution ( simulation%IOfield )
 
-    ! Initialize the wall files, one per multigrid level (wall, wall-level<n>)
+    ! Initialize the wall files, one per multigrid level (wall, wall-level<n>): the variables on
+    ! every rank (they size the wall values' reduction), the files and patch meshes on root
     allocate ( IOwall(obj_multigrid%MGL) )
+    if (obj_io % write_wall) call Set_Wall_Variables ()
     if (mpi_is_root .and. obj_io % write_wall) then
       do m = 1, obj_multigrid%MGL
         call Initialize_Wall_File ( simulation%domain(m), simulation%IOfield(1)%tec%extension)
@@ -244,6 +332,15 @@ contains
           call Restart_Probes ( simulation%domain(1)%time, &
                                 resume = .not. ( obj_io%restart%steady .and. obj_time_scheme%time_accurate ) )
         call Fill_Ghost_Cell ( simulation%domain(1) )
+        ! Ablating walls: the env values at the start time, so the
+        ! first step and a restart see the table's p_w
+        call Ablation_Update_Env ( simulation%domain(1), simulation%domain(1)%time, setup = .true. )
+        ! Gas-pressure ghosts and the t = 0 cell velocity: serial
+        ! here, inside the parallel region of every later step.
+        if (obj_darcy%enabled) then
+          call Fill_Ghost_p ( simulation%domain(1) )
+          call Darcy_Update_Velocity ( simulation%domain(1) )
+        endif
 
         ! Interpolate initial solution on coarser domains
         if ( obj_multigrid%MGL > 1 ) then
@@ -254,6 +351,10 @@ contains
         endif
 
     end select
+
+    ! Pyrolysis energy budget at t = t0, after the caches are built and the
+    ! clock is set; every rank (its block sums go to root)
+    if (obj_pyrolysis%enabled) call Write_Energy_Budget ( simulation%domain(1) )
 
     ! Print warnings onto the logfile/shell.
     if (mpi_is_root) call Print_Warnings ()
@@ -312,24 +413,35 @@ contains
 
 
     !> An error of the read of the initial condition (Read_IC, the reader writes it in obj_io%error_message) stops the
-    !> run. Every rank reads the file, and a rank can fail to read what rank 0 reads: the ranks take the decision
-    !> together (the largest of a flag); rank 0 writes the line of the set-up summary with the verdict of all ranks, the
-    !> first rank that found an error writes it (with its rank when the run has more than one), and every rank stops
-    !> with mpi_stop_all, exit code 1.
-    subroutine Check_IC ()
-      use FUSS_Mod_MPI, only: mpi_rank_, mpi_allreduce_max_r8, mpi_allreduce_min_r8, mpi_size_
+    !> run. When rank 0 alone read the file (root_only), its verdict is every rank's and it writes the error as a run on
+    !> one rank writes it. Otherwise every rank reads the file, and a rank can fail to read what rank 0 reads: the ranks
+    !> take the decision together (the largest of a flag), the first rank that found an error writes it (with its rank
+    !> when the run has more than one). Rank 0 writes the line of the set-up summary with the verdict, and every rank
+    !> stops with mpi_stop_all, exit code 1.
+    subroutine Check_IC ( root_only )
+      use FUSS_Mod_MPI, only: mpi_rank_, mpi_allreduce_max_r8, mpi_allreduce_min_r8, mpi_size_, mpi_bcast_real
       implicit none
+      logical, intent(in) :: root_only
       real(R8) :: flag, flag_all, first
 
       flag = 0.0_R8
       if ( index(obj_io%error_message,'ERROR') > 0 ) flag = 1.0_R8
-      call mpi_allreduce_max_r8 ( flag, flag_all )
+      if ( root_only ) then
+        flag_all = flag
+        call mpi_bcast_real ( flag_all )
+      else
+        call mpi_allreduce_max_r8 ( flag, flag_all )
+      endif
       if ( mpi_is_root ) then
         if ( flag_all > 0.0_R8 ) then
           write(*,'(A,T35,A)') '   Initial conditions', 'FAIL'
         else
           write(*,'(A,T35,A)') '   Initial conditions', 'OK'
         endif
+      endif
+      if ( flag_all > 0.0_R8 .and. root_only ) then
+        if ( mpi_is_root ) write(*,'(4X,A)') trim(obj_io%error_message)
+        call mpi_stop_all ( 'initial condition error (see above)' )
       endif
       if ( flag_all > 0.0_R8 ) then
         call mpi_allreduce_min_r8 ( merge(real(mpi_rank_, R8), huge(1.0_R8), flag > 0.0_R8), first )
@@ -351,25 +463,44 @@ contains
     !> stops the run at set-up, with the place of the value. Not_Finite reads the bits of each value, an operation on
     !> integers that raises no floating-point exception: a test by comparison would stop a build that traps the invalid
     !> operations (the DEBUG build) with SIGFPE at the first such operation on the value, and -ffast-math cannot fold the
-    !> test away. Each rank checks the values it holds; the ranks decide together (mpi_stop_if_any), the first rank that
-    !> found a value writes it, and every rank stops: exit code 1, in every build.
+    !> test away. Each rank checks the blocks it holds; the ranks decide together (mpi_stop_first): the first value in
+    !> the order of a run on one rank (block, then its nodes, its cells, the gas pressure of its cells, its history
+    !> cells) is written, as that run writes it, and every rank stops: exit code 1, in every build. Under the pressure
+    !> model a restart's gas pressure p_pg (on a new run p-init, not a value of the file), and under time-scheme =
+    !> tr-bdf2 the three history columns of a restart (p_prev, eta_st_prev, dt_prev; -1 where the file carries none).
     subroutine Check_IC_Values ( domain )
       use FUSS_Advanced_Types_m
       use FUSS_Finite_m, only: Not_Finite
-      use FUSS_Mod_MPI,  only: mpi_stop_if_any
+      use FUSS_Mod_MPI,  only: mpi_stop_first, is_local_block
       implicit none
       type(FUSS_domain_type), intent(in) :: domain
       ! Local
       character(len=1), parameter :: axis(3) = ['x', 'y', 'z']
       character(len=hlen) :: what
-      integer :: b, i, j, k, d
+      integer :: b, i, j, k, d, ni, nj
+      real(R8) :: key, wpart, base(0:3)
+      logical :: restart_p
 
+      ! the scan position: ((b - 1) 4 + part) wpart + the index in the part (0 nodes, 1 cells, 2 gas pressure, 3 history
+      ! cells), wpart the largest part (3 values per node)
+      restart_p = obj_darcy%enabled .and. .not. obj_sim_param%newrun
+      wpart = 0.0_R8
+      do b = 1, domain%nb
+        wpart = max( wpart, 3.0_R8 * real( product( domain%blk(b)%dim + 1 ), R8 ) )
+      enddo
       what = ''
+      key = huge(1.0_R8)
       blocks: do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) cycle
+        ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2)
+        do d = 0, 3
+          base(d) = ( real(b - 1, R8) * 4 + d ) * wpart
+        enddo
         do k = 0, domain%blk(b)%dim(3); do j = 0, domain%blk(b)%dim(2); do i = 0, domain%blk(b)%dim(1)
           do d = 1, 3
             if ( Not_Finite( domain%blk(b)%node(i,j,k)%c(d) ) ) then
               write(what,'(3A,I0,A,2(I0,A),I0)') 'coordinate ', axis(d), ' of block ', b, ', node i, j, k = ', i, ', ', j, ', ', k
+              key = base(0) + ( ( real(k, R8) * (nj + 1) + j ) * (ni + 1) + i ) * 3 + d - 1
               exit blocks
             endif
           enddo
@@ -377,47 +508,86 @@ contains
         do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
           if ( Not_Finite( domain%blk(b)%T(i,j,k) ) ) then
             write(what,'(A,I0,A,2(I0,A),I0)') 'T of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+            key = base(1) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3
             exit blocks
           elseif ( Not_Finite( domain%blk(b)%matID(i,j,k) ) ) then
             write(what,'(A,I0,A,2(I0,A),I0)') 'matID of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+            key = base(1) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 1
             exit blocks
           elseif ( Not_Finite( domain%blk(b)%qvol(i,j,k) ) ) then
             write(what,'(A,I0,A,2(I0,A),I0)') 'qvol of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+            key = base(1) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 2
             exit blocks
           endif
         enddo; enddo; enddo
+        if ( restart_p ) then
+          do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
+            if ( Not_Finite( domain%blk(b)%p_pg(i,j,k) ) ) then
+              write(what,'(A,I0,A,2(I0,A),I0)') 'p_pg of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              key = base(2) + ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1
+              exit blocks
+            endif
+          enddo; enddo; enddo
+        endif
+        if ( obj_darcy%trbdf2 .and. allocated( domain%blk(b)%p_prev ) ) then
+          do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
+            if ( Not_Finite( domain%blk(b)%p_prev(i,j,k) ) ) then
+              write(what,'(A,I0,A,2(I0,A),I0)') 'p_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              key = base(3) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3
+              exit blocks
+            elseif ( Not_Finite( domain%blk(b)%eta_st_prev(i,j,k) ) ) then
+              write(what,'(A,I0,A,2(I0,A),I0)') 'eta_st_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              key = base(3) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 1
+              exit blocks
+            elseif ( Not_Finite( domain%blk(b)%dt_prev(i,j,k) ) ) then
+              write(what,'(A,I0,A,2(I0,A),I0)') 'dt_prev of block ', b, ', cell i, j, k = ', i, ', ', j, ', ', k
+              key = base(3) + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 2
+              exit blocks
+            endif
+          enddo; enddo; enddo
+        endif
       enddo blocks
 
-      call mpi_stop_if_any ( len_trim(what) > 0, 'initial condition error (see above)', &
+      call mpi_stop_first ( key, 'initial condition error (see above)', &
         '[ERROR] '//trim(obj_io%nameinit)//' holds a value that is not finite (NaN or infinity): '//trim(what) )
 
     end subroutine Check_IC_Values
 
 
-    !> The initial field must be admissible: every matID a table index, every T inside the table. Each rank checks the
-    !> field it read; the ranks decide together (mpi_stop_if_any), the first rank that found a cell writes it.
+    !> The initial field must be admissible: every matID a table index, every T inside the table and, under pyrolysis,
+    !> inside the Newton bracket of the cell's material (the range of the pyrolysis tables that the set-up of the cells
+    !> reads at T). Each rank checks the blocks it holds; the ranks decide together (mpi_stop_first): the first cell in
+    !> the order of a run on one rank (block, then its cells, matID before T before the bracket) is written, as that
+    !> run writes it, and every rank stops before any rank sets up its cells.
     subroutine Check_State ( domain )
       use FUSS_Advanced_Types_m
-      use FUSS_Config_Types_m, only: obj_table
-      use FUSS_Mod_MPI, only: mpi_stop_if_any
+      use FUSS_Config_Types_m, only: obj_table, obj_pyrolysis
+      use FUSS_Mod_MPI, only: mpi_stop_first, is_local_block
       use ir_precision, only: str
       implicit none
       type(FUSS_domain_type), intent(in) :: domain
       ! Local
-      integer :: b, i, j, k, m
-      real(R8) :: T
-      logical :: found
+      integer :: b, i, j, k, m, ni, nj
+      real(R8) :: T, key, wpart
       character(len=hlen) :: detail
 
-      found = .false.
+      ! the scan position: (b - 1) wpart + 3 x the cell's index in the block (+ 1 for T, + 2 for the bracket), wpart =
+      ! 3 x the most cells
+      wpart = 0.0_R8
+      do b = 1, domain%nb
+        wpart = max( wpart, 3.0_R8 * real( product( domain%blk(b)%dim ), R8 ) )
+      enddo
+      key = huge(1.0_R8)
       detail = ''
       blocks: do b = 1, domain%nb
+        if ( .not. is_local_block(b) ) cycle
+        ni = domain%blk(b)%dim(1) ; nj = domain%blk(b)%dim(2)
         do k = 1, domain%blk(b)%dim(3); do j = 1, domain%blk(b)%dim(2); do i = 1, domain%blk(b)%dim(1)
           m = nint ( domain%blk(b)%matID(i,j,k) )
           if (m < 1 .or. m > obj_table%n) then
             write(detail,'(A,4I6,A)') ' [ERROR] initial condition: matID '//trim(str(.true.,m))// &
               ' at b, i, j, k:', b, i, j, k, ' is not a material of properties.dat (1..'//trim(str(.true.,obj_table%n))//')'
-            found = .true.
+            key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3
             exit blocks
           endif
           T = domain%blk(b)%T(i,j,k)
@@ -425,36 +595,68 @@ contains
             write(detail,'(A,4I6,A,ES12.4,A)') ' [ERROR] initial condition at b, i, j, k:', b, i, j, k, &
               '  T =', T, ' K, outside the properties table ['//trim(str(.true.,obj_table%Tmin))//', '// &
               trim(str(.true.,obj_table%Tmax))//') K'
-            found = .true.
+            key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 1
             exit blocks
+          endif
+          if ( obj_pyrolysis%enabled ) then
+            if ( T < obj_pyrolysis%mat(m)%T_brk_lo .or. T > obj_pyrolysis%mat(m)%T_brk_hi ) then
+              write(detail,'(2A,A,4I6,A,F10.3,A,I0,A,I0,A)') &
+                ' [ERROR] pyrolysis: initial temperature outside the Newton bracket of its material', new_line('a'), &
+                '         b, i, j, k =', b, i, j, k, '  T = ', T, '  bracket [', obj_pyrolysis%mat(m)%T_brk_lo, ', ', &
+                obj_pyrolysis%mat(m)%T_brk_hi, '] K'
+              key = real(b - 1, R8) * wpart + ( ( real(k - 1, R8) * nj + j - 1 ) * ni + i - 1 ) * 3 + 2
+              exit blocks
+            endif
           endif
         enddo; enddo; enddo
       enddo blocks
 
-      call mpi_stop_if_any ( found, 'initial condition outside the properties table', detail )
+      call mpi_stop_first ( key, 'initial condition error (see above)', detail )
 
     end subroutine Check_State
 
 
     subroutine Check_Input ( has_error )
       use FUSS_Input_Registry
-      use FUSS_Read_Ini, only: input_warnings
+      use FUSS_Read_Ini, only: input_warnings, unknown_options_message, long_values_message
       implicit none
       logical, intent(out) :: has_error
       character(len=hlen) :: out
       integer :: r
 
-      out = Validate_Registry()
-      ! decomposition-map names a file of INPUT/: the folder, and the phase prefix of bc.txt, are put before it
-      if ( index(out,'ERROR') == 0 .and. trim(obj_io%decomposition_map) /= 'none' .and. &
-           index(obj_io%decomposition_map, '/') > 0 ) &
-        out = '[ERROR] input.ini, [FUSS-IO] decomposition-map = '//trim(obj_io%decomposition_map)// &
-              ': the value is the name of a file in INPUT/, without a folder'
-      has_error = index(out,'ERROR') > 0
-      if ( has_error ) then
+      has_error = .false.
+      ! Order: Scan_Ini's errors first (levels that are not an integer, a probe numbered past a gap; upstream
+      ! 189ba21): a probe past a gap is also an option nothing registered, and its own message is the useful one. Then ours'
+      ! two checks, before the registry: a misspelt key keeps its default and passes
+      ! the registry, so the unknown option is the cause to name. Then the registry (upstream's rules on every key).
+      out = ''
+      if ( allocated(reg%load_error) ) then
+        out = reg%load_error
+      else if ( len_trim(unknown_options_message) > 0 ) then
+        has_error = .true.
+        write(*,'(A,T35,A)') '   Input file', 'FAIL'
+        write(*,'(4X,A)') trim(unknown_options_message)
+        write(*,'(4X,A)') 'This part of input.ini is not being applied. A misspelt key keeps'
+        write(*,'(4X,A)') 'its default, and a repeated section header is ignored entirely --'
+        write(*,'(4X,A)') 'in both cases the run would otherwise look completely normal.'
+      else if ( len_trim(long_values_message) > 0 ) then
+        has_error = .true.
+        write(*,'(A,T35,A)') '   Input file', 'FAIL'
+        write(*,'(4X,A)') trim(long_values_message)
+        write(*,'(4X,A)') 'The value would be cut to the limit without a message.'
+      else
+        out = Validate_Registry()
+        ! decomposition-map names a file of INPUT/: the folder, and the phase prefix of bc.txt, are put before it
+        if ( index(out,'ERROR') == 0 .and. trim(obj_io%decomposition_map) /= 'none' .and. &
+             index(obj_io%decomposition_map, '/') > 0 ) &
+          out = '[ERROR] input.ini, [FUSS-IO] decomposition-map = '//trim(obj_io%decomposition_map)// &
+                ': the value is the name of a file in INPUT/, without a folder'
+      endif
+      if ( index(out,'ERROR') > 0 ) then
+        has_error = .true.
         write(*,'(A,T35,A)') '   Input file', 'FAIL'
         write(*,'(4X,A)') trim(out)
-      else
+      else if ( .not. has_error ) then
         write(*,'(A,T35,A)') '   Input file', 'OK'
       endif
       if (allocated(input_warnings)) then
@@ -463,7 +665,590 @@ contains
         enddo
       endif
 
+      ! Ours' rules between keys: each runs only on an input that passed what precedes it, as when
+      ! each of them stopped the run at its end
+      if ( .not. has_error ) call Check_Input_Consistency ( has_error )
+      if ( .not. has_error ) call Check_Mesh_Motion_Compatibility ( has_error )
+      if ( .not. has_error ) call Check_Pyrolysis_Compatibility ( has_error )
+
     end subroutine Check_Input
+
+
+    !> Keys that are each valid but contradict one another, or the build.
+    subroutine Check_Input_Consistency ( has_error )
+      implicit none
+      logical, intent(out) :: has_error
+      logical :: bad
+
+      bad = .false.
+
+#ifdef FUSS_NO_TECIO
+      ! Without TecIO, ORION cannot write or read a binary Tecplot file and ends the
+      ! run there with a bare stop: exit status 0, after the setup.
+      if ( index(obj_io%sol_format, 'binary') > 0 .and. index(obj_io%sol_format, 'tecplot') > 0 ) then
+        write(*,'(A)') ' [ERROR] sol-format = tecplot binary needs TecIO, and this FUSS is built without it'
+        write(*,'(A)') '         (USE_TECIO = false). Use tecplot ascii, or rebuild with USE_TECIO = true.'
+        bad = .true.
+      endif
+      if ( index(obj_io%ic_format, 'binary') > 0 .and. index(obj_io%ic_format, 'tecplot') > 0 ) then
+        write(*,'(A)') ' [ERROR] ic-format = tecplot binary needs TecIO, and this FUSS is built without it'
+        write(*,'(A)') '         (USE_TECIO = false). Use tecplot ascii, or rebuild with USE_TECIO = true.'
+        bad = .true.
+      endif
+#endif
+
+      has_error = bad
+
+    end subroutine Check_Input_Consistency
+
+
+    !> Reject combinations of moving mesh with convergence-acceleration features
+    !> whose interaction has not been analysed.
+    !>
+    !> These are enforced as ERRORS rather than documented as caveats on
+    !> purpose. Both would otherwise produce a plausible-looking answer that is
+    !> quietly wrong, which is the worst possible failure mode for a solver:
+    !>
+    !>   * IRS smooths the residual AFTER the volumetric source has been folded
+    !>     in and scaled by dt (Lib_Newstate.f90, Scale_Residual_Cons ->
+    !>     Residual_Smoothing). With a moving mesh the residual also carries the
+    !>     ALE swept-volume flux, and Jacobi-smoothing that term across cells
+    !>     destroys the discrete GCL balance it was constructed to satisfy.
+    !>
+    !>   * Multigrid builds the metrics of every level once, at setup
+    !>     (Wrap_Setup -> Setup_Metrics over all MGL levels). There is no
+    !>     coarse-level mesh-motion law, so coarse levels would keep the initial
+    !>     geometry while the fine level moves.
+    !>
+    !> Lifting either restriction is a separate piece of work, not a flag flip.
+    subroutine Check_Mesh_Motion_Compatibility ( has_error )
+      implicit none
+      logical, intent(out) :: has_error
+      logical :: bad
+
+      ! Test `law` directly rather than obj_mesh_motion%enabled: Check_Input
+      ! runs immediately after Read_Inifile, whereas `enabled` is derived later
+      ! in Assign_Setup. Reading the flag here would silently test an unset
+      ! value and the guard would never fire -- which is exactly what happened
+      ! the first time this was written.
+      has_error = .false.
+      if ( trim(obj_mesh_motion%law) == 'static' ) return
+
+      bad = .false.
+
+      if ( obj_irs%enabled ) then
+        write(*,'(A)') ' [ERROR] mesh motion is not compatible with implicit residual smoothing.'
+        write(*,'(A)') '         IRS smooths the residual after the ALE swept-volume flux has'
+        write(*,'(A)') '         been added, which breaks the discrete GCL balance.'
+        write(*,'(A)') '         Set irs = false, or law = static.'
+        bad = .true.
+      endif
+
+      if ( trim(obj_time_scheme%integration_variables) /= 'cons' ) then
+        write(*,'(A)') ' [ERROR] mesh motion requires integration-variables = cons.'
+        write(*,'(A)') '         The primitive path integrates T with a rho*cp coefficient and'
+        write(*,'(A)') '         carries no ALE swept-volume term, so it would silently ignore'
+        write(*,'(A)') '         the volume change instead of conserving energy across it.'
+        bad = .true.
+      endif
+
+      ! A moving mesh in a non-time-accurate run is not merely inaccurate, it is
+      ! undefined. Mod_Explicit advances domain%time only when one of the two
+      ! time-accurate flags is set; otherwise time stays pinned at -1.0 and the
+      ! motion law is evaluated at (-1 + dtglobal) every iteration. dtglobal is
+      ! itself the evolving local-time-stepping minimum, so the mesh does not
+      ! freeze -- it wobbles as convergence proceeds, and the swept volumes are
+      ! whatever that wobble produced. The GCL still holds, so nothing would
+      ! flag it.
+      if ( .not. obj_time_scheme%time_accurate .and. &
+           .not. obj_sim_param%HYDRA_time_accurate ) then
+        write(*,'(A)') ' [ERROR] mesh motion requires a time-accurate run.'
+        write(*,'(A)') '         With local time stepping the simulation clock is never advanced,'
+        write(*,'(A)') '         so the motion law would be evaluated at a meaningless time that'
+        write(*,'(A)') '         drifts with the local dt.'
+        write(*,'(A)') '         Set time-accurate = true, or law = static.'
+        bad = .true.
+      endif
+
+      ! The oscillatory prescribed law anchors its displacement to a REFERENCE
+      ! mesh, which it captures from whatever geometry it is first handed. On a
+      ! restart that geometry is the already-moved mesh out of the solution
+      ! file, so the displacement would be applied a second time on top of
+      ! itself and the run would continue from a different -- and physically
+      ! meaningless -- geometry. Nothing downstream could detect it: the GCL
+      ! would still hold, because the mesh is self-consistent, just wrong.
+      !
+      ! Restoring it properly means persisting the reference mesh, which is
+      ! effort spent on a verification-only law. The laws that Phase 3 actually
+      ! needs (translation, and node-shifting driven by the wall recession rate)
+      ! displace INCREMENTALLY from the current mesh and so restart correctly
+      ! with no extra state at all. Refuse the one case that cannot.
+      if ( trim(obj_mesh_motion%law) == 'prescribed' .and. .not. obj_sim_param%newrun ) then
+        write(*,'(A)') ' [ERROR] the prescribed mesh-motion law cannot be restarted.'
+        write(*,'(A)') '         It displaces from a reference mesh captured at setup, which on a'
+        write(*,'(A)') '         restart is the already-moved geometry, so the displacement would'
+        write(*,'(A)') '         be applied twice.'
+        write(*,'(A)') '         Use law = translation, which displaces incrementally, or start a'
+        write(*,'(A)') '         new run.'
+        bad = .true.
+      endif
+
+      if ( obj_multigrid%MGL > 1 ) then
+        write(*,'(A)') ' [ERROR] mesh motion is not compatible with multigrid.'
+        write(*,'(A)') '         Coarse-level metrics are built once at setup and there is no'
+        write(*,'(A)') '         coarse-level motion law, so coarse grids would keep the'
+        write(*,'(A)') '         initial geometry while the fine grid moves.'
+        write(*,'(A)') '         Use a single grid level, or law = static.'
+        bad = .true.
+      endif
+
+      has_error = bad
+
+    end subroutine Check_Mesh_Motion_Compatibility
+
+
+    !> Refuse the combinations pyrolysis has no treatment for. This
+    !> is the single, per-phase-extensible home for every pyrolysis / Darcy /
+    !> ablation setup guard: later phases add their refusals here, each with a
+    !> run_guard_demos.sh entry that shows it firing. Deliberately NOT inside
+    !> Check_Mesh_Motion_Compatibility, which returns early on a static mesh.
+    subroutine Check_Pyrolysis_Compatibility ( has_error )
+      use FUSS_Input_Registry, only: Key_Is_Set
+      use FUSS_Register_Darcy, only: Parse_Open_Codes
+      implicit none
+      logical, intent(out) :: has_error
+      logical :: bad, ok
+      integer :: codes(8), ncodes
+      character(len=64) :: badtok
+
+      bad = .false.
+
+      ! 12. [FUSS-Darcy] is read only under gas-closure = type2;
+      !     present with another closure, or without [FUSS-Pyrolysis], nothing
+      !     would apply it -- the silent-non-application the input layer refuses.
+      if ( obj_darcy%section_present .and. .not. obj_darcy%enabled ) then
+        write(*,'(A)') ' [ERROR] [FUSS-Darcy] is read only with [FUSS-Pyrolysis] gas-closure = type2.'
+        write(*,'(A)') '         Remove the section, or select the type-2 gas closure.'
+        bad = .true.
+      endif
+
+      if ( .not. obj_pyrolysis%enabled ) then
+        has_error = bad
+        return
+      endif
+
+      ! 1. IRS. The promotion of irs-beta > 0 runs before Check_Input; the
+      !    second clause is a belt against it moving back.
+      if ( obj_irs%enabled .or. obj_irs%beta > 0d0 ) then
+        write(*,'(A)') ' [ERROR] pyrolysis is not compatible with implicit residual smoothing.'
+        write(*,'(A)') '         The smoothed residual would no longer match the kinetics increments'
+        write(*,'(A)') '         it is integrated with. Set irs = false and irs-beta = 0.'
+        bad = .true.
+      endif
+
+      ! 2. Multigrid: there is no coarse-level reaction state.
+      if ( obj_multigrid%MGL > 1 ) then
+        write(*,'(A)') ' [ERROR] pyrolysis is not compatible with multigrid.'
+        write(*,'(A)') '         The reaction advancements are not restricted or prolongated.'
+        write(*,'(A)') '         Use a single grid level.'
+        bad = .true.
+      endif
+
+      ! 3. The stored energy E(T, chi) is the integrated variable.
+      if ( trim(obj_time_scheme%integration_variables) /= 'cons' ) then
+        write(*,'(A)') ' [ERROR] pyrolysis requires integration-variables = cons.'
+        write(*,'(A)') '         The primitive path integrates T with a rho*cp coefficient that'
+        write(*,'(A)') '         assumes rho = rho(T); with pyrolysis rho depends on the history.'
+        bad = .true.
+      endif
+
+      ! 4. (the type-2 refusal of phase 2 was lifted once it was implemented)
+
+      ! 5. The kinetics integrate physical time.
+      if ( .not. obj_time_scheme%time_accurate .and. .not. obj_sim_param%HYDRA_time_accurate ) then
+        write(*,'(A)') ' [ERROR] pyrolysis requires a time-accurate run.'
+        write(*,'(A)') '         The Arrhenius kinetics integrate physical time; local time stepping'
+        write(*,'(A)') '         would advance the reactions of every cell by a different, meaningless dt.'
+        write(*,'(A)') '         Set time-accurate = true.'
+        bad = .true.
+      endif
+
+      ! 6. The pyrolysis state is remapped through the swept volumes only for
+      !    the receding mesh of an ablating wall.
+      if ( trim(obj_mesh_motion%law) /= 'static' .and. trim(obj_mesh_motion%law) /= 'nodeshift' ) then
+        write(*,'(A)') ' [ERROR] pyrolysis on a moving mesh needs law = nodeshift.'
+        write(*,'(A)') '         Only the receding mesh of an ablating wall (306) remaps the pyrolysis state.'
+        bad = .true.
+      endif
+
+      ! 7. The type-1 closure needs the direction the gas leaves through
+      !    (type 2 takes the direction from the pressure field).
+      if ( .not. obj_darcy%enabled .and. trim(obj_pyrolysis%outflow_direction) == 'none' ) then
+        write(*,'(A)') ' [ERROR] pyrolysis: outflow-direction must be set (+i, -i, +j, -j, +k or -k).'
+        write(*,'(A)') '         The type-1 closure integrates the gas production along that direction.'
+        bad = .true.
+      endif
+
+      ! 8. (lifted: pyrolysis runs on any rank count, and so does the ablating wall;
+      !    Check_Ablation holds no MPI refusal any more)
+
+      ! Darcy closure, ini-level rules.
+      if ( obj_darcy%enabled ) then
+        ! 13. p-gas prescribes the gas pressure of type 1; under type 2 the
+        !     pressure is solved, so an explicit p-gas contradicts the choice.
+        if ( Key_Is_Set( trim(codename)//'-Pyrolysis', 'p-gas' ) ) then
+          write(*,'(A)') ' [ERROR] [FUSS-Pyrolysis] p-gas is refused with gas-closure = type2: the gas pressure is solved.'
+          write(*,'(A)') '         Remove p-gas (use [FUSS-Darcy] p-init / p-wall).'
+          bad = .true.
+        endif
+        ! 14. The Jacobi damping must not exceed 1 (the registry checks one-sided rules only).
+        if ( obj_darcy%pseudo_vnn > 1.0d0 ) then
+          write(*,'(A,ES10.3)') ' [ERROR] [FUSS-Darcy] pseudo-vnn must be in (0, 1]; given ', obj_darcy%pseudo_vnn
+          bad = .true.
+        endif
+        ! 15. Every open-bc-types token is an openable wall code.
+        call Parse_Open_Codes( obj_darcy%open_bc_types, codes, ncodes, ok, badtok )
+        if ( .not. ok ) then
+          write(*,'(A)') ' [ERROR] [FUSS-Darcy] open-bc-types: bad token "'//trim(badtok)//'"'
+          write(*,'(A)') '         Allowed: blank-separated codes from {301, 302, 303, 304, 305, 306, 103}.'
+          bad = .true.
+        endif
+        ! 16. The grid-following material frame is a placeholder key.
+        if ( obj_darcy%axes_follow_grid ) then
+          write(*,'(A)') ' [ERROR] [FUSS-Darcy] axes-follow-grid = true is not built: the permeability tensor is given in the mesh frame.'
+          bad = .true.
+        endif
+        ! 17. tr-bdf2 with quasi-steady = true: the quasi-steady pressure has no time
+        !     derivative, so the key changes nothing (obj_darcy%trbdf2 stays false); said here, not refused.
+        if ( trim(obj_darcy%time_scheme) == 'tr-bdf2' .and. obj_darcy%quasi_steady ) then
+          write(*,'(A)') ' [WARNING] [FUSS-Darcy] time-scheme = tr-bdf2 has no effect with quasi-steady = true: '// &
+            'the quasi-steady pressure is solved once per step, as with backward-euler.'
+        endif
+      endif
+
+      has_error = bad
+
+    end subroutine Check_Pyrolysis_Compatibility
+
+
+    !> bc.txt-level rules of the pyrolysis closures (root, after Check_BC): no
+    !> chimera face (102, 104); type 1: one block and a wall (301-307) or a
+    !> coupled face (103) on the outflow end; type 2: a face open to the gas when
+    !> the gas is produced. A coupled face (103) the gas leaves through gets one
+    !> notice: the gas is not handed to the other solver.
+    subroutine Check_Pyrolysis_BC_Topology ( domain, has_error )
+      implicit none
+      type(FUSS_domain_type), intent(in) :: domain
+      logical, intent(out) :: has_error
+      logical :: bad, kinetics_on
+      integer :: i, fo, r, nopen, nexit103
+
+      bad = .false.
+      nexit103 = 0
+
+      ! Darcy closure, bc-level rules. The chimera
+      ! refusal must outlive the lifting of the single-block rule below.
+      if ( obj_darcy%enabled ) then
+        do i = 1, domain%nbound
+          if ( domain%bc(i)%type == 102 .or. domain%bc(i)%type == 104 ) then
+            write(*,'(A)') ' [ERROR] Darcy: a chimera (102, 104) face has no pressure condition under gas-closure = type2.'
+            write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', domain%bc(i)%rec, &
+              ' is of type ', domain%bc(i)%type, ' on face ', domain%bc(i)%f
+            bad = .true.
+            exit
+          endif
+        enddo
+        nopen = 0
+        do i = 1, domain%nbound
+          if ( Darcy_Is_Open( domain%bc(i)%type ) ) nopen = nopen + 1
+          if ( domain%bc(i)%type == 103 .and. Darcy_Is_Open( 103 ) ) nexit103 = nexit103 + 1
+        enddo
+        kinetics_on = ( obj_darcy%pi_source > 0.0d0 )
+        do r = 1, obj_pyrolysis%nsub
+          if ( obj_pyrolysis%reac(r)%A > 0.0d0 ) kinetics_on = .true.
+        enddo
+        if ( nopen == 0 .and. kinetics_on ) then
+          write(*,'(A)') ' [ERROR] Darcy: no face is open to the gas while the pyrolysis gas is produced.'
+          write(*,'(A)') '         The gas has nowhere to go: open a wall or coupled face through [FUSS-Darcy] open-bc-types.'
+          bad = .true.
+        endif
+        if ( nopen == 0 .and. obj_darcy%quasi_steady ) then
+          write(*,'(A)') ' [ERROR] Darcy: a sealed domain has no unique quasi-steady pressure (singular line systems).'
+          write(*,'(A)') '         Open a face through [FUSS-Darcy] open-bc-types, or set quasi-steady = false.'
+          bad = .true.
+        endif
+      endif
+
+      ! Guard 9: block connections (101) under type 2
+      ! only -- the type-1 outflow line integral restarts at every block, so a
+      ! second block's gas would be lost; chimera (102, 104) has no chi or p
+      ! donor path. A coupled face (103) mirrors chi as a wall does (the other
+      ! solver holds no chi) and passes the conduction flux of the coupling;
+      ! the gas that leaves through it is not handed to the other solver.
+      if ( .not. obj_darcy%enabled .and. domain%nb > 1 ) then
+        write(*,'(A)') ' [ERROR] pyrolysis: gas-closure = type1 is single-block (its outflow line integral does not '// &
+          'cross block faces); use type2 for a multi-block mesh.'
+        write(*,'(A,I0,A)') '         The mesh has ', domain%nb, ' blocks.'
+        bad = .true.
+      endif
+      do i = 1, domain%nbound
+        select case ( domain%bc(i)%type )
+          case (101)
+            if ( obj_darcy%enabled ) cycle
+            if ( domain%bc(i)%per /= 0 ) then
+              ! a periodic face (201) is read as a 101 with per /= 0 (IO_BC, upstream 477e50b)
+              write(*,'(A)') ' [ERROR] pyrolysis: gas-closure = type1 does not take a periodic face (201): FUSS reads it '// &
+                'as a block connection (101), and the outflow line integral does not cross block faces.'
+              write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', domain%bc(i)%rec, ' is a periodic face (201) on face ', &
+                domain%bc(i)%f, ' of block ', domain%bc(i)%b
+            else
+              write(*,'(A)') ' [ERROR] pyrolysis: gas-closure = type1 is single-block (its outflow line integral does not '// &
+                'cross block faces); use type2 for a multi-block mesh.'
+              write(*,'(A,I0,A,I0)') '         bc.txt record ', domain%bc(i)%rec, &
+                ' is a block connection (101) on face ', domain%bc(i)%f
+            endif
+            bad = .true.
+            exit
+          case (102, 104)
+            write(*,'(A)') ' [ERROR] pyrolysis: chimera faces (102, 104) are refused (a 101 face needs gas-closure = type2).'
+            write(*,'(A,I0,A,I0,A,I0)') '         bc.txt record ', domain%bc(i)%rec, ' is of type ', domain%bc(i)%type, &
+              ' on face ', domain%bc(i)%f
+            bad = .true.
+            exit
+        end select
+      enddo
+
+      select case ( trim(obj_pyrolysis%outflow_direction) )
+        case ('+i') ; fo = 2
+        case ('-i') ; fo = 1
+        case ('+j') ; fo = 4
+        case ('-j') ; fo = 3
+        case ('+k') ; fo = 6
+        case ('-k') ; fo = 5
+        case default; fo = 0
+      end select
+      if ( obj_darcy%enabled ) fo = 0     ! guard 10 is the type-1 line integral's
+      if ( fo > 0 ) then
+        do i = 1, domain%nbound
+          if ( domain%bc(i)%b /= 1 .or. domain%bc(i)%f /= fo ) cycle
+          if ( domain%bc(i)%type == 103 ) then
+            nexit103 = nexit103 + 1
+          else if ( domain%bc(i)%type < 301 .or. domain%bc(i)%type > 307 ) then
+            write(*,'(A)') ' [ERROR] pyrolysis: outflow face must be a wall BC (301-307) or a coupled face (103).'
+            write(*,'(A,I0,A,I0,A)') '         Face ', fo, ' of block 1 carries type ', domain%bc(i)%type, &
+              ': a symmetry plane or a null face cannot pass the pyrolysis gas.'
+            bad = .true.
+            exit
+          endif
+        enddo
+      endif
+
+      ! The gas leaving through a coupled face (103) leaves FUSS's balance (the
+      ! budget's M_gas_out, Q_gas_out) and enters no other solver: the coupling
+      ! exchanges the conduction flux only.
+      if ( .not. bad .and. nexit103 > 0 ) then
+        write(*,'(A,I0,A)') ' [NOTICE] pyrolysis: the gas leaves through ', nexit103, ' coupled face(s) (103); it is '// &
+          'not passed to the other solver: its mass and enthalpy leave FUSS''s budget (M_gas_out, Q_gas_out) only.'
+      endif
+
+      has_error = bad
+
+    end subroutine Check_Pyrolysis_BC_Topology
+
+
+    !> bc.txt-level rules of the ablating wall 306, with or without pyrolysis (root, after Check_BC).
+    subroutine Check_Ablation ( domain, has_error )
+      use FUSS_Finite_m, only: Not_Finite
+      implicit none
+      type(FUSS_domain_type), intent(in) :: domain
+      logical, intent(out) :: has_error
+      logical :: bad, usable
+      integer :: i, r, m, fo
+      real(R8) :: v(8), x
+
+      bad = .false.
+      ! (the MPI refusal is lifted: ablating walls run under MPI)
+      if ( mod( obj_ablation%smoothing_width, 2 ) == 0 ) then
+        write(*,'(A,I0,A)') ' [ERROR] [FUSS-Ablation] smoothing-width = ', obj_ablation%smoothing_width, &
+          ' must be odd: the stencil is centred on its node (1 = no smoothing).'
+        bad = .true.
+      endif
+      ! multigrid: refused where the first 306 record is read (Read_BCfile)
+      if ( obj_mesh_motion%enabled ) then
+        select case ( trim(obj_mesh_motion%law) )
+          case ( 'translation', 'prescribed' )
+            write(*,'(A)') ' [ERROR] the ablating wall (306) cannot ride a '//trim(obj_mesh_motion%law)// &
+              ' mesh: its recession moves the mesh (law = nodeshift), or nothing does (law = static).'
+            bad = .true.
+        end select
+      endif
+
+      fo = 0
+      if ( obj_pyrolysis%enabled .and. .not. obj_darcy%enabled ) then
+        select case ( trim(obj_pyrolysis%outflow_direction) )
+          case ('+i') ; fo = 2
+          case ('-i') ; fo = 1
+          case ('+j') ; fo = 4
+          case ('-j') ; fo = 3
+          case ('+k') ; fo = 6
+          case ('-k') ; fo = 5
+        end select
+      endif
+
+      do i = 1, domain%nbound
+        if ( domain%bc(i)%type /= 306 .and. domain%bc(i)%type /= 307 ) cycle
+        associate ( bc => domain%bc(i) )
+          ! the type-1 line integral carries the gas to the outflow face only
+          if ( fo > 0 .and. ( bc%b /= 1 .or. bc%f /= fo ) ) then
+            write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': under gas-closure = type1 a ', bc%type, &
+              ' face must be the outflow face (outflow-direction): the gas it blows is the line integral that ends there.'
+            bad = .true.
+          endif
+          ! a coupled ablating wall runs with the chemistry on;
+          ! its exchange values have no table here (hydra, or Setup_Ablation's coupled-env-file)
+          if ( bc%type == 307 ) then
+            if ( .not. obj_pyrolysis%enabled ) then
+              write(*,'(A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': a coupled ablating wall (307) runs with the '// &
+                'chemistry on, which needs [FUSS-Pyrolysis] (its gas and its B'' table).'
+              bad = .true.
+            endif
+            if ( bad ) exit
+            cycle
+          endif
+          m = 0
+          ! root's IOfield (the cell's matID as read): the block arrays exist only after the partition, and so do the
+          ! checks of the initial field (Check_IC_Values, Check_State), which refuse a value that is not finite or not a
+          ! material. Until then the value indexes nothing: a cell whose value is not one of the pyrolysis materials is
+          ! skipped here (finiteness tested in a statement of its own: nint of a NaN is undefined)
+          if ( obj_pyrolysis%enabled ) then
+            x = simulation%IOfield(1)%block(bc%b)%vars(2,bc%i,bc%j,bc%k)
+            usable = .not. Not_Finite( x )
+            if ( usable ) usable = x >= 0.5d0 .and. x < size( obj_pyrolysis%mat ) + 0.5d0
+            if ( usable ) m = nint( x )
+          endif
+          do r = 1, domain%bca(bc%aux)%env%nrow
+            v(1) = domain%bca(bc%aux)%env%time(r)
+            v(2:8) = domain%bca(bc%aux)%env%var(:,r)
+            if ( v(2) <= 0.0d0 .or. v(3) < 0.0d0 .or. v(7) < 0.0d0 .or. v(6) < 0.0d0 .or. v(6) > 1.0d0 &
+                 .or. v(8) <= 0.0d0 ) then
+              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': env row ', r, &
+                ' needs p_w > 0, rhoeUeCH0 >= 0, hconv >= 0, 0 <= chem <= 1 and T_edge > 0'
+              bad = .true.
+            endif
+            if ( v(6) > 0.0d0 .and. .not. obj_pyrolysis%enabled ) then
+              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, &
+                ': env row ', r, ' has chem > 0, but a 306 face '// &
+                'without [FUSS-Pyrolysis] (kinematic mode) has no pyrolysis gas and no B'' table: every row needs chem = 0.'
+              bad = .true.
+            endif
+            if ( v(6) > 0.0d0 .and. domain%bca(bc%aux)%ibprime == 0 ) then
+              write(*,'(A,I0,A,I0,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, ': env row ', r, &
+                ' has chem > 0 and the face has no B'' table (none).'
+              bad = .true.
+            endif
+            if ( m > 0 .and. obj_darcy%enabled ) then
+              associate ( mt => obj_pyrolysis%mat(m) )
+                if ( v(2) < mt%p_lev(1) .or. v(2) > mt%p_lev(mt%Np) ) then
+                  write(*,'(A,I0,A,I0,A,ES12.4,A,ES12.4,A,ES12.4,A)') ' [ERROR] bc.txt record ', domain%bc(i)%rec, &
+                    ': env row ', r, &
+                    ' p_w = ', v(2), ' Pa lies outside the gas table of the face''s material [', mt%p_lev(1), ', ', &
+                    mt%p_lev(mt%Np), '] Pa'
+                  bad = .true.
+                endif
+              end associate
+            endif
+            if ( bad ) exit
+          enddo
+        end associate
+        if ( bad ) exit
+      enddo
+
+      has_error = bad
+
+    end subroutine Check_Ablation
+
+
+    !> bc.txt-level rules of a RECEDING mesh (law = nodeshift), with or without pyrolysis (root, after Check_Ablation). The node-
+    !> map rules (a) and (b) need the surface-node map and are Setup_Recession's.
+    subroutine Check_Ablation_BC_Topology ( domain, has_error )
+      use FUSS_Finite_m, only: Not_Finite
+      implicit none
+      type(FUSS_domain_type), intent(in) :: domain
+      logical, intent(out) :: has_error
+      logical :: bad
+      integer :: i, b, f, n306
+      integer, allocatable :: face_of(:)
+      real(R8) :: m0
+
+      bad = .false.
+      has_error = .false.
+      if ( trim(obj_mesh_motion%law) /= 'nodeshift' ) return
+
+      n306 = count( [( domain%bc(i)%type == 306, i = 1, domain%nbound )] )
+      if ( n306 == 0 ) then
+        write(*,'(A)') ' [ERROR] law = nodeshift moves the ablating faces (306), and bc.txt has none.'
+        has_error = .true.
+        return
+      endif
+
+      ! one receding face per block; its opposite face is not 306 as well
+      allocate( face_of(domain%nb) )
+      face_of = 0
+      do i = 1, domain%nbound
+        if ( domain%bc(i)%type /= 306 ) cycle
+        b = domain%bc(i)%b ; f = domain%bc(i)%f
+        if ( face_of(b) == 0 ) then
+          face_of(b) = f
+        elseif ( face_of(b) /= f ) then
+          if ( ( face_of(b) + 1 ) / 2 == ( f + 1 ) / 2 ) then
+            write(*,'(A,I0,A,I0,A,I0,A)') ' [ERROR] block ', b, ': its 306 faces ', face_of(b), ' and ', f, &
+              ' are opposite faces; under law = nodeshift the face opposite the receding one stays put.'
+          else
+            write(*,'(A,I0,A,I0,A,I0,A)') ' [ERROR] block ', b, ' carries 306 faces on two face ids (', face_of(b), &
+              ' and ', f, '); under law = nodeshift a block recedes from one face only.'
+          endif
+          bad = .true.
+          exit
+        endif
+      enddo
+
+      ! a receding block: no coupled face (MOSE does not move), one material, no qvol
+      do i = 1, domain%nbound
+        b = domain%bc(i)%b
+        if ( face_of(b) == 0 ) cycle
+        select case ( domain%bc(i)%type )
+          case ( 103, 104, 307 )
+            write(*,'(A,I0,A,I0,A,I0,A)') ' [ERROR] block ', b, ' recedes (law = nodeshift) and owns a coupled face ', &
+              domain%bc(i)%type, ' (bc.txt record ', domain%bc(i)%rec, '): the coupled solver''s mesh does not move.'
+            bad = .true.
+            exit
+        end select
+      enddo
+      do b = 1, domain%nb
+        if ( face_of(b) == 0 ) cycle
+        ! root's IOfield (matID and qvol as read, vars 2 and 3): the block arrays exist only after the partition, and so
+        ! does the check of the initial field that refuses a value that is not finite (Check_IC_Values): a block that
+        ! holds one is not judged here, so that it gets that refusal
+        if ( any( Not_Finite( simulation%IOfield(1)%block(b)%vars(2:3,1:domain%blk(b)%dim(1),1:domain%blk(b)%dim(2), &
+                                                                1:domain%blk(b)%dim(3)) ) ) ) cycle
+        associate ( blk => domain%blk(b), vars => simulation%IOfield(1)%block(b)%vars )
+          m0 = vars(2,1,1,1)
+          if ( any( vars(2,1:blk%dim(1),1:blk%dim(2),1:blk%dim(3)) /= m0 ) ) then
+            write(*,'(A,I0,A)') ' [ERROR] block ', b, ' recedes (law = nodeshift) and holds more than one material: '// &
+              'matID is not remapped, so a receding block must be single-material.'
+            bad = .true.
+          endif
+          if ( any( vars(3,1:blk%dim(1),1:blk%dim(2),1:blk%dim(3)) /= 0.0d0 ) ) then
+            write(*,'(A,I0,A)') ' [ERROR] block ', b, ' recedes (law = nodeshift) and has a volumetric source qvol: '// &
+              'qvol stays attached to the cells and is not remapped.'
+            bad = .true.
+          endif
+        end associate
+      enddo
+
+      has_error = bad
+
+    end subroutine Check_Ablation_BC_Topology
 
 
     subroutine Check_FAS()
@@ -582,7 +1367,7 @@ contains
       write(*,'(A)') ' Domain'
       write(*,'(A,T35,I0)') '   Blocks', simulation%domain(1)%nb
       write(*,'(A,T35,I0)') '   Cells', total_cells
-      write(*,'(A,T35,I0)') '   Boundary faces', simulation%domain(1)%nbound
+      write(*,'(A,T35,I0)') '   Boundary faces', simulation%domain(1)%nbound + simulation%domain(1)%n_nul
       ! Mesh type as Check_Mesh_Type takes it from the nodes of every block (delthe = 0: plane;
       ! FUSS has no type 200, so a 3-D mesh has no angle) and the largest time-step skew factor of the cells (1 unless 3-D
       ! cells are skewed in all pairs)
@@ -631,6 +1416,17 @@ contains
       write(*,'(A)') ' ========================================================================================='
       write(*,'(A)') ' Solid model'
       write(*,'(A,T35,A)') ' Equation', trim(obj_sim_param%description)
+      if ( obj_pyrolysis%enabled ) then
+        write(*,'(A)') ' Pyrolysis'
+        write(*,'(A,T35,A)') '   Gas closure', trim(obj_pyrolysis%gas_closure)
+        if ( .not. obj_darcy%enabled ) then
+          write(*,'(A,T35,A)') '   Outflow direction', trim(obj_pyrolysis%outflow_direction)
+          write(*,'(A,T35,ES12.4)') '   Gas pressure [Pa]', obj_pyrolysis%p_gas
+        endif
+        write(*,'(A,T35,I0)') '   Materials', obj_pyrolysis%nmat
+        write(*,'(A,T35,I0)') '   Reactions (all materials)', obj_pyrolysis%nsub
+        if ( obj_darcy%enabled ) call Darcy_Print_Setup ( simulation%domain(1) )
+      endif
       write(*,'(A)') ' ========================================================================================='
 
       ! ----- Numerical scheme -----

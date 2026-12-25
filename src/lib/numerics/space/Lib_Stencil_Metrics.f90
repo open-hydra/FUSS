@@ -104,7 +104,7 @@ contains
 
 
   !> Positions of the cell centres (every block) and the face metrics of the blocks of this rank, for every multigrid
-  !> level (Setup_Metrics calls it with the domain of the level, after the ghost metrics bc%Mg).
+  !> level (Setup_Metrics calls it with the domain of the level, after the ghost metrics bcv%Mg1).
   subroutine Setup_Face_Metrics ( domain )
     use FUSS_Advanced_Types_m
     use FUSS_Lib_BC_Fluxes_Connection, only: Pair_Connections
@@ -135,9 +135,13 @@ contains
       enddo ; enddo ; enddo
     enddo
 
-    ! 2. Ghost cells of the faces that are not between blocks, every block
+    ! 2. Ghost cells of the faces that are not between blocks, every block; then the null faces (domain%nul, type 0)
     do r = 1, domain % nbound
       if ( domain % bc(r) % type /= 101 ) call Ghost_Position ( domain, xc, r )
+    enddo
+    do r = 1, domain % n_nul
+      call Ghost_Position_At ( domain, xc, domain % nul(r) % b, domain % nul(r) % i, domain % nul(r) % j, &
+                               domain % nul(r) % k, domain % nul(r) % f, 0 )
     enddo
 
     ! 3. Ghost cells of the faces between blocks: the centre of the source cell (computed in 1, not a ghost)
@@ -169,7 +173,7 @@ contains
       select case ( domain % bc(r) % type )
         case (101)
           if ( domain % bc(r) % owner ) call Connection_Face_Metric ( domain, xc, r )   ! only the owner computes the face
-        case (301:305)
+        case (301:307)
           call Wall_Face_Metric ( domain, xc, r )
       end select
     enddo
@@ -197,7 +201,7 @@ contains
       if ( .not. is_local_block(b) ) cycle
       f = domain % bc(r) % f
       select case ( domain % bc(r) % type )
-        case (301:305)
+        case (301:307)
           wall(b,f) = .true.
         case (101)
           if ( domain % bc(r) % owner ) conn(b,f) = .true.
@@ -225,28 +229,40 @@ contains
   !> Position of the first ghost cell of boundary record r (not a face between blocks).
   subroutine Ghost_Position ( domain, xc, r )
     use FUSS_Advanced_Types_m
-    use FUSS_Parameters_m, only: guide
     implicit none
     type(FUSS_domain_type), intent(in) :: domain
     type(centres_t), intent(inout) :: xc(:)
     integer, intent(in) :: r
+
+    call Ghost_Position_At ( domain, xc, domain % bc(r) % b, domain % bc(r) % i, domain % bc(r) % j, domain % bc(r) % k, &
+                             domain % bc(r) % f, domain % bc(r) % type )
+
+  end subroutine Ghost_Position
+
+
+  !> Position of the first ghost cell of face Fm of cell (Im, Jm, Km) of block b, for a face of type btype (a record,
+  !> or a null face: 0).
+  subroutine Ghost_Position_At ( domain, xc, b, Im, Jm, Km, Fm, btype )
+    use FUSS_Advanced_Types_m
+    use FUSS_Parameters_m, only: guide
+    implicit none
+    type(FUSS_domain_type), intent(in) :: domain
+    type(centres_t), intent(inout) :: xc(:)
+    integer, intent(in) :: b, Im, Jm, Km, Fm, btype
     ! Local
-    integer :: b, Im, Jm, Km, Fm, Ig, Jg, Kg
+    integer :: Ig, Jg, Kg
     real(R8) :: x1(3), xf(3), nf(3)
 
-    b  = domain % bc(r) % b
-    Im = domain % bc(r) % i ; Jm = domain % bc(r) % j ; Km = domain % bc(r) % k
-    Fm = domain % bc(r) % f
     Ig = Im - guide(Fm,1) ; Jg = Jm - guide(Fm,2) ; Kg = Km - guide(Fm,3)
     x1 = xc(b) % x(:,Im,Jm,Km)
 
-    select case ( domain % bc(r) % type )
+    select case ( btype )
 
       case (0, 300)                             ! adiabatic (copy of the cell, mirror ghost): mirror image across the face
         call Face_Centre_Normal ( domain % blk(b) % node, Im, Jm, Km, Fm, xf, nf )
         xc(b) % x(:,Ig,Jg,Kg) = Mirror ( x1, xf, nf )
 
-      case (301:305, 102)                       ! walls (2 Tw - T1) and chimera receivers (ATLAS): 2 x_f - x1
+      case (301:307, 102)                       ! walls (2 Tw - T1) and chimera receivers (ATLAS): 2 x_f - x1
         call Face_Centre_Normal ( domain % blk(b) % node, Im, Jm, Km, Fm, xf, nf )
         xc(b) % x(:,Ig,Jg,Kg) = 2d0 * xf - x1
 
@@ -255,7 +271,7 @@ contains
 
     end select
 
-  end subroutine Ghost_Position
+  end subroutine Ghost_Position_At
 
 
   !> Position of the first ghost cell of a face between blocks (101): the centre of the source cell; of a periodic face
@@ -401,12 +417,12 @@ contains
       if ( domain % bc(r) % per > 0 ) xg(:,q) = Periodic_Move ( domain % per(domain % bc(r) % per), xg(:,q) )
     enddo
 
-    ! Face Jacobian: the cells in the order L, R of block b (the ghost metric is that of the ghost cell, bc%Mg(1))
+    ! Face Jacobian: the cells in the order L, R of block b (the ghost metric is that of the ghost cell, bcv%Mg1)
     Mc = domain % blk(b) % M(Im,Jm,Km) % c
     if ( mod(Fm,2) == 0 ) then
-      JT = Mean_Edges ( Mc, domain % bc(r) % Mg(1) % c )
+      JT = Mean_Edges ( Mc, domain % bcv(domain % bc(r) % val) % Mg1 % c )
     else
-      JT = Mean_Edges ( domain % bc(r) % Mg(1) % c, Mc )
+      JT = Mean_Edges ( domain % bcv(domain % bc(r) % val) % Mg1 % c, Mc )
     end if
     do q = 1, 2
       t = tb(q)

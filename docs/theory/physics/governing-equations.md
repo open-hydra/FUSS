@@ -55,7 +55,7 @@ $$
 \mathbf{P} = [T]
 $$
 
-Each cell also carries a material index, read with $T$ from the initial-condition file, and $\dot q_\text{vol}$ (see [Several Materials and Heat Sources](materials/multi-material.md#volumetric-heat-generation)).  There is no velocity, pressure, or species field.  The key `integration-variables` selects what the Runge–Kutta stages advance; both options integrate the same equation:
+Each cell also carries a material index, read with $T$ from the initial-condition file, and $\dot q_\text{vol}$ (see [Several Materials and Heat Sources](materials/multi-material.md#volumetric-heat-generation)).  Without pyrolysis there is no velocity, pressure, or species field (see [Decomposing Materials](#decomposing-materials)).  The key `integration-variables` selects what the Runge–Kutta stages advance; both options integrate the same equation:
 
 | `integration-variables` | Advanced quantity | Update of a stage |
 |---|---|---|
@@ -63,6 +63,19 @@ Each cell also carries a material index, read with $T$ from the initial-conditio
 | `prim` | temperature $T_i$ | the same increment divided by $\mathrm{d}h/\mathrm{d}T = \rho(T_i)\,c_p(T_i)$ |
 
 The two agree as long as the Energy column is the integral of $\rho\,c_p$, as ATLAS GPB writes it; FUSS checks the table when it loads it and warns when $\mathrm{d}h/\mathrm{d}T$ differs from $\rho\,c_p$ by more than 1 % (see [Material Properties](materials/index.md#energy-column-and-the-enthalpy-inversion)).  The [variable-$c_p$ plate](../../vv/2D-transient-variable-cp-plate.md) checks both paths.
+
+---
+
+## Decomposing Materials
+
+With a `[FUSS-Pyrolysis]` section the solid is a porous material that decomposes into a char and a pyrolysis gas, and the heat equation above is replaced.
+
+- The integrated variable is the total stored energy $E(T, \chi)$ of the solid (and, with the type-2 gas closure, of the gas in its pores), not $h(T)$ of `properties.dat`.
+- Each cell carries the advancement $\chi_r$ of every decomposition reaction, advanced with $T$ by the same Runge–Kutta stages; the type-2 closure adds the gas pressure, solved once per step.
+- The energy balance gains the enthalpy flow of the pyrolysis gas. The density follows from $\chi$; the conductivity and the specific heat blend the virgin and char tables.
+- The run must be time-accurate, with `integration-variables = cons`, no IRS and one grid level.
+
+The model and both gas closures are given in [Pyrolysis](../pyrolysis.md); the surface energy balance of the ablating walls 306 and 307 in [Ablating Wall](../ablation.md).
 
 ---
 

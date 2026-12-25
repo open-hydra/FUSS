@@ -44,6 +44,11 @@ message names the block and the cell.
   with $\mathbf{e}_{i,j,k}$ the three edges from that corner and $s$ the orientation of the block.
   Corners with an edge of zero length (on an axis) are skipped. In 2-D the corners decide for the
   whole cell; in 3-D they are a necessary condition.
+- **Cell turned against its block**: a block takes the orientation of its first cell, right-handed
+  ($\mathbf{e}_i\cdot(\mathbf{e}_j\times\mathbf{e}_k) > 0$) or left-handed ($< 0$); a cell whose volume
+  or $\det A$ has the other sign stops the set-up. A block numbered left-handed throughout runs: its
+  volumes are stored positive and its face normals take the block's orientation, so that they point along
+  increasing index on every cell, as in a right-handed block.
 - **Block one cell across**, on every grid level:
     - the block across a block connection must have at least two cells across its face, because the
       two ghost layers of the connection are its first two cells;

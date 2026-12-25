@@ -45,9 +45,9 @@ irs-beta = 0.5
 ```
 
 - `irs-beta > 0` switches IRS on at set-up; the default, 0, is no smoothing.
-- At runtime (every `ini-diter` iterations) a new `irs-beta` takes effect, and `irs-beta = 0`
-  switches the smoothing off.
-- IRS cannot be switched on at runtime: a positive value in a run started without it is ignored with
-  a warning.
+- During the run `irs-beta` keeps its set-up value: it is not one of the keys a reading of `input.ini`
+  may change (see [Changes During a Run](../../../user/configure/runtime-changes.md)), and a changed
+  value is listed in `OUTPUT/<prefix>runtime-ini-ignored.txt`, so IRS can be neither switched on nor off
+  during a run.
 
 ---
