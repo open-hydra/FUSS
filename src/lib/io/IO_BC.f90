@@ -367,6 +367,10 @@ contains
         cycle
       endif
       if ( ist == size(bc) ) call BC_Count_Error ( i, nline, .false., size(bc) )
+      ! The records of a block one after the other, the blocks in increasing order, and within a block those of each
+      ! face, the faces 1 to 6 in order (the null faces, kept apart, in any place): the loops over the records of a block
+      ! or of a face of a block take them as the segments of the counts n_bf
+      if ( ist > 0 ) call Check_Order ( i, rt, nline, rb, rf, bc(ist)%b, bc(ist)%f, bc(ist)%rec )
       ist = ist + 1
       bc(ist)%b = rb ; bc(ist)%i = ri ; bc(ist)%j = rj ; bc(ist)%k = rk ; bc(ist)%f = rf ; bc(ist)%type = rt
       bc(ist)%rec = i
@@ -925,6 +929,30 @@ contains
       trim(str(.true.,lo))//' to '//trim(str(.true.,hi))//Code_Hint ( n ) )
 
   end subroutine Check_Range
+
+
+  !─────────────────────────────────────────────────────────────────────────────
+  ! Check_Order: stop every rank if record n (type btype, line nline), of block b and face f, comes after record np of
+  !   block bp and face fp, the record stored before it, in an order other than that of the blocks, then of the faces:
+  !   (b, f) before (bp, fp). The loops over the records of a block (sum(n_bf(b,:)) records from the first of the block;
+  !   the gathers of the ablating walls and of the interface fluxes, the energy budget) or of a face of a block (n_bf(b,f)
+  !   records; the Darcy face loops, the wall output) walk the records as these segments, blocks 1, 2, ... and faces 1
+  !   to 6, and take the segment's block or face for the record's: a record out of that order is taken as one of another
+  !   block or face. Every rank reads the file, so every rank reaches this stop.
+  subroutine Check_Order ( n, btype, nline, b, f, bp, fp, np )
+    use IR_Precision, only: str
+    use FUSS_Mod_MPI, only: mpi_stop_all
+    implicit none
+    integer, intent(in) :: n, btype, nline, b, f, bp, fp, np
+
+    if ( b > bp .or. ( b == bp .and. f >= fp ) ) return
+    call mpi_stop_all ( '[ERROR] '//trim(bc_name)//' line '//trim(str(.true.,nline))//' (record '//trim(str(.true.,n))// &
+      ', type '//trim(str(.true.,btype))//'): block '//trim(str(.true.,b))//', face '//trim(str(.true.,f))// &
+      ' comes after block '//trim(str(.true.,bp))//', face '//trim(str(.true.,fp))//' (record '//trim(str(.true.,np))// &
+      '): the records of a block must come together, the blocks in increasing order, and within a block those of '// &
+      'each face, the faces 1 to 6 in order' )
+
+  end subroutine Check_Order
 
 
   !─────────────────────────────────────────────────────────────────────────────

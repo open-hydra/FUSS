@@ -981,6 +981,12 @@ k = next(n for n, l in enumerate(L) if l.split()[-1:] == ["101"]); f = L[k + 1].
 L[k + 1] = "".join("%8s" % t for t in f); open(p, "w").write("\n".join(L))'
 demo_on "$ROOT/test/numerics-features/conjugate_two_layer" bc_connection_out_of_range 1 \
     "partner block bs = 9 is outside the admissible range 1 to 2" "PY:$BC_CONN9"
+# Records out of the order of the blocks, then of the faces: the loops over the records of a block or of a face of a block
+# take them as the segments of their counts, and a record out of that order as one of another block or face. The first
+# record of face 2 (lines 9 and 10 of the base) put first
+BC_ORDER='p = "INPUT/bc.txt"; L = open(p).read().split("\n"); L = L[8:10] + L[:8] + L[10:]; open(p, "w").write("\n".join(L))'
+demo_on "$BASE" bc_records_out_of_order 1 "bc.txt line 3 (record 2, type 302): block 1, face 1 comes after block 1, face 2 (record 1)" \
+    "PY:$BC_ORDER"
 
 # ---------------------------------------------------------------------------
 # Periodic faces (201, upstream 477e50b) with ours' features: guard 9's refusal of a 201 under type 1

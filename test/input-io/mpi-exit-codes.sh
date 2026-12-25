@@ -87,4 +87,10 @@ chim range-donor-index; sed -i '23s/^ *2 *1 *1 /       2       1      99 /' "$WO
 run "$WORK/range-donor-index" 2
 both range-donor-index range-donor-index 'bc.txt line 23 \(record 11, type 102\): donor 1, cell index jD of block 2 = 99 is outside the admissible range 1 to 7'
 
+# 9. bc.txt records out of the order of the blocks (the first record of block 2, lines 2241 and 2242, put first): every rank
+# reads the file, so every rank stops at the same record, at the reading
+base order; { sed -n '2241,2242p' "$WORK/order/INPUT/bc.txt"; sed '2241,2242d' "$WORK/order/INPUT/bc.txt"; } > "$WORK/order/bc.new"
+mv "$WORK/order/bc.new" "$WORK/order/INPUT/bc.txt"
+run "$WORK/order" 2; both order order 'bc.txt line 3 \(record 2, type 302\): block 1, face 1 comes after block 2, face 1 \(record 1\)'
+
 finish

@@ -98,6 +98,21 @@ same bc-blank-conn  nominal bc-range-ctl      '21G'
 same bc-blank-donor chim    bc-range-chim-ctl '22G'
 same bc-tail        plate   control           '$a end of the faces'
 
+# bc.txt: records out of the order of the blocks, then of the faces 1 to 6, which the loops over the records of a block or
+# of a face of a block take as the segments of their counts: the first record of block 2 put first (nominal, lines 2241
+# and 2242: a connection of block 2 face 1), the first record of face 2 put first (plate, lines 81 and 82: a wall). The
+# stop is at the reading, at the record that comes after a later block or face. The null faces are kept apart and may
+# stand anywhere: one of face 5 (plate, line 401) moved to the end of the file, after those of face 6, runs as the file in
+# order, byte for byte
+front() {  # front <bc.txt> <first line> <last line>: those lines put at the top of the file
+  { sed -n "$2,$3p" "$1"; sed "$2,$3d" "$1"; } > "$1.new" && mv "$1.new" "$1"
+}
+nominal bc-order-block; front "$WORK/bc-order-block/INPUT/bc.txt" 2241 2242
+go bc-order-block 'bc.txt line 3 \(record 2, type 302\): block 1, face 1 comes after block 2, face 1 \(record 1\)'
+plate bc-order-face; front "$WORK/bc-order-face/INPUT/bc.txt" 81 82
+go bc-order-face 'bc.txt line 3 \(record 2, type 302\): block 1, face 1 comes after block 1, face 2 \(record 1\)'
+same bc-order-null  plate   control           '401{h;d};$G'
+
 # bc.txt that changes between its two readings: a named pipe that feed_twice.py serves, the plate's file (200 walls, then
 # 4800 null faces) to the reading that counts, then the same file with its first null face turned into a symmetry face
 # (record 201, line 401), or with its first wall turned into a null face (4801 of them: the last one is record 5000, line
