@@ -8,6 +8,8 @@ input or a build.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-28
+
 ### Added
 
 - `atomic-output` in `[FUSS-IO]` (`true`, `nosync`, `false`; default `true`): the field, wall and diagnostic outputs
@@ -115,7 +117,8 @@ input or a build.
 
 First public release.
 
-[Unreleased]: https://github.com/open-hydra/FUSS/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/open-hydra/FUSS/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/open-hydra/FUSS/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/open-hydra/FUSS/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/open-hydra/FUSS/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/open-hydra/FUSS/compare/v1.0.0...v1.1.0
