@@ -15,7 +15,25 @@
 - **Solution time.** The field and wall files carry the physical time of a time-accurate run, or minus the global iteration count of a steady one (a negative `SOLUTIONTIME` in Tecplot, the `TIME` field data in VTK).
 - **Restart counters.** Every field file also stores what a restart needs: `CYCLE` (the global iteration count), `FUSS_ITERATION`, `FUSS_OUTPUT_NUMBER`, `FUSS_GRID_LEVEL`, `FUSS_LAST_OUTPUT_TIME` and `FUSS_RES_REFERENCE` (the first residual, the unit of `res-threshold`). In a Tecplot ASCII file they are six `DATASETAUXDATA` lines after the last zone: a script that reads a `.tec` file must stop at the first line that is not a number.
 - **Exact restart.** The text formats write every real with 17 significant digits and `.szplt` stores 64-bit values, so a restart reproduces the field exactly in every format (see [Restart](../restart.md#restarting-from-a-solution)).
-- The `.vtm` file lists its block files relative to its own folder (`vtk/fieldBlock1.vts`).
+- The `.vtm` file lists its block files relative to its own folder (`vtk/fieldBlock1.vts`, or `vtk/fieldBlock1.b.vts`: see [Files written whole](#files-written-whole)).
+
+## Files written whole
+
+`atomic-output` in `[FUSS-IO]` says how an output replaces the previous one (a reading of `input.ini` during the run takes a new value):
+
+| Value | Write |
+|-------|-------|
+| `true` (default) | under a temporary name, `field.part.tec` for `field.tec`, forced to the disk, renamed over the previous file |
+| `nosync` | the same, without forcing the file to the disk before the rename |
+| `false` | in place, as earlier versions of FUSS did |
+
+With `true`, a reader, a copy taken during the write, a run stopped during it (a time limit, `kill -9`), a full disk or a crash of the machine leave the previous complete file or the new complete one, never a file written in part. `nosync` saves the sync, a wait for the disk at each output file, which is large on rotational disks and can be long on a network file system: a crash of the machine before the system has written the data may then leave the new name on an empty or short file. `false` needs no room for a second copy, and a write that is interrupted leaves a broken file.
+
+A vtk output takes in turn two sets of block files, `vtk/fieldBlock1.vts`, ... and `vtk/fieldBlock1.b.vts`, ...: each output writes the set that `field.vtm` does not list, puts the new `field.vtm` in the place of the old one, and deletes the block files that only the old one listed. A viewer that holds the old `.vtm` open loses its block files: reload it. With `false` the set that `field.vtm` lists is written over.
+
+An output that cannot be written (disk full, quota, permission) leaves the previous file and prints `[WARNING] <file> was not written (status <n>): disk full, quota or permission?`, `<file>` the file the output writes (`OUTPUT/field.tec`, `OUTPUT/wall.vtm`, ...); the run goes on. A run stopped during a write leaves its temporary file, which no reader takes for an output: FUSS deletes the temporary files of its outputs (the names `field*`, `wall*` and `diagnostic*` of `OUTPUT/`, after the phase prefix, with `.part` before their extension) at the start and at the normal end of every run.
+
+A program that runs FUSS, such as hydra, gives the value that a run takes when `[FUSS-IO]` does not hold `atomic-output` (`FUSS_atomic_default`, `true` when FUSS runs alone).
 
 ## Formats
 

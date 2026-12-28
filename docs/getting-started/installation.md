@@ -14,7 +14,7 @@ FUSS is built with CMake, either through the `install.sh` script or by calling C
 
 | Path | Repository | Purpose |
 |------|------------|---------|
-| `lib/ORION` | [MarcoGrossi92/ORION](https://github.com/MarcoGrossi92/ORION) (a release from 2.1 on, below 3.0, checked out by the configuration; not tracked) | Tecplot/VTK reading and writing; bundles TecIO |
+| `lib/ORION` | [MarcoGrossi92/ORION](https://github.com/MarcoGrossi92/ORION) (a release from 2.3 on, below 3.0, checked out by the configuration; not tracked) | Tecplot/VTK reading and writing; bundles TecIO |
 | `lib/FiNeR` | [szaghi/FiNeR](https://github.com/szaghi/FiNeR) (submodule, v2.3.0) | `input.ini` parser |
 | `lib/FiNeR/src/third_party/{PENF,FACE,FLAP,BeFoR64,StringiFor}` | [szaghi](https://github.com/szaghi) (cloned by the configuration) | FiNeR's own libraries, at their default branches (`FUSS_FINER_DEPS=FREE`) or at fixed releases (`BACKUP`) |
 
@@ -98,7 +98,7 @@ cmake -B build \
 cmake --build build
 ```
 
-- **ORION** is required as a 2.x release from 2.1 on (`cmake/SemVerDeps.cmake`). The first configuration checks out the newest one in `lib/ORION`, and `deps.lock` (not tracked) records it, so later configurations need no network.
+- **ORION** is required as a 2.x release from 2.3 on (`cmake/SemVerDeps.cmake`). The first configuration checks out the newest one in `lib/ORION`, and `deps.lock` (not tracked) records it, so later configurations need no network.
     - `-DSEMVER_UPDATE=ALL` selects the newest release again (once).
     - `-DFETCHCONTENT_SOURCE_DIR_ORION=PATH` builds a local checkout instead.
     - `-DFETCHCONTENT_FULLY_DISCONNECTED=ON` forbids any clone or fetch.

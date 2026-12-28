@@ -469,6 +469,7 @@ contains
     ! Local
     character(len=llen) :: path
     character(len=llen) :: localpath_vtk
+    character(len=llen) :: written   ! The file the output writes, named by its warning
     character(len=llen) :: vtknames
     character(len=llen) :: name
     integer             :: E_IO, b, i, j, k
@@ -505,34 +506,63 @@ contains
         enddo; enddo; enddo
       enddo
     
+      ! The file of the output, for its write and its warning: OUTPUT/, file without its leading '/' and .vtm,
+      ! .tec or .szplt (OUTPUT/field.tec)
+      name = file
+      if ( name(1:1) == '/' ) name = name(2:)
       ! Write the IOfield accordingly to the solution format
       if (index(obj_io%sol_format,'vtk')>0) then
-        ! The block files go to OUTPUT/vtk/ and the .vtm lists them relative to its own folder (vtk/fieldBlockN.vts), as
-        ! VTK readers and the restart resolve them: the leading '/' of file is dropped so that both paths share the
-        ! prefix OUTPUT/ (with it the entries were ../vtk//fieldBlockN.vts)
-        name = file
-        if ( name(1:1) == '/' ) name = name(2:)
+        ! The block files go to OUTPUT/vtk/ and the .vtm lists them relative to its own folder (vtk/fieldBlockN.vts, or
+        ! vtk/fieldBlockN.b.vts: ORION writes the two sets in turn), as VTK readers and the restart resolve them: the
+        ! leading '/' of file is dropped so that both paths share the prefix OUTPUT/ (with it the entries were
+        ! ../vtk//fieldBlockN.vts)
         localpath_vtk = trim(path)//'vtk/'
         call execute_command_line('mkdir -p '//trim(localpath_vtk))
         vtknames = unquoted(obj_io%Ovarnames)
         ! The time is the solution time of the Tecplot outputs: minus the global iteration count in a steady run (it was
         ! -1), the physical time in a transient one; with the counters as field data, next to CYCLE
+        written = trim(path)//trim(name)//'.vtm'
         E_IO = vtk_write_structured_multiblock(orion=IOfield,vtspath=trim(localpath_vtk)//trim(name), &
                                                vtmpath=trim(path)//trim(name),varnames=vtknames,time=IOfield%solutiontime, &
                                                cycle=int(obj_sim_param%iter_general,I4P), &
-                                               fldnames=restart_counter_names,fldvalues=counters)
+                                               fldnames=restart_counter_names,fldvalues=counters, &
+                                               mode=trim(obj_io%atomic_output))
       else
         ! The counters as data set auxiliary data, next to CYCLE
+        written = trim(path)//trim(name)//trim(IOfield%tec%extension)
         E_IO = tec_write_structured_multiblock(orion=IOfield,varnames=obj_io%Ovarnames, &
-                                               filename=trim(path)//trim(file)//trim(IOfield%tec%extension), &
+                                               filename=trim(written), &
                                                cycle=int(obj_sim_param%iter_general,I4P), &
-                                               fldnames=restart_counter_names,fldvalues=counters)
+                                               fldnames=restart_counter_names,fldvalues=counters, &
+                                               mode=trim(obj_io%atomic_output))
       end if
+      ! A write that fails (disk full, quota, permission) leaves the previous file, or with atomic-output = false a cut
+      ! one: say so, and go on (the next output may succeed)
+      if ( E_IO /= 0 ) write(*,'(A,I0,A)') ' [WARNING] '//trim(written)//' was not written (status ', E_IO, &
+                                           '): disk full, quota or permission?'
     end if
 
     ! Synchronize all ranks after I/O
     call mpi_io_barrier()
 
   end subroutine Write_vtk_tec
+
+
+  !> Removes the temporary files that a run stopped during a write of the field, wall or diagnostic outputs left in OUTPUT/
+  !> (every grid level, numbered or not; Lib_AtomicFile of ORION), which no reader takes for an output. Rank 0, at the start
+  !> and at the normal end of a run, when no output is being written. The block files of the VTK outputs, in OUTPUT/vtk/,
+  !> are written under their own names, never under temporary ones.
+  subroutine Clean_Output_Parts()
+    use FUSS_Global_m,  only: FUSS_phase_prefix
+    use FUSS_Mod_MPI,   only: mpi_is_root
+    use Lib_AtomicFile, only: atomic_clean
+    implicit none
+
+    if (.not. mpi_is_root) return
+    call atomic_clean('OUTPUT/'//trim(FUSS_phase_prefix)//'field')
+    call atomic_clean('OUTPUT/'//trim(FUSS_phase_prefix)//'wall')
+    call atomic_clean('OUTPUT/'//trim(FUSS_phase_prefix)//'diagnostic')
+
+  end subroutine Clean_Output_Parts
 
 end module FUSS_IO_Solution

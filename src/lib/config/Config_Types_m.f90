@@ -69,6 +69,7 @@ module FUSS_Config_Types_m
     character(len=llen)  :: decomposition_map ! File of INPUT/ with the MPI rank of every block (none: balanced by cell count)
     character(len=llen)  :: ini_error    ! input.ini read again with an error: warn (the reading not taken) or stop
     integer              :: timer_diter  ! Wall-clock timing report (0 = off)
+    character(len=llen)  :: atomic_output  ! How the output files are written: true, nosync or false (Lib_AtomicFile of ORION)
     ! Useful variables
     character(len=llen)  :: nameinit    ! Initial file name
     character(len=llen)  :: namesource  ! Source term file name
@@ -222,6 +223,8 @@ module FUSS_Config_Types_m
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   type(simulation_parameters_t), public :: obj_sim_param
   type(io_t), public                    :: obj_io
+  ! The value of atomic-output when input.ini does not give it: a program that runs FUSS (hydra) sets it before the set-up
+  character(len=8), public              :: FUSS_atomic_default = 'true'
   type(io_probes_t), allocatable, public:: obj_io_probes(:)
   type(io_bc_t), public                 :: obj_io_bc
   type(time_scheme_t), public           :: obj_time_scheme

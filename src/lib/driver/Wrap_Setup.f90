@@ -14,7 +14,7 @@ contains
     use FUSS_Read_Ini,             only: Read_Inifile
     use FUSS_Load_Table,           only: Load_Table
     use FUSS_Assign_Setup,         only: Assign_Setup
-    use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution
+    use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution, Clean_Output_Parts
     use FUSS_Mod_Allocate_Data,    only: Setup_Data_Structure, deallocate_remote_computation_data
     use FUSS_Mod_Multigrid,        only: Setup_Multigrid, Restriction
     use FUSS_IO_BC,                only: Setup_BC
@@ -46,6 +46,8 @@ contains
 
     ! Read input.ini
     call Read_Inifile ()
+    ! The temporary files that a run stopped during a write of its outputs left (rank 0, before any output is written)
+    call Clean_Output_Parts ()
     setup_error = .false.
     if (mpi_is_root) call Check_Input ( setup_error )
     call Stop_Together ( setup_error, 'input file error (see above)' )

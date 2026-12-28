@@ -9,7 +9,7 @@ time, so a library FUSS was not tested with stops the configure before anything 
 
 | Library | Requirement | How |
 |---|---|---|
-| ORION | `FUSS_ORION_VERSION 2.1`: 2.1.0 and later, up to 3.0.0 excluded | `semver_dependency` of `cmake/SemVerDeps.cmake` |
+| ORION | `FUSS_ORION_VERSION 2.3`: 2.3.0 and later, up to 3.0.0 excluded | `semver_dependency` of `cmake/SemVerDeps.cmake` |
 | FiNeR | `FUSS_FINER_TAG v2.3.0` | the submodule `lib/FiNeR`, checked against its `VERSION` file |
 
 `cmake/SemVerDeps.cmake` is FLINT's file, copied unmodified: update it from FLINT, never here.
@@ -19,9 +19,10 @@ releases; a tag such as `v2.2.0-rc1` is never selected.
 
 FUSS requires the oldest release that has everything it uses:
 
-- **ORION `2.1`**: the Tecplot ASCII reader that FUSS uses for `ic.tec`, `st.tec` and the restart
-  solutions reads data lines of any length, and stops at an error in the coordinates of a BLOCK
-  zone.
+- **ORION `2.3`**: its writers replace a file only with a complete one (`Lib_AtomicFile`,
+  `[FUSS-IO] atomic-output`). Since 2.1 the Tecplot ASCII reader that FUSS uses for `ic.tec`, `st.tec`
+  and the restart solutions reads data lines of any length, and stops at an error in the coordinates of
+  a BLOCK zone.
 - **FiNeR**: FUSS needs v2.1.0 or later, since an older FiNeR ends the reading of a section of
   `input.ini` at a comment line that holds `=`. It pins v2.3.0.
 

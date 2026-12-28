@@ -129,6 +129,14 @@ if (USE_TECIO)
   fuss_add_script(RestartBinary input-io/restart.sh 300 "fast;implementation" szplt)
 endif()
 
+# Outputs replaced only by complete files (atomic-output): a failed output warns and leaves the previous file, nosync,
+# false (in place), the default of hydra (the driver unit/atomic_default_check.f90), the temporary files of a stopped run
+# removed at the start and at the end of a run, a value not allowed refused
+add_fortran_executable(atomic_default_check unit/atomic_default_check.f90)
+fuss_register(AtomicOutput 300 "fast;implementation"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/input-io/atomic-output.sh $<TARGET_FILE:${solver}> ${_WORK}/AtomicOutput
+              $<TARGET_FILE:atomic_default_check>)
+
 # ===========================================================================
 #  Unit programs
 # ===========================================================================
