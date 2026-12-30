@@ -10,7 +10,7 @@ input or a build.
 
 ### Pyrolysis, ablating walls and mesh motion (branch `worktree-porous-pyrolysis`)
 
-In this branch only; upstream `main` up to `937b8cc` (release 1.2.0) is merged in.
+In this branch only; upstream `main` up to `089c0c2` (release 1.3.0) is merged in.
 
 - Pyrolysing porous materials, `[FUSS-Pyrolysis]`: `gas-closure = type1` (quasi-steady one-dimensional outflow of the
   pyrolysis gas) or `type2` (Darcy pressure, `[FUSS-Darcy]`).
@@ -82,6 +82,24 @@ Where this branch behaves differently from upstream:
   a rank holds only for the records it works on (a coupling driver reads `Tg` and adds to `ext_flux` there, on the
   rank of the face's block); so are the rows of the walls and of the connections (`bcw`, `bcc`). `test/run_memory_gate.sh`
   checks every rank's peak memory against a model of its arrays.
+
+## [1.3.0] - 2026-12-28
+
+### Added
+
+- `atomic-output` in `[FUSS-IO]` (`true`, `nosync`, `false`; default `true`): the field, wall and diagnostic outputs
+  replace the previous files only with complete ones. Each is written under a temporary name (`field.part.tec`), forced
+  to the disk and renamed over the old file (ORION's `Lib_AtomicFile`); a vtk output takes in turn two sets of block
+  files, `vtk/fieldBlock1.vts` and `vtk/fieldBlock1.b.vts`. `nosync` skips the sync, `false` writes in place as before.
+  Without the key, a run takes `FUSS_atomic_default`, which a program that runs FUSS (hydra) sets before the set-up. See
+  [Output](docs/user/configure/output.md#files-written-whole).
+
+### Changed
+
+- A field, wall or diagnostic output that cannot be written prints `[WARNING] <file> was not written (status <n>)`, as
+  ARES does, and the run goes on with the previous file; before, the failure went unreported. The temporary files that
+  a run stopped during a write left are deleted at the start and at the normal end of every run.
+- ORION is required from release 2.3.0 on, whose writers replace a file only with a complete one (`Lib_AtomicFile`).
 
 ## [1.2.0] - 2026-12-11
 
@@ -174,7 +192,8 @@ Where this branch behaves differently from upstream:
 
 First public release.
 
-[Unreleased]: https://github.com/open-hydra/FUSS/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/open-hydra/FUSS/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/open-hydra/FUSS/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/open-hydra/FUSS/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/open-hydra/FUSS/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/open-hydra/FUSS/compare/v1.0.0...v1.1.0

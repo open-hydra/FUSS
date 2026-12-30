@@ -14,7 +14,7 @@ contains
     use FUSS_Read_Ini,             only: Read_Inifile
     use FUSS_Load_Table,           only: Load_Table
     use FUSS_Assign_Setup,         only: Assign_Setup
-    use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution, Share_Read_IC
+    use FUSS_IO_Solution,          only: Read_IC, Setup_Output_Solution, Share_Read_IC, Clean_Output_Parts
     use FUSS_Mod_Allocate_Data,    only: Setup_Block_Geometry, Setup_Data_Structure, deallocate_remote_computation_data, &
                                          Root_Reads_IC, Setup_Cell_State
     use FUSS_Mod_Multigrid,        only: Setup_Multigrid, Restriction
@@ -68,6 +68,8 @@ contains
     ! whose single solve has no time derivative (Check_Pyrolysis_Compatibility warns). Here, before Check_Input and
     ! Assign_Setup: Field_List_Init reads it before Darcy_Assign_Setup runs.
     obj_darcy%trbdf2 = obj_darcy%enabled .and. trim(obj_darcy%time_scheme) == 'tr-bdf2' .and. .not. obj_darcy%quasi_steady
+    ! The temporary files that a run stopped during a write of its outputs left (rank 0, before any output is written)
+    call Clean_Output_Parts ()
     setup_error = .false.
     if (mpi_is_root) call Check_Input ( setup_error )
     call Stop_Together ( setup_error, 'input file error (see above)' )

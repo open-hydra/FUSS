@@ -14,6 +14,8 @@ module FUSS_Read_Ini
 contains
 
   subroutine Read_Inifile()
+    use FUSS_Parameters_m,   only: codename
+    use FUSS_Config_Types_m, only: obj_io, FUSS_atomic_default
     use Finer,               only: file_ini
     use FUSS_Read_Sim_Param, only: Register_Sim_Param
     use FUSS_Read_IO,        only: Register_IO_Fields, Register_Probes
@@ -51,6 +53,9 @@ contains
     ! not in Load_Ini, which every reading during the run calls too (Read_Inifile_Runtime): there it would overwrite the
     ! set-up text before the comparison, and no change would ever be reported
     call Snapshot_Ini_Text(fini)
+
+    ! atomic-output not in input.ini: the value of the program that runs FUSS, 'true' when FUSS runs alone
+    if (.not. Key_Is_Set(trim(codename)//'-IO', 'atomic-output')) obj_io%atomic_output = FUSS_atomic_default
 
     ! The keys of input.ini that the reader does not give
     call Warn_Unread_Keys(fini)

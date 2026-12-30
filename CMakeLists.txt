@@ -11,7 +11,7 @@ project (${solver} LANGUAGES Fortran CXX C)
 # - ORION. Required by a range of releases with semver_dependency of cmake/SemVerDeps.cmake. Standalone, the release is
 # checked out in lib/ORION, out of the build folder, and kept in deps.lock (both git ignored); -DSEMVER_UPDATE=ALL
 # selects the newest one again.
-set(FUSS_ORION_VERSION 2.1)
+set(FUSS_ORION_VERSION 2.3)
 set(FUSS_ORION_URL https://github.com/MarcoGrossi92/ORION.git)
 # - FiNeR. Directly pinned at one release, the submodule lib/FiNeR (bump the gitlink and the tag together).
 set(FUSS_FINER_TAG v2.3.0)

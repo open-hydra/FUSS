@@ -73,7 +73,7 @@ ctest --test-dir build                                # all: verification cases,
 
 ## Dependencies
 
-FUSS is built on top of companion libraries: FiNeR v2.3.0 is the Git submodule `lib/FiNeR`, ORION a release (2.1 or a later 2.x) that the configuration checks out in `lib/ORION`:
+FUSS is built on top of companion libraries: FiNeR v2.3.0 is the Git submodule `lib/FiNeR`, ORION a release (2.3 or a later 2.x) that the configuration checks out in `lib/ORION`:
 
 | Library | Role |
 |---|---|
