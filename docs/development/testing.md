@@ -97,6 +97,7 @@ The tests of `test/input-io/` run scripts on copies of the cases. Each prints on
 | `RestartBinary` | `fast`, needs TecIO | the same split with `.szplt` |
 | `DecompositionMap` | `fast` | a map with every block on rank 0 equals the run without a map; every error of the map stops the run |
 | `AtomicOutput` | `fast` | `atomic-output`: an output that cannot be written warns, the run goes on and the previous file stays; `nosync`; `false` writes in place the bytes of the default; the default of hydra (`FUSS_atomic_default`) and the key over it, also at a reading of `input.ini` during the run; the temporary files of a stopped run removed at the start and at the end; a value not allowed stops the run |
+| `FullDisk` | `fast` | a full disk: the third solution in a row not written stops the run, two and the end do not, and one written starts the count again; a row of the residual history or of a probe that cannot be written is lost whole, with a warning, and the rows go on when there is space |
 | `MPIRuntimeInput` | `needs-mpi` | a missing or different `input.ini` in the folder of rank 1 changes nothing |
 | `MPIExitCodes` | `needs-mpi` | both ranks print the STOP line and exit with 1, on input, `bc.txt`, initial-condition and runtime errors |
 | `MPIRestart` | `needs-mpi` | the split restart on 2 ranks, also with two grid levels |
