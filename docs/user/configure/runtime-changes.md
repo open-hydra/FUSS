@@ -5,7 +5,8 @@ that rank 0 passes, so every rank takes the same decision. A reading without err
 runtime-mutable keys (`res-threshold`, `time-threshold`, `iter-threshold`, `sol-diter`, `sol-dtime`,
 `res-diter`, `shell-diter`, `ini-diter`, `atomic-output`: `RUNTIME_MUTABLE` in `src/lib/config/Backend_INI.f90`). Any
 other changed key keeps its set-up value and is listed in `OUTPUT/<prefix>runtime-ini-ignored.txt`,
-`vnn`, `level<m>-iter`, `irs-beta` and the multigrid keys among them.
+`vnn`, `level<m>-iter`, `irs-beta` and the multigrid keys among them. A runtime-mutable key taken out of
+`input.ini` during the run keeps the value in force: it does not go back to its default.
 
 - IRS can be neither switched on nor off during a run (see [Implicit Residual Smoothing](../../theory/numerics/time/residual-smoothing.md)).
 - The values read at runtime must keep to the rules of the registry, as at set-up.

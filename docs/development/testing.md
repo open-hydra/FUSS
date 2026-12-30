@@ -63,13 +63,13 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 
 ```bash
 ctest --test-dir build -L fast                        # 37 tests (38 with TecIO), about a minute
-ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 56 tests
+ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 58 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
 ctest --test-dir build -R Qvol -V                     # one test, with its output
 ```
 
-A build without MPI and TecIO registers the 56 tests of the pull-request check (35 `fast`,
+A build without MPI and TecIO registers the 58 tests of the pull-request check (37 `fast`,
 17 `validation`, 15 `smoke`, `SharedStepFeatures`, `SharedStepRed` and `SharedStepRetry`; a test can carry several labels), the 2 full verification cases and
 the [gate scripts](#gate-scripts) (`ctest --test-dir build -N -L gate` lists them).
 
