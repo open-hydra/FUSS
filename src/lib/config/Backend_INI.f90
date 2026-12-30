@@ -9,17 +9,23 @@ module FUSS_Backend_INI
   !> Everything not on this list is immutable, which is the safe default: a new
   !> parameter added later is immutable until someone deliberately decides it is
   !> not. The test is not "does it look harmless" but "is it READ LIVE" -- these
-  !> eight are fetched from obj_sim_param / obj_io every step or every write, so
+  !> nine are fetched from obj_sim_param / obj_io every step or every write, so
   !> assigning them mid-run actually changes behaviour.
   !>
   !> iter-threshold joined the list: FUSS_postprocess re-derives
   !> domain%itermax from it after every reading (upstream f3401c5). With more than
   !> one multigrid level it has no effect (each level stops at its level<m>-iter,
   !> which stays immutable).
-  character(len=*), parameter :: RUNTIME_MUTABLE(8) = [ character(len=16) :: &
+  !>
+  !> atomic-output is passed by the field, wall and diagnostic writers at each
+  !> write (obj_io%atomic_output) and no state set up from it outlives a write;
+  !> its rule (true, nosync, false) is checked again by Validate_Param. A key
+  !> removed from the file keeps the value in force (Load_Param leaves the
+  !> variable when the option is absent).
+  character(len=*), parameter :: RUNTIME_MUTABLE(9) = [ character(len=16) :: &
     'res-threshold ', 'time-threshold', 'iter-threshold',                    &
     'sol-diter     ', 'sol-dtime     ', 'res-diter     ', 'shell-diter   ',  &
-    'ini-diter     ' ]
+    'ini-diter     ', 'atomic-output ' ]
 
   !> What input.ini said for each registered parameter the last time it was
   !> read. Compared against on every re-read, so that a mid-run edit is detected

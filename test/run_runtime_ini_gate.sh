@@ -29,6 +29,13 @@
 #               `time-threshold`, not `iter-threshold`, stops every case:
 #               iter-threshold became mutable only with a later fix, and
 #               the scenario iter_threshold_mutable tests it on its own.
+#
+#               atomic-output is runtime-mutable too: atomic_output_mutable
+#               writes it in during the run, atomic_output_removed takes it out
+#               (the value in force stays). A folder at the temporary name of the
+#               field file (OUTPUT/field.part.tec, made before the run) makes a
+#               write through that name fail with its warning, so the field file
+#               of the end of the run exists only if it was written in place.
 #===============================================================================
 set -u
 
@@ -93,6 +100,10 @@ start_case () {
   sed -i 's/^iter-threshold = .*/iter-threshold = 100000000/' "$d/input.ini"
   sed -i 's/^time-threshold = .*/time-threshold = 1e30/'      "$d/input.ini"
   sed -i 's/^ini-diter     = .*/ini-diter     = 20/'          "$d/input.ini"
+  # PRE_EDIT: a sed expression applied to input.ini before the run starts; BLOCK_PART: a folder at the temporary name of
+  # the field file (the clean-up of the start removes files only)
+  [ -n "${PRE_EDIT:-}" ] && sed -i "$PRE_EDIT" "$d/input.ini"
+  [ -n "${BLOCK_PART:-}" ] && mkdir -p "$d/OUTPUT/field.part.tec"
   cp "$d/input.ini" "$d/input.ini.start"
 
   ( cd "$d" && $TMO ./FUSS.sh -p 1 $MPIOPT solve > run.log 2>&1 ) &
@@ -201,6 +212,34 @@ else
   bad "iter_threshold_mutable: iter-threshold was treated as immutable"
   [ -f "$d/$REPORT" ] && sed 's/^/          /' "$d/$REPORT"
 fi
+
+# ---------------------------------------------------------------------------
+# atomic-output written in during the run (set-up: absent, true) is applied and not reported: the field file of the end
+# of the run is written in place, past the folder at its temporary name. Fails with atomic-output out of RUNTIME_MUTABLE
+# (the edit reported as ignored, the write through the temporary name refused with its warning, no field file)
+atomic_written() {  # atomic_written <case> <dir>: no report, no warning on the field file, the field file written
+  local c=$1 d=$2
+  if [ ! -f "$d/$REPORT" ] && ! grep -q 'OUTPUT/field.tec was not written' "$d/run.log" && [ -f "$d/OUTPUT/field.tec" ] \
+     && grep -q "FUSS timing" "$d/run.log"; then
+    return 0
+  fi
+  bad "$c: report $([ -f "$d/$REPORT" ] && echo present || echo absent), field file $([ -f "$d/OUTPUT/field.tec" ] \
+      && echo written || echo missing), $(grep -c 'was not written' "$d/run.log") write warning(s), run $(grep -q \
+      "FUSS timing" "$d/run.log" && echo ended || echo 'not ended')"
+  [ -f "$d/$REPORT" ] && sed 's/^/          /' "$d/$REPORT"
+  return 1
+}
+d=$(BLOCK_PART=1 start_case atomic_output_mutable 's/^\[FUSS-IO\]$/[FUSS-IO]\natomic-output = false/')
+atomic_written atomic_output_mutable "$d" && \
+  pass "atomic-output = false written in during the run is applied, not reported (the field file written in place)"
+
+# atomic-output taken out during the run (set-up: false): the value in force stays, nothing reported. Fails with the key
+# out of RUNTIME_MUTABLE (the removal reported as ignored) or with a removed key read as its default (true: the write
+# through the temporary name refused)
+d=$(PRE_EDIT='s/^\[FUSS-IO\]$/[FUSS-IO]\natomic-output = false/' BLOCK_PART=1 start_case atomic_output_removed \
+    '/^atomic-output = /d')
+atomic_written atomic_output_removed "$d" && \
+  pass "atomic-output taken out during the run keeps the value in force (false), not reported"
 
 # ---------------------------------------------------------------------------
 # A mutable parameter edited to an OUT-OF-RANGE value is refused with the whole

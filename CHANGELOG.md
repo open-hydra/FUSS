@@ -48,6 +48,9 @@ Where this branch behaves differently from upstream:
 
 - An unknown key in a FUSS section of `input.ini` stops the run:
   `[ERROR] unknown option in input.ini: [<section>] <key>`.
+- A reading of `input.ini` during the run changes only the runtime-mutable keys (`atomic-output` among them, as
+  upstream applies it); a change of any other key keeps the set-up value and is listed in
+  `OUTPUT/<prefix>runtime-ini-ignored.txt` (`docs/user/configure/runtime-changes.md`).
 - `bc.txt` is read line by line both when its records are counted and when they are stored: a blank line is skipped
   wherever it stands (upstream stops with the count of the records when it stands before the partner line of a
   connection or a donor line of a chimera face), a header that leaves one of its six values empty stops the run at its

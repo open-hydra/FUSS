@@ -418,7 +418,7 @@ set_tests_properties(Gate_DarcyTrbdf2Fallback PROPERTIES PROCESSORS ${FUSS_GATE_
 # The other gate scripts, 1 thread; TIMEOUT as above (local-disk walls of 2026-11-26: restart 27 s, guard demos 16 s,
 # determinism 21 s; the MPI gates on sprop2, 2026-11-27, alone and beside other tests: Gate_MPI 161-173 s, Gate_RestartMPI
 # 1.9-2.5 s, Gate_GuardDemosMPI 110-138 s (67 s on pcprop9), Gate_RuntimeIniMPI 6.5-7.5 s). The runtime-input gates take
-# 6 x their per-run bound (300 s, 900 s on N > 1 ranks) plus a margin, so that the script reports a hung run itself.
+# 8 x their per-run bound (300 s, 900 s on N > 1 ranks) plus a margin, so that the script reports a hung run itself.
 # ctest_requires.sh turns a missing requirement into a skip (77): Intel MPI for the
 # MPI gates, the build's own compiler (its version: gfortran reads only its own .mod files), CMakePresets.json
 set(_REQ bash ${CMAKE_CURRENT_SOURCE_DIR}/ctest_requires.sh)
@@ -433,7 +433,7 @@ fuss_add_gate(Gate_Restart 300 "gate;implementation;verification"
 fuss_add_gate(Gate_GuardDemos 300 "gate;implementation;verification"
               bash ${CMAKE_CURRENT_SOURCE_DIR}/run_guard_demos.sh -b $<TARGET_FILE:${solver}> -w ${_GATES}/Gate_GuardDemos)
 # input.ini read again during the run: only the runtime-mutable keys apply (each run bounded at 300 s)
-fuss_add_gate(Gate_RuntimeIni 2400 "gate;implementation;verification"
+fuss_add_gate(Gate_RuntimeIni 3000 "gate;implementation;verification"
               bash ${CMAKE_CURRENT_SOURCE_DIR}/run_runtime_ini_gate.sh -b $<TARGET_FILE:${solver}> -w ${_GATES}/Gate_RuntimeIni)
 # the per-stage hook is checked at compile time, against this tree's modules
 fuss_add_gate(Gate_HookInterface 300 "gate;implementation;verification"
@@ -481,7 +481,7 @@ if (USE_MPI)
   fuss_add_gate(Gate_GuardDemosMPI 700 "gate;mpi-gate;verification"
                 ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_guard_demos.sh -b $<TARGET_FILE:${solver}>
                 -w ${_GATES}/Gate_GuardDemosMPI -m 2)
-  fuss_add_gate(Gate_RuntimeIniMPI 6000 "gate;mpi-gate;verification"
+  fuss_add_gate(Gate_RuntimeIniMPI 7800 "gate;mpi-gate;verification"
                 ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_runtime_ini_gate.sh -b $<TARGET_FILE:${solver}>
                 -w ${_GATES}/Gate_RuntimeIniMPI -m 4)
   # the peak memory of every rank against the array model (test/tools/memmodel.py, test/memory-bounds.txt):

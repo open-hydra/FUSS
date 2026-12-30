@@ -3,7 +3,7 @@
 FUSS reads `input.ini` again every `ini-diter` iterations (default 10000); every rank reads the text
 that rank 0 passes, so every rank takes the same decision. A reading without error changes only the
 runtime-mutable keys (`res-threshold`, `time-threshold`, `iter-threshold`, `sol-diter`, `sol-dtime`,
-`res-diter`, `shell-diter`, `ini-diter`: `RUNTIME_MUTABLE` in `src/lib/config/Backend_INI.f90`). Any
+`res-diter`, `shell-diter`, `ini-diter`, `atomic-output`: `RUNTIME_MUTABLE` in `src/lib/config/Backend_INI.f90`). Any
 other changed key keeps its set-up value and is listed in `OUTPUT/<prefix>runtime-ini-ignored.txt`,
 `vnn`, `level<m>-iter`, `irs-beta` and the multigrid keys among them.
 
