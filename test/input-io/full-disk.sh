@@ -8,8 +8,9 @@
 #   two-and-the-end: outputs at 3 and 6 and the end at 8, none written: the run ends normally;
 #   counted-in-a-row: every third of the outputs of a run (vtk) is written (a mkdir put first on the PATH, which FUSS calls
 #     before each vtk output, makes and removes the folder): the run goes to its end;
-#   rows-*: with the size of the files limited to 1500 bytes, less than the rows take, the run goes to its end; the file holds
-#     the first rows of a run without the limit, whole, with one warning and the number of the rows lost;
+#   rows-*: with the size of the files limited, once the run has written its first rows, to 1000 bytes above them, the run goes
+#     to its end; the file holds the first rows of a run without the limit, whole, with one warning and the number of the rows
+#     lost;
 #   driver: the same rows when the space comes back, byte for byte (unit/rows_check.f90).
 #   usage: full-disk.sh <FUSS binary> <work folder> <rows_check binary>
 BIN=$(readlink -f "$1"); WORK=$(readlink -m "$2"); DRIVER=$(readlink -m "$3"); source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -61,22 +62,34 @@ else case_result counted-in-a-row 1 "exit $(code "$d"), $n warnings, last iterat
 # rows: a run without the limit, then one with it. The log goes through a pipe, which has no size limit; the signal of the limit
 # is held back, or it would end the run
 for r in rows-whole rows; do
-  d="$WORK/$r"; plate "$r" 80 1000 "tecplot ascii"
+  d="$WORK/$r"; plate "$r" 400 1000 "tecplot ascii"
   printf '\n[FUSS-Probes]\nprobe1 = mid\n\n[mid]\nvariables = T\nditer = 1\nindex-position = 1 30 20 1\n' >> "$d/input.ini"
 done
 run "$WORK/rows-whole"
-(cd "$WORK/rows" && python3 -B - "$BIN" > run.log 2>&1 <<'EOP'
-import resource, signal, subprocess, sys
-def limit():
+(cd "$WORK/rows" && python3 -B - "$BIN" OUTPUT/residual-history.dat OUTPUT/mid.txt > run.log 2>&1 <<'EOP'
+import os, resource, signal, subprocess, sys, time
+# <solver> <file of rows> ...: the limit comes when the files have their first rows, 1000 bytes above the longest of them: an
+# MPI library makes files of its own when it starts. The run is held while it is set.
+def mask():
     signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGXFSZ])
-    resource.setrlimit(resource.RLIMIT_FSIZE, (1500, resource.getrlimit(resource.RLIMIT_FSIZE)[1]))
-p = subprocess.run([sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, preexec_fn=limit)
-sys.stdout.write(p.stdout.decode(errors='replace'))
+exe, files = sys.argv[1], sys.argv[2:]
+size = lambda f: os.path.getsize(f) if os.path.isfile(f) else 0
+p = subprocess.Popen([exe], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, preexec_fn=mask)
+while not all(size(f) > 0 for f in files) and not os.path.isfile('OUTPUT/field.tec'):
+    if p.poll() is not None:
+        sys.exit('the run ended before its first rows:\n' + p.communicate()[0].decode(errors='replace')[-600:])
+    time.sleep(0.001)
+p.send_signal(signal.SIGSTOP)
+if not os.WIFSTOPPED(os.waitpid(p.pid, os.WUNTRACED)[1]):
+    sys.exit('the run ended before the limit was set')
+resource.prlimit(p.pid, resource.RLIMIT_FSIZE, (max(size(f) for f in files) + 1000, resource.getrlimit(resource.RLIMIT_FSIZE)[1]))
+p.send_signal(signal.SIGCONT)
+sys.stdout.write(p.communicate()[0].decode(errors='replace'))
 sys.exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
 EOP
 echo $? > exit.code)
 for f in residual-history.dat mid.txt; do
-  a="$WORK/rows-whole/OUTPUT/$f"; b="$WORK/rows/OUTPUT/$f"; size=$(wc -c < "$b"); all=$(wc -c < "$a")
+  a="$WORK/rows-whole/OUTPUT/$f"; b="$WORK/rows/OUTPUT/$f"; size=$(cat "$b" 2>/dev/null | wc -c); all=$(wc -c < "$a")
   head -c "$size" "$a" | cmp -s - "$b" && [[ $(tail -c 1 "$b" | od -An -c | tr -d ' ') == '\n' ]] && whole=1 || whole=0
   w=$(count " \[WARNING\] a row of OUTPUT/$f was not written \(status [1-9][0-9]*\)" "$WORK/rows/run.log")
   l=$(count " \[WARNING\] [1-9][0-9]* row\(s\) of OUTPUT/$f lost" "$WORK/rows/run.log")
