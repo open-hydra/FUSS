@@ -948,10 +948,11 @@ contains
   end subroutine Write_vtk_tec
 
 
-  !> Removes the temporary files that a run stopped during a write of the field, wall or diagnostic outputs left in OUTPUT/
-  !> (every grid level, numbered or not; Lib_AtomicFile of ORION), which no reader takes for an output. Rank 0, at the start
-  !> and at the normal end of a run, when no output is being written. The block files of the VTK outputs, in OUTPUT/vtk/,
-  !> are written under their own names, never under temporary ones.
+  !> Removes the temporary files that a run stopped during a write of the field, wall or diagnostic outputs, or of the
+  !> restart state of the ablating walls (bc306-state.dat, Write_Ablation_Outputs), left in OUTPUT/ (every grid level,
+  !> numbered or not; Lib_AtomicFile of ORION), which no reader takes for an output. Rank 0, at the start and at the normal
+  !> end of a run, when no output is being written. The block files of the VTK outputs, in OUTPUT/vtk/, are written under
+  !> their own names, never under temporary ones.
   subroutine Clean_Output_Parts()
     use FUSS_Global_m,  only: FUSS_phase_prefix
     use FUSS_Mod_MPI,   only: mpi_is_root
@@ -962,6 +963,7 @@ contains
     call atomic_clean('OUTPUT/'//trim(FUSS_phase_prefix)//'field')
     call atomic_clean('OUTPUT/'//trim(FUSS_phase_prefix)//'wall')
     call atomic_clean('OUTPUT/'//trim(FUSS_phase_prefix)//'diagnostic')
+    call atomic_clean('OUTPUT/'//trim(FUSS_phase_prefix)//'bc306-state')
 
   end subroutine Clean_Output_Parts
 

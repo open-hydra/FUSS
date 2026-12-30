@@ -522,16 +522,18 @@ contains
   !> the restart state.
   subroutine Write_Ablation_Outputs ( domain )
     use FUSS_Advanced_Types_m
-    use FUSS_Config_Types_m, only: obj_ablation, obj_sim_param, obj_darcy
+    use FUSS_Config_Types_m, only: obj_ablation, obj_sim_param, obj_darcy, obj_io
     use FUSS_Global_m,       only: FUSS_phase_prefix
     use FUSS_Mod_MPI,        only: mpi_is_root, is_local_block
 #ifdef USE_MPI
     use FUSS_Mod_MPI,        only: mpi_size_
 #endif
+    use Lib_AtomicFile,      only: atomic_part_name, atomic_commit, atomic_abort
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     ! Local
     character(len=512) :: file
+    character(len=:), allocatable :: part   ! the name the restart state is written under (Lib_AtomicFile of ORION)
     integer :: u, ios, i, n
     real(R8), allocatable :: tc(:)   ! T of each 306 / 307 face's cell, in bc order (seb.txt's T_c)
 
@@ -577,11 +579,14 @@ contains
     enddo
     close(u)
 
-    ! bc306-state.dat: the restart state, rewritten at every output
+    ! bc306-state.dat: the restart state, rewritten at every output. As the field, wall and diagnostic files
+    ! (atomic-output): written under a temporary name (bc306-state.part.dat) and renamed over the previous file, forced
+    ! to the disk first with true; written in place with false
     file = 'OUTPUT/'//trim(FUSS_phase_prefix)//'bc306-state.dat'
-    open( newunit=u, file=trim(file), status='replace', action='write', iostat=ios )
+    part = atomic_part_name( trim(file), trim(obj_io%atomic_output) )
+    open( newunit=u, file=part, status='replace', action='write', iostat=ios )
     if ( ios /= 0 ) then
-      write(*,'(A)') ' [ERROR] ablating wall: cannot open '//trim(file)
+      write(*,'(A)') ' [ERROR] ablating wall: cannot open '//part
       call fuss_abort ( 1 )
     endif
     if ( obj_darcy%trbdf2 ) then
@@ -602,7 +607,18 @@ contains
         endif
       end associate
     enddo
-    close(u)
+    ! The complete file takes the place of the previous one; a close or a rename that fails leaves the previous file
+    ! (atomic_commit and atomic_abort remove the temporary one) and stops the run, as a file that cannot be opened
+    close( u, iostat=ios )
+    if ( ios == 0 ) then
+      ios = atomic_commit( part, trim(file), trim(obj_io%atomic_output) )
+    else
+      call atomic_abort( part, trim(file) )
+    endif
+    if ( ios /= 0 ) then
+      write(*,'(A,I0,A)') ' [ERROR] ablating wall: '//trim(file)//' was not replaced (status ', ios, ')'
+      call fuss_abort ( 1 )
+    endif
 
   end subroutine Write_Ablation_Outputs
 

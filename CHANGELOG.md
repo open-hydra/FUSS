@@ -43,6 +43,9 @@ In this branch only; upstream `main` up to `089c0c2` (release 1.3.0) is merged i
   (`open-bc-types` default `303 305 306 103`, pressure `p-wall`); the gas leaves it at the cell temperature. The gas is
   not passed to the gas solver: its mass and enthalpy leave FUSS's energy budget only, and a notice at set-up says so.
   Chimera faces (`102`, `104`) stay refused.
+- The restart state of the ablating walls, `OUTPUT/bc306-state.dat`, is replaced only by a complete file under
+  `atomic-output`, as the field, wall and diagnostic outputs (`bc306-state.part.dat` while it is written, deleted with
+  their temporary files at the start and at the end of a run); test `AtomicAblationState`.
 
 Where this branch behaves differently from upstream:
 

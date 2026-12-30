@@ -151,6 +151,9 @@ add_fortran_executable(atomic_default_check unit/atomic_default_check.f90)
 fuss_register(AtomicOutput 300 "fast;implementation"
               bash ${CMAKE_CURRENT_SOURCE_DIR}/input-io/atomic-output.sh $<TARGET_FILE:${solver}> ${_WORK}/AtomicOutput
               $<TARGET_FILE:atomic_default_check>)
+# The restart state of the ablating walls (bc306-state.dat) under the same rule: its temporary file removed at the start,
+# true and nosync through the temporary name, false in place, the same bytes whatever the value
+fuss_add_script(AtomicAblationState input-io/atomic-ablation-state.sh 300 "fast;implementation")
 
 # ===========================================================================
 #  Unit programs

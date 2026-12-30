@@ -62,7 +62,7 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 `build/test/runs/`, with one thread, so the source tree is never written.
 
 ```bash
-ctest --test-dir build -L fast                        # 35 tests (36 with TecIO), about a minute
+ctest --test-dir build -L fast                        # 37 tests (38 with TecIO), about a minute
 ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 56 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
@@ -131,6 +131,7 @@ The tests of `test/input-io/` run scripts on copies of the cases. Each prints on
 | `RestartBinary` | `fast`, needs TecIO | the same split with `.szplt` |
 | `DecompositionMap` | `fast` | a map with every block on rank 0 equals the run without a map; every error of the map stops the run |
 | `AtomicOutput` | `fast` | `atomic-output`: an output that cannot be written warns, the run goes on and the previous file stays; `nosync`; `false` writes in place the bytes of the default; the default of hydra (`FUSS_atomic_default`) and the key over it, also at a reading of `input.ini` during the run; the temporary files of a stopped run removed at the start and at the end; a value not allowed stops the run |
+| `AtomicAblationState` | `fast` | the restart state of the ablating walls (`bc306-state.dat`) under `atomic-output`: its temporary file of a stopped run removed at the start; `true` and `nosync` write it through its temporary name, `false` in place; the same bytes for the three values |
 | `MPIRuntimeInput` | `needs-mpi` | a missing or different `input.ini` in the folder of rank 1 changes nothing |
 | `MPIExitCodes` | `needs-mpi` | both ranks print the STOP line and exit with 1, on input, `bc.txt`, initial-condition and runtime errors |
 | `MPIRestart` | `needs-mpi` | the split restart on 2 ranks, also with two grid levels |
