@@ -168,6 +168,10 @@
 #                                the key in their type-2 decks, their own bounds.
 #               FUSS_GATE_TRBDF2=1 puts `[FUSS-Darcy] time-scheme = tr-bdf2` into every type-2 deck that
 #               stage and gen_case write (the tr-bdf2 legs of the existing gates).
+#               Every run writes its outputs without the sync of the default writer: `solve` puts
+#               `[FUSS-IO] atomic-output = nosync` into the deck unless the deck names the key (a temporary file
+#               renamed over the old one, the same content, without the sync to the disk at each write).
+#               FUSS_GATE_SYNC=default leaves every deck as it is.
 #
 #               UNDER CTEST (test/CMakeLists.txt, label gate): one test Gate_<Name>
 #               per name, `-b <the tree's FUSS> -w <FUSS_GATE_WORK>/Gate_<Name> -c
@@ -365,6 +369,8 @@ echo "  work      : $WORK"
 echo "  binary    : $BINMD5  ($BINLABEL, snapshotted once at start)"
 [ "$ALL" -eq 1 ] && echo "  receding  : all four grids (-a)"
 [ "$SELFTEST" = "1" ] && echo "  SELFTEST  : FUSS_GATE_SELFTEST=1 -- tolerances deliberately broken"
+if [ "${FUSS_GATE_SYNC:-}" = default ]; then echo "  writer    : the decks' own (FUSS_GATE_SYNC=default)"
+else echo "  writer    : atomic-output = nosync in every deck that does not name the key"; fi
 echo
 
 # ---------------------------------------------------------------------------
@@ -409,9 +415,25 @@ trbdf2_variant () {
   trbdf2_key "$1/input.ini"
 }
 
+# nosync_key DEST -- `[FUSS-IO] atomic-output = nosync` in DEST's deck (after the section's header, or a new section at
+# the end), unless the deck names the key, FUSS_GATE_SYNC=default or DEST has no deck; false when the deck does not end
+# with the key once
+nosync_key () {
+  local ini=$1/input.ini
+  [ "${FUSS_GATE_SYNC:-}" = default ] || [ ! -f "$ini" ] && return 0
+  grep -Eq '^[[:space:]]*atomic-output[[:space:]]*=' "$ini" && return 0
+  if grep -Eq '^[[:space:]]*\[FUSS-IO\]' "$ini"; then
+    sed -i '0,/^[[:space:]]*\[FUSS-IO\].*$/s//&\natomic-output = nosync/' "$ini"
+  else
+    printf '\n[FUSS-IO]\natomic-output = nosync\n' >> "$ini"
+  fi
+  [ "$(grep -Ec '^[[:space:]]*atomic-output[[:space:]]*=' "$ini")" = 1 ]
+}
+
 # solve DEST NTHREADS -- run FUSS.sh in DEST, log to DEST/run.log, return rc
 solve () {
   local dest=$1 nt=$2 rc
+  nosync_key "$dest" || { echo "solve: $dest/input.ini: atomic-output not set to nosync" > "$dest/run.log"; return 1; }
   ( cd "$dest" && ./FUSS.sh -p "$nt" solve ) > "$dest/run.log" 2>&1
   rc=$?
   return $rc

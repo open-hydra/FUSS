@@ -158,14 +158,18 @@ gate is at least 300 s and at least 5 times its wall with the work folders on a 
 `Gate_MorphGuards` and `Gate_DarcyTrbdf2Fallback`: 900 s each, after runs that reached 300 s on a
 loaded machine (the comment above each registration in `test/CMakeLists.txt` lists the runs the
 limit was set from); several gates write at every iteration: on NFS they run far slower and pass
-their `TIMEOUT`.
+their `TIMEOUT`. The physics gates and the restart gate write their outputs with
+`[FUSS-IO] atomic-output = nosync` (the same files, without the sync to the disk the default makes at
+each write), unless a deck names the key; two legs of the restart gate (`qvol_Plate` and the
+multigrid numbering leg) and its MPI form keep the default writer, and `FUSS_GATE_SYNC=default` runs
+the physics gates and the restart gate on it.
 Measured with the same executable: `heated0d_type2` (in `Gate_Darcy0d`) took 35.4 s
 of solver time with its work folder on NFS and 0.18 s on a local disk, and
 `Gate_DarcyAtc2ChemistryOff` stopped at its 300 s `TIMEOUT` on NFS against 31 s on a local disk.
 
 ```bash
 ctest --test-dir build -N -L gate                     # the gate tests, by name
-ctest --test-dir build -L gate -j 4                   # all of them (the longest about 11 minutes at one thread)
+ctest --test-dir build -L gate -j 4                   # all of them
 ctest --test-dir build -R '^Gate_Pyrolysis$' -V       # one gate, with its output
 cmake -DFUSS_GATE_THREADS=4 build                     # thread count of the two cross-thread legs (default 8, their PROCESSORS)
 cmake -DFUSS_GATE_WORK=/var/tmp/$USER-gates build     # work folders on a local disk (default build/test/runs/gates)

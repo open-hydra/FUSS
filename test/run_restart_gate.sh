@@ -193,6 +193,9 @@ if [ -n "$BIN" ]; then
   mkdir -p "$MASTERDIR/bin" && cp "$BIN" "$MASTERDIR/bin/${FUSS_EXE:-FUSS}" || exit 1
 fi
 fail=0
+# the writer of the legs: FUSS_GATE_SYNC=default puts every leg on the default writer, as in run_physics_gates.sh;
+# SYNC is the script's own (a value in the environment is not read)
+SYNC=; if [ "${FUSS_GATE_SYNC:-}" = default ]; then SYNC=default; fi
 pass() { printf '  \033[0;32mPASS\033[0m  %s\n' "$1"; }
 bad()  { printf '  \033[0;31mFAIL\033[0m  %s\n' "$1"; fail=$((fail+1)); }
 
@@ -225,9 +228,9 @@ run_case () {
   done
 
   set_iters () {  # $1 = dir, $2 = iterations, $3 = newrun
-    python3 - "$1/input.ini" "$2" "$3" "$fmt" <<'PY'
+    python3 - "$1/input.ini" "$2" "$3" "$fmt" "${SYNC:-}" <<'PY'
 import re, sys
-p, it, newrun, fmt = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+p, it, newrun, fmt, sync = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 s = open(p).read()
 def setkey(s, key, val):
     pat = re.compile(r"^(%s\s*=).*$" % re.escape(key), re.M)
@@ -243,6 +246,12 @@ if fmt:
     s = setkey(s, "sol-format", fmt)
 if "iter-threshold" not in s:
     s = s.replace("[FUSS-Parameters]", "[FUSS-Parameters]\niter-threshold = " + it, 1)
+# many outputs: the legs write without the sync of the default (atomic-output = nosync), which changes no content,
+# unless the deck names the key; SYNC=default keeps the default writer
+if sync != "default" and not re.search(r"^[ \t]*atomic-output[ \t]*=", s, re.M):
+    s, n = re.subn(r"^([ \t]*\[FUSS-IO\].*)$", r"\1\natomic-output = nosync", s, count=1, flags=re.M)
+    if n == 0:
+        s = s.rstrip("\n") + "\n\n[FUSS-IO]\natomic-output = nosync\n"
 open(p, "w").write(s)
 PY
   }
@@ -444,10 +453,14 @@ PY
 if [ "${#ONLY[@]}" -gt 0 ]; then
   for spec in "${ONLY[@]}"; do
     IFS=: read -r c_rel c_half c_tol c_fmt <<< "$spec"
-    run_case "$c_rel" "${c_half:-200}" "${c_tol:-1.0e-11}" "${c_fmt:-}"
+    SYNC=default run_case "$c_rel" "${c_half:-200}" "${c_tol:-1.0e-11}" "${c_fmt:-}"
   done
 else
-run_case "test/steady-state/qvol_Plate"      200
+# The legs write without the sync of the default writer (the same files); qvol_Plate keeps the default (SYNC=default),
+# a restart that reads the files the default writer replaced, and so do the -c legs above (the MPI restart gate's) and
+# the multigrid numbering leg, whose deck run_label_case edits itself. The binary VTK restart on the default writer is
+# the Restart test's (its nominal splits).
+SYNC=default run_case "test/steady-state/qvol_Plate"      200
 run_case "test/moving-mesh/receding/N040"    200
 # pyrolysis: the reaction state chi_* must travel through the restart
 # file with T; the budget accumulators restart from zero by design and are not
