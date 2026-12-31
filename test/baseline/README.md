@@ -553,7 +553,7 @@ every case here starts from its initial condition.
   - **Why:** the remap carries over each swept slab the donor cell's limited linear reconstruction instead of its
     mean, and a face two blocks share is reconstructed from the neighbour block's cells.
   - **The conduction remap, 56 rows:** the 15 moving cases of the legacy remap, 56 of their 58 rows. The `wall.tec` of
-    `moving-mesh/freestream` and of `freestream_4blk` stay; their field files move at round-off (4.2e-16 relative):
+    `moving-mesh/freestream` and of `freestream_4blk` stay; their field files move at round-off (4.834e-16 relative):
     the field is uniform only to round-off, and so are its limited slopes.
   - **The pyrolysis remap, 80 rows:** the 6 moving cases of the pyrolysis remap, 80 of their 81 rows;
     `ablation/remap_uniform`'s `bc306-state.dat` stays. The 15 rows of `moving-mesh/conjugate_receding_t2` (8) and

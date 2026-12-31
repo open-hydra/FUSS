@@ -11,8 +11,9 @@ whole and compared token by token, the tokens of block B taken through the renum
     B<b>-SP) and a face's zone (B<b>F<f>, the face renumbered); the values of each variable of a zone of block B are
     permuted along the axis (nodal I x J x K, cell-centred max(I-1,1) x max(J-1,1) x max(K-1,1), i fastest); a zone
     line is compared without its title and its STRANDID (the zone's place in the file, which a face's renumbering
-    moves), its SOLUTIONTIME apart: a time (a real number) is a value of the variable SOLUTIONTIME, an iteration count
-    (an integer: a steady run's -N) a count;
+    moves), its SOLUTIONTIME apart: a real number is a value of the variable SOLUTIONTIME (a time; FUSS's steady decks
+    write minus the iteration count so, a value like any other, whose bound under --bounds is 0 when it has no line), an
+    integer a count (printed; it fails by default when it differs, not with --bounds);
   * a table whose comment line names the columns b i j k f (seb.txt, bc306-state.dat): rows paired by the face they
     name, renumbered, and by their order among the rows of that face; every other column a variable of its name;
   * bc.txt (--deck): records paired by (b, i, j, k, f), renumbered; a data line compared as it is, but for a 101
@@ -33,11 +34,13 @@ rows), a NaN or an infinity, a text line whose words differ, and:
   * with --bounds=FILE:DECK, on a variable whose largest difference exceeds its bound in FILE for DECK (lines
     "deck file variable rel|abs bound": rel bounds the largest difference over the variable's scale, the largest
     magnitude it reaches in the original; abs, for a variable that is zero in the original, the largest difference
-    itself); a variable FILE does not name for DECK must be the same text (bound 0); a file FILE names for DECK
-    must be in one of the two folders at least (one side only fails as above). Counts are printed, not gated:
-    an iteration count in SOLUTIONTIME, the rows of residual-history.dat and darcy.txt (one per iteration: a
-    different number of rows is reported and the file not compared further) and darcy.txt's column sweeps (its
-    totals). The caller gates the counts that have a closed form.
+    itself); a variable FILE does not name for DECK has a bound of 0: its values must be equal (the same number written
+    another way passes; the words of a text line, its integers among them, must be the same); a file FILE names for DECK
+    must be in one of the two folders at least (one side only fails as above). Counts are printed, not gated: an integer
+    SOLUTIONTIME (FUSS's steady decks write minus the iteration count as a real number instead, compared as a value:
+    without a line, a bound of 0), the rows of residual-history.dat and darcy.txt (one per iteration: a different number
+    of rows is reported and the file not compared further) and darcy.txt's column sweeps (its totals). The caller gates
+    the counts that have a closed form.
 --measure prints, for every variable with differing tokens, the count, the largest difference, the scale, their ratio
 and the largest distance in units in the last place of binary64 (tokens read as Python floats); --bounds prints the
 same with the bound. Python 3.6 compatible."""

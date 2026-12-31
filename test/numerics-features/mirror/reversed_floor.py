@@ -11,6 +11,13 @@ bounds made from it. Python 3.6, standard library only.
       rewritten the same way, so its run shows what the rewriting alone moves. The move is exact: the binary64 bits
       read as one ordered integer, plus the draw, back to a double; written with 17 significant digits, read back
       and checked bit for bit, every other line checked to be the source's.
+  reversed_floor.py bend <deck> <A> <out>
+      a copy of the single-block deck in <out> (the copy refuses an existing folder) whose node columns are bent:
+      every node's x becomes x + A (y / H)^2, A finite, H the largest y of the mesh (not 0), in INPUT/ic.tec and, when
+      present, in MESH/mesh.tec (its coordinate strings must equal ic.tec's); y and z are kept, so a grid line along j
+      becomes a parabola whose node at y = 0 keeps its x and whose node at y = H moves by A. The coordinates must be
+      written as ' %.15E' (so that a node the bend does not move keeps its text) and are written so; each file written
+      is read back and checked: its bent lines are the text computed, every other line the source's.
   reversed_floor.py collect <floor dir>
       the logs of one floor run (<deck>-<variant>.measure: reversed_compare.py --measure against the plain cut) as
       one table, <floor dir>/floor.txt: deck, variant, file, variable, kind (rel: the variable's scale in the
@@ -44,6 +51,8 @@ SELECT = [("skewed", "field.tec", "T"), ("skewed", "wall.tec", "qw"), ("skewed",
           ("tensor", "field.tec", "p_pg"), ("tensor", "field.tec", "u_pg_1"), ("tensor", "field.tec", "mdot_pg"),
           ("w5", "field.tec", "T"), ("w5", "field.tec", "p_pg"), ("w5", "field.tec", "u_pg_1"),
           ("w5", "field.tec", "y"), ("w5", "wall.tec", "Tw"), ("w5", "seb.txt", "F"),
+          ("w5bent", "field.tec", "T"), ("w5bent", "field.tec", "p_pg"), ("w5bent", "field.tec", "u_pg_1"),
+          ("w5bent", "field.tec", "y"), ("w5bent", "wall.tec", "Tw"), ("w5bent", "seb.txt", "F"),
           ("sealed", "field.tec", "p_pg"), ("sealed", "field.tec", "u_pg_1"), ("sealed", "field.tec", "mdot_pg"),
           ("slab", "field.tec", "T"), ("slab", "field.tec", "matID"), ("slab", "wall.tec", "qw"),
           ("transpiration", "field1.tec", "T"), ("transpiration", "field.tec", "T"),
@@ -144,6 +153,46 @@ def perturb(deck, seed, out):
     print("perturb %s seed %s: %d nodes, %d coordinates, moves -1/0/+1 = %d/%d/%d, %d exact zeros not moved; md5 %s"
           % (deck.rstrip("/").split("/")[-1], seed, n, 3 * n, move.count(-1), move.count(0), move.count(1), zeros,
              " ".join("%s %s" % (f, md5[f]) for f in files)))
+
+
+# ------------------------------------------------------------------ bend
+def bend(deck, amp, out):
+    a = float(amp)
+    if a != a or abs(a) == float("inf"):
+        die("bend: the amplitude %r is not a finite number" % amp)
+    files = [f for f in ("INPUT/ic.tec", "MESH/mesh.tec") if os.path.exists(os.path.join(deck, f))]
+    if not files or files[0] != "INPUT/ic.tec":
+        die("%s: no INPUT/ic.tec" % deck)
+    src = {f: open(os.path.join(deck, f)).read().split("\n") for f in files}
+    first, n = layout(src["INPUT/ic.tec"], "INPUT/ic.tec")
+    coords = src["INPUT/ic.tec"][first:first + 3 * n]
+    for f in files[1:]:
+        fi, fn = layout(src[f], f)
+        if fn != n or src[f][fi:fi + 3 * n] != coords:
+            die("%s: its coordinate strings differ from INPUT/ic.tec's" % f)
+    old = [float(t) for t in coords]
+    for i, (t, v) in enumerate(zip(coords, old)):
+        if " %.15E" % v != t:
+            die("INPUT/ic.tec line %d: %r is not written as ' %%.15E'" % (first + i + 1, t))
+    x, y = old[:n], old[n:2 * n]
+    h = max(y)
+    if h == 0.0:
+        die("bend: the largest y is 0: x + A (y / H)^2 divides by it")
+    text = [" %.15E" % (x[m] + a * (y[m] / h) ** 2) for m in range(n)]
+    shutil.copytree(deck, out)
+    for f in files:
+        lines = list(src[f])
+        lines[first:first + n] = text
+        p = os.path.join(out, f)
+        with open(p, "w") as fh:
+            fh.write("\n".join(lines))
+        back = open(p).read().split("\n")
+        if len(back) != len(src[f]) or any(b != c for i, (b, c) in enumerate(zip(back, src[f]))
+                                           if not first <= i < first + n) or back[first:first + n] != text:
+            die("%s: read back, it is not the source with its x bent" % f)
+    I, J, K = (int(re.search(r"\b%s\s*=\s*(\d+)" % c, src["INPUT/ic.tec"][1]).group(1)) for c in "IJK")
+    print("bent %s -> %s: x + %g (y/%g)^2 on %d x %d x %d nodes"
+          % (deck.rstrip("/").split("/")[-1], out.rstrip("/").split("/")[-1], a, h, I, J, K))
 
 
 # ------------------------------------------------------------------ collect
@@ -273,6 +322,8 @@ def main(argv):
     extra = ([x.split("=", 1)[1] for x in opts if x.startswith("--extra=")] or [None])[0]
     if cmd == "perturb" and len(args) == 3 and not opts:
         perturb(*args)
+    elif cmd == "bend" and len(args) == 3 and not opts:
+        bend(*args)
     elif cmd == "collect" and len(args) == 1 and not opts:
         collect(args[0])
     elif cmd == "bounds" and args:

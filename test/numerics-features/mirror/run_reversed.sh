@@ -14,39 +14,62 @@
 # run along j side by side across the shared face), pyrolysis/darcy/sealed_profile/N020 (block 1 has no open face and
 # continues block 2's pressure lines: one group, solved directly), each with block 2 reversed along i, j and k;
 # steady-state/multilayer_Slab and pyrolysis/exact/transpiration/N020 (an initial field that varies along i: three
-# materials in layers, a graded temperature) reversed along i. The 2-D decks are one cell thick along k: there a
-# reversal along k swaps the two node planes, faces 5 and 6 and the sign of the k step, and re-indexes no record. Every
-# cut is 2 x 1, so every connection's step matrix is diagonal. Each reversed deck is first compared with the plain cut
-# (INPUT and MESH, under the renumbering; the connection's index steps derived from the solver's tangent order), then
-# both run and their outputs are compared under the bounds. Counts: the deck fixes the iterations of skewed_3D (1),
-# tensor_linear_2d (9) and sealed_profile (13) and, in sealed_profile and the transpiration deck (1-D lines continued
-# across the shared face: one group), the single sweep of each step's directly solved group (every darcy.txt row):
-# these are gated exactly in every run of those decks. The other counts are decided by a threshold (a residual, a
-# time reached with a step that the stability limit sets, a solver tolerance) and are printed, not gated.
+# materials in layers, a graded temperature) reversed along i; and w5 with its node columns bent (reversed_floor.py
+# bend: x + 0.005 m (y/H)^2, the shared face a parabola, so that it sweeps volume as it recedes) reversed along i. The
+# 2-D decks are one cell thick along k: there a reversal along k swaps the two node planes, faces 5 and 6 and the sign
+# of the k step, and re-indexes no record. Every cut is 2 x 1, so every connection's step matrix is diagonal. Each
+# reversed deck is first compared with the plain cut (INPUT and MESH, under the renumbering; the connection's index
+# steps derived from the solver's tangent order), then both run and their outputs are compared under the bounds. Counts:
+# the deck fixes the iterations of skewed_3D (1), tensor_linear_2d (9) and sealed_profile (13) and, in sealed_profile
+# and the transpiration deck (1-D lines continued across the shared face: one group), the single sweep of each step's
+# directly solved group (every darcy.txt row): these are gated exactly in every run of those decks. The comparison
+# prints and does not gate the rows of residual-history.dat and darcy.txt (one per iteration) and darcy.txt's sweeps
+# column, counts a threshold decides (a residual, a time reached with a step that the stability limit sets, a solver
+# tolerance); the iteration count is gated all the same, by the field files: their DATASETAUXDATA line CYCLE writes it
+# as a word, which must be the same, and FUSS_ITERATION, and on the steady decks SOLUTIONTIME (minus the iteration
+# count, a real number), are values without a line (a bound of 0, below), as are the surface balance's counts on the
+# receding decks (integer columns without a line): only the sweeps go ungated.
 #
 # Why bounds, and their size: the reversed block does its sums and sweeps in the other order (the metrics, the
 # residual's sums, the line sweeps), so its results differ from the plain cut's by round-off; an iterative solver
 # stopped on a tolerance may take one sweep more or less, which moves its results by more than a rounding. The floor was
 # measured with --floor (below) on two compilers: eight draws of the plain cut, each with every node coordinate moved by
 # -1, 0 or +1 unit in the last place (coordinates exactly zero are not moved). Each bound is 100 times the largest
-# difference over the draws for that deck, file and variable; the draws that moved a sweep count are in it (w5). The
-# reversals are not part of the floor: they are what the test judges, and a bound made from them would hold a defect of
-# the reversed path that a remake absorbed. The factor 100 is a margin, not a derived number: it covers compilers that
-# were not measured and the reversals' own round-off (at most 0.016 of a bound); it leaves each planted defect that
-# reaches the comparison several decades above the bound on at least one variable (README.md). A variable without a
-# bound must be the same text (matID, k, rho and cs, copies of the deck's materials).
+# difference over the draws for that deck, file and variable; the draws that moved a sweep count are in it (every draw
+# on tensor_linear_2d and three of the eight on the bent deck, with each compiler; none on w5). The reversals are not
+# part of the floor: they are what the test judges, and a bound made from them would hold a defect of the reversed path
+# that a remake absorbed. The factor 100 is a margin, not a derived number: for the variables that have a bound it
+# covers compilers that were not measured and the reversals' own round-off (at most 0.016 of a bound); it leaves each
+# planted deck that runs and reaches the comparison several decades above the bound on at least one variable, and the
+# straight deck's side-by-side sign mutant, which cannot be a permanent test, up to 110.8 times it (README.md). A
+# variable without a line in reversed_bounds.txt has a bound of 0: its values must be equal (the same number written
+# another way passes; the words of a text line, its integers among them, must be the same). Such are the deck's
+# materials and inputs (matID, k, rho, rho_s, cs, the wall environment of the receding decks, seb.txt h_r and rhoeUeCH0;
+# sources and fluxes that are zero), the integer columns other than darcy.txt's sweeps (iteration and block numbers; on
+# the receding decks the surface balance's iteration and clamp counts, which no draw moved), the numbers of the field
+# files' DATASETAUXDATA lines that are integers (grid level, iteration, output number), and every value no draw moved at
+# its printed digits: values the deck holds fixed (the uniform temperature of tensor_linear_2d and sealed_profile and
+# the fields that follow it, the wall temperatures of skewed_3D and the slab, the times of the decks run with a fixed
+# step or to a steady state) and computed ones (the time column of residual-history.dat on the decks whose step a
+# stability limit sets, darcy.txt dp_last on w5 and tensor_linear_2d, the residual of residual-history.dat on skewed_3D
+# and the bent deck, field3.tec rho on the transpiration deck). On a compiler that was not measured one last printed
+# digit of such a value, or a count, may differ; the test then fails on that variable; that compiler's floor (--floor)
+# added to the bounds gives the variable a line when one of its draws moves it there too. The cure by a compiler's floor
+# does not reach an iteration count, which the field files also write as a word (CYCLE): a reversed run that takes
+# another number of iterations fails whatever the bounds.
 #
 # Planted defects, each refused on its own line (README.md lists them, and the check lines without one): the
-# splitter's refusals; the comparison's, on copies of the outputs and decks, one for each of its check lines but those
-# README.md lists; the count gate's, one of them through the loop's own count check (deck_counts); the run's (a solver
-# that exits non-zero, no residual history) and the set-up check's own (a deck the solver runs, a deck refused for
-# another reason); decks reversed wrong: the reversed block's cell values in the old order (the deck check refuses it;
-# the slab's also runs, and its material number, conductivity, density and heat capacity, copies of the deck's
-# materials, must differ), its mesh not reversed in INPUT/ic.tec (it runs, the loop's own comparison, compare,
-# refuses it), block 2's own faces 5 and 6 left unswapped along k on skewed_3D (the deck check refuses it; it runs,
-# and the loop's own comparison refuses it), the partner records not renumbered, the index steps not negated, the
-# other tangent's step negated instead (each refused by the deck check and by the solver's set-up). With --mpi N
-# every deck and its reversals run on N ranks, the report of every run showing that each rank owns a block.
+# splitter's refusals; the bend's (serially, each by a copy of w5 that no other refusal rejects); the comparison's, on
+# copies of the outputs and decks, one for each of its check lines but those README.md lists; the count gate's, one of
+# them through the loop's own count check (deck_counts); the run's (a solver that exits non-zero, no residual history)
+# and the set-up check's own (a deck the solver runs, a deck refused for another reason); decks reversed wrong: the
+# reversed block's cell values in the old order (the deck check refuses it; the slab's also runs, and its material
+# number, conductivity, density and heat capacity, copies of the deck's materials, must differ), its mesh not reversed
+# in INPUT/ic.tec (it runs, the loop's own comparison, compare, refuses it), block 2's own faces 5 and 6 left
+# unswapped along k on skewed_3D (the deck check refuses it; it runs, and the loop's own comparison refuses it), the
+# partner records not renumbered, the index steps not negated, the other tangent's step negated instead (each refused
+# by the deck check and by the solver's set-up). With --mpi N every deck and its reversals run on N ranks, the report
+# of every run showing that each rank owns a block.
 #
 # --floor <out dir>: no test; the measurement the bounds come from: for each deck the null draw (the rewriting alone: it
 # must move nothing), the eight draws, the reversals and the planted decks that run, each compared with the plain cut
@@ -75,7 +98,8 @@ tensor|pyrolysis/darcy/tensor_linear_2d|i j k|9
 w5|pyrolysis/ablation/smoothing/w5|i j k|
 sealed|pyrolysis/darcy/sealed_profile/N020|i j k|13 1
 slab|steady-state/multilayer_Slab|i|
-transpiration|pyrolysis/exact/transpiration/N020|i|- 1"
+transpiration|pyrolysis/exact/transpiration/N020|i|- 1
+w5bent|pyrolysis/ablation/smoothing/w5|i||0.005"
 
 run() {  # run <dir> <ranks>: the solver in <dir>, its log run.log; a run that fails stops the test
   mkdir -p "$1/OUTPUT"
@@ -85,6 +109,11 @@ run() {  # run <dir> <ranks>: the solver in <dir>, its log run.log; a run that f
   if [[ $2 -gt 1 ]]; then
     python3 "$src/owns_all.py" "$1/run.log" $2 || { echo "FAIL: $1: a rank without a block"; exit 1; }
   fi
+}
+source_bent() {  # the deck's node columns bent by $amp into $w/src, which becomes the source $s of its cuts
+  python3 "$flr" bend "$s" "$amp" "$w/src" > "$w/src.bend.log" 2>&1 \
+    || { echo "FAIL: bend of $s by $amp"; cat "$w/src.bend.log"; exit 1; }
+  s="$w/src"
 }
 split2() {  # split2 <source> <out> <axis or "">: the source cut 2 x 1, block 2 reversed along the axis if one is given
   local s=$1 o=$2 a=$3
@@ -245,9 +274,10 @@ if [[ -n $floor ]]; then
   # the compiler's name for the tables: FLOOR_LABEL, else the last GCC version in the binary's comment section
   echo "${FLOOR_LABEL:-$(grep "^GCC: (" "$floor/binary.txt" | sed -E 's/^GCC: \([^)]*\) ([0-9.]+).*/gfortran \1/' \
     | sort -V | tail -1)}" > "$floor/compiler.txt"
-  while IFS='|' read -r name deck axes gate; do
+  while IFS='|' read -r name deck axes gate amp; do
     [[ -n $name ]] || continue
     s="$root/test/$deck"; w="$work/$name"; mkdir -p "$w"
+    [[ -n $amp ]] && source_bent
     split2 "$s" "$w/plain" ""; run "$w/plain" 1
     for v in null 1 2 3 4 5 6 7 8; do
       python3 "$flr" perturb "$s" $v "$w/src-$v" >> "$floor/perturb.txt" || { echo "FAIL: perturb $name $v"; exit 1; }
@@ -303,10 +333,52 @@ refuse_split "outflow direction" "--reverse: [FUSS-Pyrolysis] outflow-direction 
   "$root/test/pyrolysis/ablation/receding_front/front" --reverse 2:i
 refuse_split "periodic 201" "type 201 (periodic connection" "$root/test/pyrolysis/darcy/periodic_static1"
 
+# ---------------------------------------------------------------------------------- the bend's refusals (serial test)
+refuse_bend() {  # refuse_bend <what> <expected text> <deck> <amplitude>: refused for that reason, nothing written
+  local what=$1 text=$2 d=$3 a=$4 o="$work/bend-refused-${1// /_}"
+  python3 "$flr" bend "$d" "$a" "$o" > "$o.log" 2>&1 && { echo "FAIL: bend $what: accepted"; exit 1; }
+  [[ -e $o ]] && { echo "FAIL: bend $what: refused, but $o was written"; exit 1; }
+  grep -qF -- "$text" "$o.log" || { echo "FAIL: bend $what: refused for another reason"; cat "$o.log"; exit 1; }
+  echo "bend $what: refused, nothing written, \"$text\""
+}
+bend_plant() {  # bend_plant <name> <mode>: a copy of w5 with one defect that only one of the bend's refusals rejects
+  python3 - "$src" "$root/test/pyrolysis/ablation/smoothing/w5" "$work/bend-plant-$1" "$2" <<'PY'
+import os, shutil, sys
+sys.path.insert(0, sys.argv[1])
+import reversed_floor as rf
+deck, p, mode = sys.argv[2:5]
+shutil.copytree(deck, p, ignore=shutil.ignore_patterns("ic.tec") if mode == "no-ic" else None)
+files = [os.path.join(p, f) for f in ("INPUT/ic.tec", "MESH/mesh.tec") if os.path.exists(os.path.join(p, f))]
+for f in files if mode != "no-ic" else []:
+    L = open(f).read().split("\n")
+    first, n = rf.layout(L, f)
+    if mode == "mesh" and f.endswith("mesh.tec"):    # one x of the mesh file moved: its strings differ from ic.tec's
+        L[first] = " %.15E" % (float(L[first]) + 1.0e-3)
+    elif mode == "format":                           # one x in another format, the same in both files
+        L[first + 1] = " %.16E" % float(L[first + 1])
+    elif mode == "flat":                             # every y 0, in both files
+        L[first + n:first + 2 * n] = [" %.15E" % 0.0] * n
+    open(f, "w").write("\n".join(L))
+PY
+  [[ $? -eq 0 ]] || { echo "FAIL: the bend's planted deck $1"; exit 1; }
+}
+if [[ $np -eq 1 ]]; then
+  w5="$root/test/pyrolysis/ablation/smoothing/w5"
+  refuse_bend "amplitude" "the amplitude 'inf' is not a finite number" "$w5" inf
+  refuse_bend "amplitude nan" "the amplitude 'nan' is not a finite number" "$w5" nan
+  bend_plant no-ic no-ic; refuse_bend "no ic.tec" "no INPUT/ic.tec" "$work/bend-plant-no-ic" 0.005
+  bend_plant mesh mesh
+  refuse_bend "mesh file" "its coordinate strings differ from INPUT/ic.tec's" "$work/bend-plant-mesh" 0.005
+  bend_plant format format
+  refuse_bend "format" "is not written as ' %.15E'" "$work/bend-plant-format" 0.005
+  bend_plant flat flat; refuse_bend "flat" "the largest y is 0" "$work/bend-plant-flat" 0.005
+fi
+
 # ---------------------------------------------------------------------------------- the decks
-while IFS='|' read -r name deck axes gate; do
+while IFS='|' read -r name deck axes gate amp; do
   [[ -n $name ]] || continue
   s="$root/test/$deck"; w="$work/$name"; mkdir -p "$w"
+  [[ -n $amp ]] && source_bent
   split2 "$s" "$w/plain" ""; run "$w/plain" $np
   [[ -n $gate ]] && deck_counts "$w/plain" "$name plain" $gate
   for a in $axes; do
@@ -778,4 +850,4 @@ p="$work/wrongpartner"
 grep -qF "refused for another reason" "$work/refuse.log" \
   || { echo "FAIL: planted another reason: not reported as such"; cat "$work/refuse.log"; exit 1; }
 echo "planted a deck refused with another text through the set-up check: \"refused for another reason\""
-echo "PASS: the seven decks give the same outputs with block 2 reversed, within their bounds"
+echo "PASS: the eight decks give the same outputs with block 2 reversed, within their bounds"
