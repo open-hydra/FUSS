@@ -4,6 +4,7 @@ module FUSS_IO_Probes
   use FUSS_Base_Types_m, only: FUSS_vector_3D_type
   use FUSS_Config_Types_m, only: obj_io_probes
   use FUSS_Advanced_Types_m, only: FUSS_domain_type
+  use FUSS_IO_Rows, only: FUSS_rows_type, Rows_Start, Row_Done, Rows_Close
 
   implicit none
   private
@@ -24,6 +25,7 @@ module FUSS_IO_Probes
     integer                          :: ntime = -1           ! next multiple of dtime with a time-based row (-1: not set yet)
     integer                          :: diter
     integer                          :: unit
+    type(FUSS_rows_type)             :: rows        ! what is written of the file of the probe
   contains
     private 
     procedure, pass(self) :: Place
@@ -107,6 +109,7 @@ contains
         open_failed = .true.
         open_detail = '[ERROR] cannot open probe file '//trim(obj_io_probes(i)%file)
       endif
+      call Rows_Start ( probe(i)%rows, obj_io_probes(i)%file, fresh=newrun )
   
     enddo
 
@@ -241,6 +244,7 @@ contains
         failed = .true.
         detail = '[ERROR] cannot open probe file '//trim(obj_io_probes(i)%file)
       endif
+      call Rows_Start ( probe(i)%rows, obj_io_probes(i)%file, fresh=.false. )
     enddo
     call mpi_stop_if_any(failed, 'cannot open a probe file (see above)', detail)
 
@@ -346,7 +350,8 @@ contains
   !> Write the probe rows due at this iteration (each rank the probes it owns), and pass each row to the file system when it
   !> is written (flush): a run that stops before its end (killed, stopped at the time limit of a queue, aborted) leaves in
   !> the files every row it wrote, as a restart from its last solution expects (Drop_Rows_After); the rows held in the buffer
-  !> of the unit would be lost with the process. A time-based row is written when the time
+  !> of the unit would be lost with the process. A row that cannot be written is lost with a warning, and the run goes on
+  !> (Row_Done). A time-based row is written when the time
   !> has reached the next multiple of dtime, and at most one per step: the counter ntime then goes to the multiple after
   !> the one the time is in. The first call (also after a restart that gives no counter) sets it to the multiple after the
   !> time of the call.
@@ -357,7 +362,7 @@ contains
     integer, intent(in) :: iter
     real(8), intent(in) :: time
     ! Local
-    integer :: i, v
+    integer :: i, v, ios
 
     do i = 1, nprobes
       if (.not. is_local_block(probe(i)%ilocation(1))) cycle
@@ -366,11 +371,11 @@ contains
         if (time / probe(i)%dtime < 0.5d0 * real(huge(1), R8)) probe(i)%ntime = max(1, int(time / probe(i)%dtime) + 1)
       endif
       if (mod(iter,probe(i)%diter)==0) then
-        write(probe(i)%unit,*) iter, (probe(i)%variables(v)%p,v=1,probe(i)%nvar)
-        flush(probe(i)%unit)
+        write(probe(i)%unit,*,iostat=ios) iter, (probe(i)%variables(v)%p,v=1,probe(i)%nvar)
+        call Row_Done ( probe(i)%rows, probe(i)%unit, obj_io_probes(i)%file, ios )
       elseif (time >= probe(i)%dtime*probe(i)%ntime) then
-        write(probe(i)%unit,*) time, (probe(i)%variables(v)%p,v=1,probe(i)%nvar)
-        flush(probe(i)%unit)
+        write(probe(i)%unit,*,iostat=ios) time, (probe(i)%variables(v)%p,v=1,probe(i)%nvar)
+        call Row_Done ( probe(i)%rows, probe(i)%unit, obj_io_probes(i)%file, ios )
         probe(i)%ntime = probe(i)%ntime + 1
         if (time / probe(i)%dtime < 0.5d0 * real(huge(1), R8)) probe(i)%ntime = max(probe(i)%ntime, int(time / probe(i)%dtime) + 1)
       endif
@@ -389,7 +394,7 @@ contains
 
     do i = 1, nprobes
       if (.not. is_local_block(probe(i)%ilocation(1))) cycle
-      close(probe(i)%unit)
+      call Rows_Close ( probe(i)%rows, probe(i)%unit, obj_io_probes(i)%file )
     enddo
 
   end subroutine Close_Probes
