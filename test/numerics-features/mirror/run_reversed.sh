@@ -7,11 +7,11 @@
 # reversed_bounds.txt, per deck, file and variable.
 #
 # Decks (each committed single-block deck cut 2 x 1, its shared face normal to i): steady-state/skewed_Plate (skewed
-# cells: the cross terms of the diffusion), numerics-features/skewed_3D (cells skewed in all three pairs of
-# directions, four cells along k: the only deck whose reversal along k re-indexes records and cells),
+# cells: the cross terms of the diffusion), numerics-features/skewed_3D (cells skewed in all three pairs of directions,
+# four cells along k: the only deck whose reversal along k re-indexes records and cells),
 # pyrolysis/darcy/tensor_linear_2d (the gas pressure with a permeability tensor of x-y entries),
-# pyrolysis/ablation/smoothing/w5 (the receding wall across both blocks, the shared line recedes; its pressure lines
-# run along j side by side across the shared face), pyrolysis/darcy/sealed_profile/N020 (block 1 has no open face and
+# pyrolysis/ablation/smoothing/w5 (the receding wall across both blocks, the shared line recedes; its pressure lines run
+# along j side by side across the shared face), pyrolysis/darcy/sealed_profile/N020 (block 1 has no open face and
 # continues block 2's pressure lines: one group, solved directly), each with block 2 reversed along i, j and k;
 # steady-state/multilayer_Slab and pyrolysis/exact/transpiration/N020 (an initial field that varies along i: three
 # materials in layers, a graded temperature) reversed along i; and w5 with its node columns bent (reversed_floor.py
@@ -23,12 +23,13 @@
 # the deck fixes the iterations of skewed_3D (1), tensor_linear_2d (9) and sealed_profile (13) and, in sealed_profile
 # and the transpiration deck (1-D lines continued across the shared face: one group), the single sweep of each step's
 # directly solved group (every darcy.txt row): these are gated exactly in every run of those decks. The comparison
-# prints and does not gate the rows of residual-history.dat and darcy.txt (one per iteration) and darcy.txt's sweeps
-# column, counts a threshold decides (a residual, a time reached with a step that the stability limit sets, a solver
-# tolerance); the iteration count is gated all the same, by the field files: their DATASETAUXDATA line CYCLE writes it
-# as a word, which must be the same, and FUSS_ITERATION, and on the steady decks SOLUTIONTIME (minus the iteration
-# count, a real number), are values without a line (a bound of 0, below), as are the surface balance's counts on the
-# receding decks (integer columns without a line): only the sweeps go ungated.
+# prints and does not gate the rows of residual-history.dat (one per iteration) and of darcy.txt (one per iteration and
+# block) and darcy.txt's sweeps column, counts a threshold decides (a residual, a time reached with a step that the
+# stability limit sets, a solver tolerance); the iteration count is gated all the same, by the field files: their
+# DATASETAUXDATA line CYCLE writes it as a word, which must be the same, and FUSS_ITERATION, and on the steady decks
+# SOLUTIONTIME (minus the iteration count, a real number), are values without a line (one unit of their last printed
+# digit, below: one iteration is at least 10^12 of those units for a count below 10^5), as are the surface balance's
+# counts on the receding decks (integer columns without a line: the same text): only the sweeps go ungated.
 #
 # Why bounds, and their size: the reversed block does its sums and sweeps in the other order (the metrics, the
 # residual's sums, the line sweeps), so its results differ from the plain cut's by round-off; an iterative solver
@@ -42,21 +43,23 @@
 # covers compilers that were not measured and the reversals' own round-off (at most 0.016 of a bound); it leaves each
 # planted deck that runs and reaches the comparison several decades above the bound on at least one variable, and the
 # straight deck's side-by-side sign mutant, which cannot be a permanent test, up to 110.8 times it (README.md). A
-# variable without a line in reversed_bounds.txt has a bound of 0: its values must be equal (the same number written
-# another way passes; the words of a text line, its integers among them, must be the same). Such are the deck's
-# materials and inputs (matID, k, rho, rho_s, cs, the wall environment of the receding decks, seb.txt h_r and rhoeUeCH0;
-# sources and fluxes that are zero), the integer columns other than darcy.txt's sweeps (iteration and block numbers; on
-# the receding decks the surface balance's iteration and clamp counts, which no draw moved), the numbers of the field
-# files' DATASETAUXDATA lines that are integers (grid level, iteration, output number), and every value no draw moved at
-# its printed digits: values the deck holds fixed (the uniform temperature of tensor_linear_2d and sealed_profile and
-# the fields that follow it, the wall temperatures of skewed_3D and the slab, the times of the decks run with a fixed
-# step or to a steady state) and computed ones (the time column of residual-history.dat on the decks whose step a
-# stability limit sets, darcy.txt dp_last on w5 and tensor_linear_2d, the residual of residual-history.dat on skewed_3D
-# and the bent deck, field3.tec rho on the transpiration deck). On a compiler that was not measured one last printed
-# digit of such a value, or a count, may differ; the test then fails on that variable; that compiler's floor (--floor)
-# added to the bounds gives the variable a line when one of its draws moves it there too. The cure by a compiler's floor
-# does not reach an iteration count, which the field files also write as a word (CYCLE): a reversed run that takes
-# another number of iterations fails whatever the bounds.
+# variable without a line in reversed_bounds.txt may differ by one unit in its last printed place (two real numbers at
+# most one unit of the last printed digit of the finer of the two apart, counted on the digits; any other pair the same
+# text, as the words of a text line, its integers among them). Such are the deck's materials and inputs (matID, k, rho,
+# rho_s, cs, the wall environment of the receding decks, seb.txt h_r and rhoeUeCH0; sources and fluxes that are zero),
+# the integer columns other than darcy.txt's sweeps (iteration and block numbers; on the receding decks the surface
+# balance's iteration and clamp counts, which no draw moved), the numbers of the field files' DATASETAUXDATA lines that
+# are integers (grid level, iteration, output number), and every value no draw moved at its printed digits: values the
+# deck holds fixed (the uniform temperature of tensor_linear_2d and sealed_profile and the fields that follow it, the
+# wall temperatures of skewed_3D and the slab, the times of the decks run with a fixed step or to a steady state) and
+# computed ones (the time column of residual-history.dat on the decks whose step a stability limit sets, darcy.txt
+# dp_last on w5 and tensor_linear_2d, the residual of residual-history.dat on skewed_3D and the bent deck, field3.tec
+# rho on the transpiration deck). On a compiler that was not measured such a value may differ by more than one unit (a
+# value printed with 17 significant digits moves by between 1.1 and 22.3 units for one unit in the last place of the
+# double), or a count may differ; the test then fails on that variable; that compiler's floor (--floor) added to the
+# bounds gives the variable a line when one of its draws moves it there too. The cure by a compiler's floor does not
+# reach an iteration count, which the field files also write as a word (CYCLE): a reversed run that takes another number
+# of iterations fails whatever the bounds.
 #
 # Planted defects, each refused on its own line (README.md lists them, and the check lines without one): the
 # splitter's refusals; the bend's (serially, each by a copy of w5 that no other refusal rejects); the comparison's, on
@@ -157,7 +160,8 @@ compare() {  # compare <name> <plain> <reversed> <axis> <deck>: the outputs unde
   python3 "$cmpy" "$2/OUTPUT" "$3/OUTPUT" --block=2 --axis=$4 --bounds="$bounds:$5" > "$work/$1.cmp.log" \
     || { echo "FAIL: $1: the reversed run is not the plain run renumbered"; grep -E "EXCEEDS|^FAIL" "$work/$1.cmp.log"
          exit 1; }
-  echo "$1: $(grep -c '^  within' "$work/$1.cmp.log") variables differ, each within its bound;" \
+  echo "$1: $(grep -c '^  within' "$work/$1.cmp.log") variables differ, each within its bound (without a line: one" \
+       "unit);" \
        "$(grep '^count' "$work/$1.cmp.log" | sed 's/^count //' | tr '\n' ';' | sed 's/;$//')"
 }
 measure() {  # measure <out dir> <deck> <variant> <plain> <other> <block> <axis>: the floor's comparison
@@ -504,6 +508,18 @@ elif mode == "time-strip":
     sub(zones[0], r",?\s*SOLUTIONTIME\s*=\s*[^,\s]+", "")
 elif mode == "time-set":
     sub(zones[0], r"(SOLUTIONTIME\s*=\s*)[^,\s]+", r"\g<1>" + arg)
+elif mode == "units":              # the last row's token in column c moved by k units of its last printed digit: c:k
+    c, k = (int(x) for x in arg.split(":"))
+    parts = re.split(r"(\s+)", L[data[-1]])
+    n = [m for m, x in enumerate(parts) if x and not x.isspace()][c - 1]
+    m = re.fullmatch(r"([-+]?)(\d*)(\.?)(\d*)([eE][-+]?\d+)?", parts[n])
+    assert m and (m.group(2) or m.group(4)), "units: %r is not a number" % parts[n]
+    sign, digits = (-1 if m.group(1) == "-" else 1), m.group(2) + m.group(4)
+    v = sign * int(digits) + k
+    assert v * sign > 0 and len(str(abs(v))) <= len(digits), "units: %r moved by %d: its sign or width" % (parts[n], k)
+    new = str(abs(v)).zfill(len(digits))
+    parts[n] = m.group(1) + new[:len(m.group(2))] + m.group(3) + new[len(m.group(2)):] + (m.group(5) or "")
+    L[data[-1]] = "".join(parts)
 elif mode == "value-drop":         # the last value of the first zone
     i = values(zones[0])[-1]
     t = L[i].split()
@@ -595,9 +611,47 @@ refuse_cmp "a variable zero in the plain run and without a bound" "EXCEEDS field
   skewed
 plant_out count; sed -i '$d' "$P-count/b/residual-history.dat"
 python3 "$cmpy" "$P-count/a" "$P-count/b" --block=2 --axis=i --bounds="$bounds:skewed" > "$work/accept.log" \
-  && grep -q "rows (iterations): .*(differ: printed, not gated)" "$work/accept.log" \
+  && grep -q "^count residual-history.dat rows: .*(differ: printed, not gated)" "$work/accept.log" \
   || { echo "FAIL: planted one iteration fewer: not printed and accepted"; cat "$work/accept.log"; exit 1; }
 echo "planted one iteration fewer: printed, not gated"
+# a value without a line: one unit of its last printed digit (the finer token's) accepted, two refused (w5's dp_last is
+# the same text in the plain and the reversed run with every compiler measured, so the plant is its only difference); an
+# exact zero against a value below its printed digits refused, and an integer one off; one unit in a value whose line
+# bounds it below that refused by its bound
+[[ -z $(bound_of w5 darcy.txt dp_last) && -z $(bound_of skewed field.tec qvol) \
+   && -z $(bound_of skewed residual-history.dat col1) ]] \
+  || { echo "FAIL: reversed_bounds.txt gives w5's dp_last, the skewed plate's qvol or its iteration column a line"
+       exit 1; }
+plant_out unit1 w5 r2i; pedit units "$P-unit1/b/darcy.txt" 6:1
+python3 "$cmpy" "$P-unit1/a" "$P-unit1/b" --block=2 --axis=i --bounds="$bounds:w5" > "$work/accept.log" \
+  && grep -qE "^  within darcy.txt dp_last: [0-9]+ / [0-9]+ tokens, no line, each within one unit" "$work/accept.log" \
+  || { echo "FAIL: planted one unit off in a value without a line: not accepted"; cat "$work/accept.log"; exit 1; }
+echo "planted one unit off in a value without a line: accepted"
+plant_out unit2 w5 r2i; pedit units "$P-unit2/b/darcy.txt" 6:2
+refuse_cmp "two units off in a value without a line" "EXCEEDS darcy.txt dp_last" "$P-unit2/a" "$P-unit2/b" i w5
+plant_out tiny; shift_var "$P-tiny/b/field.tec" qvol 5e-18
+refuse_cmp "an exact zero against a value below its printed digits" "EXCEEDS field.tec qvol" "$P-tiny/a" "$P-tiny/b" i \
+  skewed
+plant_out int1; pedit units "$P-int1/b/residual-history.dat" 1:1
+refuse_cmp "an integer one off" "EXCEEDS residual-history.dat col1" "$P-int1/a" "$P-int1/b" i skewed
+{ cat "$bounds"; echo "w5 darcy.txt dp_last rel 1e-12"; } > "$P-boundsline.txt"
+python3 "$cmpy" "$P-unit1/a" "$P-unit1/b" --block=2 --axis=i --bounds="$P-boundsline.txt:w5" > "$work/refuse.log" 2>&1 \
+  && { echo "FAIL: planted one unit off in a value whose line bounds it below that: accepted"; exit 1; }
+grep -q "^RESULT FAIL (1)" "$work/refuse.log" \
+  && grep -q "EXCEEDS darcy.txt dp_last: .*, bound 1.00e-12$" "$work/refuse.log" \
+  || { echo "FAIL: planted one unit off in a value whose line bounds it below that: not refused by its bound alone"
+       cat "$work/refuse.log"; exit 1; }
+echo "planted one unit off in a value whose line bounds it below that: refused, \"bound 1.00e-12\""
+# an integer SOLUTIONTIME (a count): printed and not gated under the bounds, refused without them
+plant_out time-int; pedit time-set "$P-time-int/a/field.tec" -2471; pedit time-set "$P-time-int/b/field.tec" -2470
+python3 "$cmpy" "$P-time-int/a" "$P-time-int/b" --block=2 --axis=i --bounds="$bounds:skewed" > "$work/accept.log" \
+  && grep -q "^count field.tec SOLUTIONTIME (iterations): -2471 original, -2470 reversed (differ: printed, not" \
+       "$work/accept.log" \
+  || { echo "FAIL: planted an integer SOLUTIONTIME that differs: not printed and accepted"; cat "$work/accept.log"
+       exit 1; }
+echo "planted an integer SOLUTIONTIME that differs: printed, not gated"
+refuse_use "an integer SOLUTIONTIME that differs, without the bounds" \
+  "field.tec: zone Block1: SOLUTIONTIME -2471 vs -2470" "$P-time-int/a" "$P-time-int/b" --block=2 --axis=i
 # NaN and infinity
 plant_out nan; shift_T "$P-nan/b/field.tec" nan
 refuse_cmp "NaN in a zone" "field.tec: a NaN or an infinity" "$P-nan/a" "$P-nan/b" i skewed
@@ -778,8 +832,8 @@ for name in slab transpiration; do
        "\"$(grep -oE 'ic.tec: zone B2-SP: [0-9]+ tokens differ' "$work/refuse.log")\""
 done
 # the slab's planted deck also runs: its material number, conductivity, density and heat capacity are copies of the
-# deck's materials (bound 0), so in the run they must differ, each refused as a different text; the temperatures'
-# catch, a measured one, is in README.md and is not asserted here
+# deck's materials (no line), so in the run they must differ, each refused as a different text; the temperatures' catch,
+# a measured one, is in README.md and is not asserted here
 p="$work/wrongcells-slab"; w="$work/slab"
 run "$p" $np
 python3 "$cmpy" "$w/plain/OUTPUT" "$p/OUTPUT" --block=2 --axis=i --bounds="$bounds:slab" > "$work/refuse.log" \

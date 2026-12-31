@@ -21,14 +21,16 @@ bounds made from it. Python 3.6, standard library only.
   reversed_floor.py collect <floor dir>
       the logs of one floor run (<deck>-<variant>.measure: reversed_compare.py --measure against the plain cut) as
       one table, <floor dir>/floor.txt: deck, variant, file, variable, kind (rel: the variable's scale in the
-      original is not zero; abs: it is), the largest difference over the scale (rel) or the largest difference (abs).
+      original is not zero; abs: it is), the largest difference over the scale (rel: the ratio the comparison prints,
+      made from the unrounded difference and scale, not again from their printed digits) or the largest difference
+      (abs).
   reversed_floor.py bounds <floor dir> [<floor dir> ...] [--factor=F]
       the bounds file of run_reversed.sh on stdout: for each deck, file and variable, F (default 100) times the
       largest of the eight draws over every floor dir (every compiler measured), rounded up to two significant
       digits. The reversals are not part of the floor: they are what the test judges, and a bound made from them
       would hold a defect of the reversed path that a remake absorbed. A variable that no draw moves has no line
-      (bound 0: the same text). Refused: a variable whose kind (rel or abs: its scale in the plain run zero or not)
-      differs between two floor dirs, which no single bound can be made for.
+      (held to one unit in its last printed place). Refused: a variable whose kind (rel or abs: its scale in the plain
+      run zero or not) differs between two floor dirs, which no single bound can be made for.
   reversed_floor.py table <floor dir> [<floor dir> ...] [--factor=F] [--extra=FILE]
       the README's table (markdown) for the variables of SELECT: per floor dir the largest draw and each reversal,
       the bound, and the planted defect's value (from the planted variants of the first floor dir, or from FILE:
@@ -209,10 +211,10 @@ def collect(d):
             m = MEASURE.match(line)
             if not m:
                 continue
-            f, var, nd, n, dmax, scale = m.group(1), m.group(2), int(m.group(3)), int(m.group(4)), \
-                float(m.group(5)), float(m.group(6))
+            f, var, nd, n, dmax, scale, ratio = m.group(1), m.group(2), int(m.group(3)), int(m.group(4)), \
+                float(m.group(5)), float(m.group(6)), float(m.group(7))
             kind = "rel" if scale > 0.0 else "abs"
-            rows.append((deck, variant, f, var, kind, dmax / scale if scale > 0.0 else dmax, nd, n))
+            rows.append((deck, variant, f, var, kind, ratio if scale > 0.0 else dmax, nd, n))
     with open(os.path.join(d, "floor.txt"), "w") as out:
         out.write("# deck variant file variable kind value ndiff n   (value: largest difference over the scale, or "
                   "the largest difference for kind abs)\n")

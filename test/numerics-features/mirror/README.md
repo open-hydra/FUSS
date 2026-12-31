@@ -89,8 +89,10 @@ ranks with the report of every run showing that each rank owns a block), and the
 real numbers of the text lines (`DATASETAUXDATA`, `SOLUTIONTIME`, the minimum thickness) as values of their own
 variables. A variable fails when its largest difference over its scale (the largest magnitude it reaches in the plain
 run) exceeds its bound; a variable that is zero in the plain run is bounded by its largest difference itself; a variable
-without a line in `reversed_bounds.txt` has a bound of 0: its values must be equal (the same number written another way
-passes; the words of a text line, its integers among them, must be the same).
+without a line in `reversed_bounds.txt` may differ by one unit in its last printed place: two real numbers pass when
+they are at most one unit of the last printed digit of the finer of the two apart, counted on the printed digits and not
+on floats (so an exact zero against a value below its printed digits fails); any other pair, an integer or a word, must
+be the same text, as must the words of a text line, its integers among them.
 
 Every output file is compared, the first output as well as the last. On the transpiration deck the cell values left in
 the old order (below) move the temperature of the first output (`field1.tec`) by 2.3e12 times the largest draw and that
@@ -118,30 +120,32 @@ that have a bound it covers compilers that were not measured and the reversals' 
 planted deck that runs and reaches the comparison (the cell values in the old order, the mesh not reversed, the own face
 not swapped) several decades above the bound on at least one variable (the last column), and the side-by-side sign
 mutant of `w5` (below), which cannot be a permanent test, up to 110.8 times its bound (the time of the last output; `T`
-10.9 times). The slab's `matID`, `k`, `rho` and `cs` have no line, so a bound of 0, and their values must be equal, as a
-property and not as an observation: `matID` is read from the deck, and the solver writes `k`, `rho` and `cs` as the
-property table's value at the cell's temperature, `km + (T - Tm)/(Tp - Tm) (kp - km)` between two rows
-(`Lib_Solid.f90`), whose rows are equal for each material of this deck, so that the value is the table's whatever the
-temperature. A variable without a line in `reversed_bounds.txt` has a bound of 0: its values must be equal (the same
-number written another way passes; the words of a text line, its integers among them, must be the same). Such are the
-deck's materials and inputs (`matID`, `k`, `rho`, `rho_s`, `cs`, the wall environment of the receding decks, `seb.txt`
-`h_r` and `rhoeUeCH0`; sources and fluxes that are zero), the integer columns other than `darcy.txt`'s `sweeps`
-(iteration and block numbers; on the receding decks the surface balance's iteration and clamp counts, which no draw
-moved), the numbers of the field files' `DATASETAUXDATA` lines that are integers (grid level, iteration, output number),
-and every value no draw moved at its printed digits: values the deck holds fixed (the uniform temperature of
+10.9 times). The slab's `matID`, `k`, `rho` and `cs` have no line, so one unit of their last printed digit at most, and
+their values are equal as a property, not as an observation: `matID` is read from the deck, and the solver writes `k`,
+`rho` and `cs` as the property table's value at the cell's temperature, `km + (T - Tm)/(Tp - Tm) (kp - km)` between two
+rows (`Lib_Solid.f90`), whose rows are equal for each material of this deck, so that the value is the table's whatever
+the temperature. A variable without a line in `reversed_bounds.txt` is held to one unit of its last printed digit. Such
+are the deck's materials and inputs (`matID`, `k`, `rho`, `rho_s`, `cs`, the wall environment of the receding decks,
+`seb.txt` `h_r` and `rhoeUeCH0`; sources and fluxes that are zero), the integer columns other than `darcy.txt`'s
+`sweeps` (iteration and block numbers; on the receding decks the surface balance's iteration and clamp counts, which no
+draw moved), the numbers of the field files' `DATASETAUXDATA` lines that are integers (grid level, iteration, output
+number), and every value no draw moved at its printed digits: values the deck holds fixed (the uniform temperature of
 `tensor_linear_2d` and `sealed_profile` and the fields that follow it, the wall temperatures of `skewed_3D` and the
 slab, the times of the decks run with a fixed step or to a steady state) and computed ones (the time column of
 `residual-history.dat` on the decks whose step a stability limit sets, `darcy.txt` `dp_last` on `w5` and
 `tensor_linear_2d`, the residual of `residual-history.dat` on `skewed_3D` and the bent deck, `field3.tec` `rho` on the
-transpiration deck). On a compiler that was not measured one last printed digit of such a value, or a count, may differ;
-the test then fails on that variable; that compiler's floor (`--floor`) added to the bounds gives the variable a line
-when one of its draws moves it there too. The cure by a compiler's floor does not reach an iteration count, which the
-field files also write as a word (`CYCLE`): a reversed run that takes another number of iterations fails whatever the
-bounds. The residual columns are round-off themselves at the end of a run, and so is the gas outflow of
-`tensor_linear_2d` (`energy-budget.txt` `M_gas_out`, whose largest value in the plain run is 1.1e-11), so their bounds
-are wide: `diagnostic.tec` `E` 0.26 and 0.68 of its scale, `darcy.txt` `resid` 0.14 to 480, `M_gas_out` 0.71. These
-columns are in effect not gated. The bounds file also holds the `sweeps` column of `darcy.txt`, which the floor
-measures; the test prints those counts and does not bound them.
+transpiration deck). One unit is the size of a round-off flip in the last digit of a value printed with fewer digits
+than a double carries (`darcy.txt` prints `resid` and `dp_last` with 9 significant digits, `residual-history.dat` its
+columns with 10); a value printed with 17, as the field files print theirs, moves by between 1.1 and 22.3 units of its
+last digit for one unit in the last place of the double, so that on a compiler that was not measured such a value may
+differ by more than one unit, and a count may differ; the test then fails on that variable; that compiler's floor
+(`--floor`) added to the bounds gives the variable a line when one of its draws moves it there too. The cure by a
+compiler's floor does not reach an iteration count, which the field files also write as a word (`CYCLE`): a reversed run
+that takes another number of iterations fails whatever the bounds. The residual columns are round-off themselves at the
+end of a run, and so is the gas outflow of `tensor_linear_2d` (`energy-budget.txt` `M_gas_out`, whose largest value in
+the plain run is 1.1e-11), so their bounds are wide: `diagnostic.tec` `E` 0.26 and 0.68 of its scale, `darcy.txt`
+`resid` 0.14 to 480, `M_gas_out` 0.71. These columns are in effect not gated. The bounds file also holds the `sweeps`
+column of `darcy.txt`, which the floor measures; the test prints those counts and does not bound them.
 
 Eight draws are a sample of the round-off, not its bound: the honest reversal exceeds the largest draw (over both
 compilers, the quantity each bound is 100 times) on seven variables, on `sealed_profile` by 1.58 (a column of
@@ -204,33 +208,35 @@ built once (gfortran 12.2.1, release) and run on every deck and reversal, and th
   chain inconsistent and dissolves the group; `darcy.txt` then counts 11264 sweeps in the plain cut and 11272 reversed
   along i on `sealed_profile`, instead of 26, and 493704 and 493710 on the transpiration deck, instead of 6490; no run
   of the six other decks changes a byte. Every variable with a line stays inside its bound; the comparison of the
-  transpiration deck reversed along i fails on one without a line, so with a bound of 0: `field3.tec` `rho` differs in 6
-  of its 40 values, by 2.0e-16 of its scale. The sweep count, which the deck fixes, catches the defect in every run of
-  the two decks, in the plain cut already: the serial test stops at `sealed_profile`'s plain cut ("a count the deck
-  fixes").
+  transpiration deck reversed along i fails on one without a line: `field3.tec` `rho` differs in 6 of its 40 values,
+  each by more than one unit of its last printed digit (up to 6 units, 2.0e-16 of its scale). The sweep count, which the
+  deck fixes, catches the defect in every run of the two decks, in the plain cut already: the serial test stops at
+  `sealed_profile`'s plain cut ("a count the deck fixes").
 - the side-by-side sign taken as +1 (`w5` reversed along j; no other run changes a byte): 61 variables leave their
   bounds, the fields among them (`field.tec` `T` at 10.9 times its bound, `y` at 91 times: the table), the time of the
-  last output at 2.99e-9 against 2.7e-11, and two variables without a line, so with a bound of 0: the last sweep's
-  correction of each step (`darcy.txt` `dp_last`), by 0.36 of its scale, and the time column of `residual-history.dat`,
-  by 2.5e-9; the serial test fails there ("the reversed run is not the plain run renumbered"). The record of the
-  partner's second face entry then disagrees with the first one's offset, and `Setup_Groups` dissolves the group: a
-  wrong sign gives no group, not a wrong one: a build that never forms such groups writes the same rows of `darcy.txt`
-  on this cut (50 of 50), and on the plain cut the mutant writes the honest rows (50 of 50). On this deck the solve
-  takes fewer sweeps without the side-by-side group in every cut: such a build takes 44700 in all on the plain cut and
-  along i and k, 44702 along j, against 47210. It does not pass this test with these bounds: its sweep totals differ
-  between the plain cut and the reversal along j (44700, 44702) and on the bent deck (95502, 95500), not along i. Its
-  witnesses are, along j, the fields (57 variables fail, `field.tec` `T` at 3.7 times its bound); along i, only the
-  last-sweep column, `darcy.txt` `dp_last`, a variable held to a bound of 0, by one unit in its last printed place in 2
-  of its 50 rows; on the bent deck, two columns of its residual history, both without a line. The first failure the
-  serial test reports is the one along i. The regression baseline (`test/baseline`), as it stands at this test, pins the
-  groups as well: a build that never forms them moves 15 of its rows, in three cases (`ablation/periodic_receding`,
-  `darcy/mass_balance_1d_2x`, `darcy/periodic_static`); that comparison is `test/run_regression.sh`, which ctest does
-  not register. Every run takes hundreds of sweeps in every step and block: with the group 578 to 1052, 47210 in all
-  (every cut; the total with both compilers), without it 503 to 998, 44700 in all and 44702 along j: the group's
-  correction does not solve a step directly, it changes the path of the iteration, and so the sweep at which the
-  tolerance is met and its correction (at step 7, 3.61e-4 of the reference pressure with the group, 2.22e-4 without). No
-  row has a sweep count that the method fixes, so no count can pin this sign; the fields and the last-sweep column are
-  its witnesses.
+  last output at 2.99e-9 against 2.7e-11, and two variables without a line, each by more than one unit of its last
+  printed digit: the last sweep's correction of each step (`darcy.txt` `dp_last`), by 0.36 of its scale, and the time
+  column of `residual-history.dat`, by 2.5e-9 of its scale (up to 11 units); the serial test fails there ("the reversed
+  run is not the plain run renumbered"). The record of the partner's second face entry then disagrees with the first
+  one's offset, and `Setup_Groups` dissolves the group: a wrong sign gives no group, not a wrong one: a build that never
+  forms such groups writes the same rows of `darcy.txt` on this cut (50 of 50), and on the plain cut the mutant writes
+  the honest rows (50 of 50). On this deck the solve takes fewer sweeps without the side-by-side group in every cut:
+  such a build takes 44700 in all on the plain cut and along i and k, 44702 along j, against 47210. It does not pass
+  this test with these bounds: its sweep totals differ between the plain cut and the reversal along j (44700, 44702) and
+  on the bent deck (95502, 95500), not along i. Its witnesses are, along j, the fields (57 variables fail, `field.tec`
+  `T` at 3.7 times its bound); on the bent deck, the residual column of its residual history, a variable without a line,
+  by more than one unit of its last printed digit in 6 of its 25 rows (up to 3 units). Along i it passes: there it
+  differs only in the last-sweep column, `darcy.txt` `dp_last`, by one unit of its last printed digit in 2 of its 50
+  rows, which a variable without a line may differ by; on the bent deck its time column differs by one unit too (6
+  rows). The first failure the serial test reports is the one along j. The regression baseline (`test/baseline`), as it
+  stands at this test, pins the groups as well: a build that never forms them moves 15 of its rows, in three cases
+  (`ablation/periodic_receding`, `darcy/mass_balance_1d_2x`, `darcy/periodic_static`); that comparison is
+  `test/run_regression.sh`, which ctest does not register. Every run takes hundreds of sweeps in every step and block:
+  with the group 578 to 1052, 47210 in all (every cut; the total with both compilers), without it 503 to 998, 44700 in
+  all and 44702 along j: the group's correction does not solve a step directly, it changes the path of the iteration,
+  and so the sweep at which the tolerance is met and its correction (at step 7, 3.61e-4 of the reference pressure with
+  the group, 2.22e-4 without). No row has a sweep count that the method fixes, so no count can pin this sign; the fields
+  and the last-sweep column are its witnesses.
 
 ## The counts
 
@@ -243,13 +249,15 @@ skewed plate (2471) and the slab (64200) by the residual threshold, the steps of
 of the transpiration deck (3245) by the time reached with a step that the stability limit sets, the sweeps of the
 pseudo-time solver (`tensor_linear_2d`) and of the line solver of `w5` and of the bent deck by the solver's tolerance,
 and on the receding decks the surface balance's iterations by its own (`seb.txt` `iter`, beside its clamp counts
-`nclamp_*`). The comparison prints, and does not gate, the rows of `residual-history.dat` and `darcy.txt` (one per
-iteration: a run whose rows differ in number is compared on everything but these two files) and the `sweeps` column of
-`darcy.txt`. The iterations and steps are gated all the same: each field file writes its iteration in its
-`DATASETAUXDATA` lines, in `CYCLE` as a word, which must be the same, and in `FUSS_ITERATION` as a value without a line
-(a bound of 0), and the steady decks write minus it as a real number in `SOLUTIONTIME`, a value without a line too; so a
-run that takes another number of them fails there. The surface balance's counts are integer columns without a line,
-values with a bound of 0. Only the sweeps go ungated.
+`nclamp_*`). The comparison prints, and does not gate, the rows of `residual-history.dat` (one per iteration) and of
+`darcy.txt` (one per iteration and block; a run whose rows differ in number is compared on everything but these two
+files) and the `sweeps` column of `darcy.txt`. The iterations and steps are gated all the same: each field file writes
+its iteration in its `DATASETAUXDATA` lines, in `CYCLE` as a word, which must be the same, and in `FUSS_ITERATION` as a
+value without a line, and the steady decks write minus it as a real number in `SOLUTIONTIME`, a value without a line
+too: both with 17 significant digits, so that one iteration more or less is at least 10^12 units of their last printed
+digit for a count below 10^5 (the largest count of these decks is 64200), and a run that takes another number of them
+fails there. The surface balance's counts are integer columns without a line, which must be the same text. Only the
+sweeps go ungated.
 
 ## The planted defects
 
@@ -263,7 +271,11 @@ Each is refused on its own line of the test's output:
   is 0. Nothing is written.
 - the comparison, on copies of the outputs of the skewed plate, `sealed_profile` and `w5` (one defect each):
   - values: a value three bounds off (refused) and one 0.3 bound off (accepted); a gas velocity three absolute bounds
-    off; a variable zero in the plain run and without a bound; one iteration fewer (printed, accepted);
+    off; a variable zero in the plain run and without a bound; one iteration fewer (printed, accepted); a value without
+    a line one unit of its last printed digit off (accepted) and two units off (refused); an exact zero against a value
+    below its printed digits (refused); an integer one off (refused); one unit off in a value given a line that bounds
+    it below that (refused by its bound); an integer `SOLUTIONTIME` that differs (printed and accepted under the bounds,
+    refused without them);
   - NaN: in a zone; as the `SOLUTIONTIME` of the reversed run's zone, and of both runs' zones; a `SOLUTIONTIME` that is
     not a number; a nan in a text line of both runs; in a table of rows; in a table by face;
   - files: a file of the plain run only; a file of the reversed run only; a file the bounds name, in neither run;
@@ -293,19 +305,18 @@ Each is refused on its own line of the test's output:
   other tangent's step negated instead of the one along the axis (the skewed plate along j and k, `skewed_3D` along k):
   each refused by the deck check and by the solver's set-up.
 
-Check lines without a planted defect: the iteration count of a `SOLUTIONTIME` that differs, a table's or a plain file's
-differing tokens and an iteration log's differing row count, which fail only without bounds (the deck check's mode: a
-deck holds no table, its files other than `bc.txt` and the Tecplot ones are compared byte for byte, and its
-`SOLUTIONTIME` is a real number); of the arguments' refusal (the usage text) only the axis is planted, not two
-`--bounds`, `--bounds` with `--deck` or a block that is not a number; the run's refusal of a rank without a block, under
-`--mpi` (`owns_all.py`'s own refusals are planted in `run_mirror.sh`; this call could be planted only on two ranks, with
-a stub solver writing a report in which one rank owns both blocks); the bend's refusals of a deck that is not one block
-of x y z (the layout it shares with the draws); the floor's refusals (a null draw that moved, a variable whose kind
-differs between the compilers), since the floor is not a test. Not pinned either: a table by face (`seb.txt`,
-`bc306-state.dat`) with no row in either run passes; the solver's refusal of a receding node whose periodic image lies
-on a line of another length, beyond its tolerance (`Mod_Recession.f90`), has no demonstration. The bend's read-back is
-the tool's own check, not a refusal of an input: each file it writes is read back and compared with the text it computed
-and with the source, so no deck can reach it; only a defect of the tool's own writing would.
+Check lines without a planted defect: a table's or a plain file's differing tokens and an iteration log's differing row
+count, which fail only without bounds (the deck check's mode: a deck holds no table, and its files other than `bc.txt`
+and the Tecplot ones are compared byte for byte); of the arguments' refusal (the usage text) only the axis is planted,
+not two `--bounds`, `--bounds` with `--deck` or a block that is not a number; the run's refusal of a rank without a
+block, under `--mpi` (`owns_all.py`'s own refusals are planted in `run_mirror.sh`; this call could be planted only on
+two ranks, with a stub solver writing a report in which one rank owns both blocks); the bend's refusals of a deck that
+is not one block of x y z (the layout it shares with the draws); the floor's refusals (a null draw that moved, a
+variable whose kind differs between the compilers), since the floor is not a test. Not pinned either: a table by face
+(`seb.txt`, `bc306-state.dat`) with no row in either run passes; the solver's refusal of a receding node whose periodic
+image lies on a line of another length, beyond its tolerance (`Mod_Recession.f90`), has no demonstration. The bend's
+read-back is the tool's own check, not a refusal of an input: each file it writes is read back and compared with the
+text it computed and with the source, so no deck can reach it; only a defect of the tool's own writing would.
 
 ## Remaking the bounds and the table
 

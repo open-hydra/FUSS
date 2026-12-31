@@ -12,8 +12,8 @@ whole and compared token by token, the tokens of block B taken through the renum
     permuted along the axis (nodal I x J x K, cell-centred max(I-1,1) x max(J-1,1) x max(K-1,1), i fastest); a zone
     line is compared without its title and its STRANDID (the zone's place in the file, which a face's renumbering
     moves), its SOLUTIONTIME apart: a real number is a value of the variable SOLUTIONTIME (a time; FUSS's steady decks
-    write minus the iteration count so, a value like any other, whose bound under --bounds is 0 when it has no line), an
-    integer a count (printed; it fails by default when it differs, not with --bounds);
+    write minus the iteration count so, a value like any other, held to one unit in its last printed place under
+    --bounds when it has no line), an integer a count (printed; it fails by default when it differs, not with --bounds);
   * a table whose comment line names the columns b i j k f (seb.txt, bc306-state.dat): rows paired by the face they
     name, renumbered, and by their order among the rows of that face; every other column a variable of its name;
   * bc.txt (--deck): records paired by (b, i, j, k, f), renumbered; a data line compared as it is, but for a 101
@@ -31,19 +31,28 @@ integers must be equal, and it must hold no nan, inf or infinity word (a zone li
 run.log, *.log, *.svg, *.png. FAIL (exit 1) on files on one side only, a different structure (token counts, zones,
 rows), a NaN or an infinity, a text line whose words differ, and:
   * by default, on any value whose text differs;
-  * with --bounds=FILE:DECK, on a variable whose largest difference exceeds its bound in FILE for DECK (lines
-    "deck file variable rel|abs bound": rel bounds the largest difference over the variable's scale, the largest
-    magnitude it reaches in the original; abs, for a variable that is zero in the original, the largest difference
-    itself); a variable FILE does not name for DECK has a bound of 0: its values must be equal (the same number written
-    another way passes; the words of a text line, its integers among them, must be the same); a file FILE names for DECK
-    must be in one of the two folders at least (one side only fails as above). Counts are printed, not gated: an integer
-    SOLUTIONTIME (FUSS's steady decks write minus the iteration count as a real number instead, compared as a value:
-    without a line, a bound of 0), the rows of residual-history.dat and darcy.txt (one per iteration: a different number
-    of rows is reported and the file not compared further) and darcy.txt's column sweeps (its totals). The caller gates
-    the counts that have a closed form.
+  * with --bounds=FILE:DECK, on a variable whose largest difference exceeds its bound in FILE for DECK (lines "deck file
+    variable rel|abs bound": rel bounds the largest difference over the variable's scale, the largest magnitude it
+    reaches in the original; abs, for a variable that is zero in the original, the largest difference itself), and on a
+    variable FILE does not name for DECK (no line) whose values differ by more than one unit in their last printed
+    place: two real numbers (tokens with a decimal point or an exponent) pass when they are at most one unit of the last
+    printed digit of the finer of the two apart, so that an exact zero against a value below its printed digits fails
+    (0.00000000000000000E+000 against 0.50000000000000000E-017: 5 10^16 units of the latter's last place), while 0.0
+    against 0.1, each with one printed digit, is one unit apart and passes; any other pair (an integer, a word, nan,
+    inf, an integer against a real number) must be the same text, as must the words of a text line, its integers among
+    them. The arithmetic is on the printed digits, not on floats (which would round each token again, to a unit of their
+    own): a real token is read as the integer m of all its digits (the point removed, its sign kept) and the exponent e
+    of its last digit (the exponent written less the digits after the point), its value m 10^e exactly; the finer
+    token's e is the smaller, the other token's m is multiplied by the integer power of ten that brings it there, and
+    the two integers are subtracted. A file FILE names for DECK must be in one of the two folders at least (one side
+    only fails as above). Counts are printed, not gated: an integer SOLUTIONTIME (FUSS's steady decks write minus the
+    iteration count as a real number instead, compared as a value), the rows of residual-history.dat (one per iteration)
+    and of darcy.txt (one per iteration and block; a different number of rows is reported and the file not compared
+    further) and darcy.txt's column sweeps (its totals). The caller gates the counts that have a closed form.
 --measure prints, for every variable with differing tokens, the count, the largest difference, the scale, their ratio
-and the largest distance in units in the last place of binary64 (tokens read as Python floats); --bounds prints the
-same with the bound. Python 3.6 compatible."""
+and the largest distance in units in the last place of binary64 (tokens read as Python floats); --bounds prints each
+with its verdict: the largest difference over the scale against its bound, or, for a variable without a line, how many
+of its tokens are more than one unit apart and by how many units at most. Python 3.6 compatible."""
 import math
 import os
 import re
@@ -55,6 +64,7 @@ WORD = re.compile(r"[A-Za-z0-9_.+\-]+")
 NONFINITE = {"nan", "inf", "infinity"}
 ZONE_DIMS = re.compile(r"\bI\s*=\s*\d+.*\bJ\s*=\s*\d+.*\bK\s*=\s*\d+")   # a structured zone (a table's has none)
 REAL = re.compile(r"(?<![\w.+\-])[-+]?(?:\d+\.\d*|\.\d+|\d+(?=[eE]))(?:[eE][-+]?\d+)?(?![\w.])")
+REAL_TOKEN = re.compile(r"[-+]?(?:\d+\.\d*|\.\d+|\d+(?=[eE]))(?:[eE][-+]?\d+)?")   # a whole token, with fullmatch
 STIME = re.compile(r",?\s*SOLUTIONTIME\s*=\s*([^,\s]+)")
 ITER_LOGS = ("residual-history.dat", "darcy.txt")   # one row per iteration (darcy.txt: per iteration and block)
 COUNT_COLUMNS = ("sweeps",)
@@ -85,12 +95,44 @@ def ordered(x):
     return n if n >= 0 else -(n & 0x7FFFFFFFFFFFFFFF)
 
 
+def places(tok):
+    """a real token (REAL_TOKEN) as (m, e), its value m 10^e exactly: m the integer of all its digits, the point
+    removed and its sign kept; e the exponent of its last printed digit, the exponent written less the digits after the
+    point"""
+    mant, _, exp = tok.lower().partition("e")
+    whole, _, frac = mant.partition(".")
+    m = int(whole.lstrip("+-") + frac)
+    return (-m if whole.startswith("-") else m), int(exp or "0") - len(frac)
+
+
+def units_apart(x, y):
+    """two real tokens apart, in units of the last printed place of the finer of the two (the smaller e): an integer,
+    computed exactly on the digits; None when the coarser token is non-zero and its place is more than 2000 places
+    above the finer token's digits (then the two are more than 10^2000 of those units apart)"""
+    (mx, ex), (my, ey) = places(x), places(y)
+    if ex < ey:
+        (mx, ex), (my, ey) = (my, ey), (mx, ex)
+    if mx == 0:
+        return abs(my)
+    if ex - ey > len(str(abs(my))) + 2000:
+        return None
+    return abs(mx * 10 ** (ex - ey) - my)
+
+
+def show_units(u):
+    s = str(u)
+    return s if len(s) <= 6 else "%s.%se+%d" % (s[0], s[1], len(s) - 1)
+
+
 class Stats:
     """the differences of one variable"""
     def __init__(self):
         self.n = self.ndiff = 0
         self.dmax = self.scale = 0.0
         self.ulp = 0
+        self.beyond = 0        # differing pairs more than one unit apart, or not two real tokens (the rule of no line)
+        self.units = 0         # the largest distance of two real tokens, in units of the finer token's last place
+        self.far = False       # two real tokens too many places apart to count (units_apart None)
 
     def add(self, x, y):
         self.n += 1
@@ -100,6 +142,13 @@ class Stats:
         if x == y:
             return
         self.ndiff += 1
+        if REAL_TOKEN.fullmatch(x) and REAL_TOKEN.fullmatch(y):
+            u = units_apart(x, y)
+            self.far = self.far or u is None
+            self.units = self.units if u is None else max(self.units, u)
+            self.beyond += u is None or u > 1
+        else:
+            self.beyond += 1
         if a is None or b is None or not (math.isfinite(a) and math.isfinite(b)):
             self.dmax = float("inf")
             return
@@ -383,12 +432,12 @@ def compare_plain(rel, a, b, stats, counts):
             counts.setdefault((rel, "%s (total)" % name), set()).add((str(ta), str(tb)))
     if len(ra) != len(rb):
         if iterlog:
-            counts.setdefault((rel, "rows (iterations)"), set()).add((str(len(ra)), str(len(rb))))
+            counts.setdefault((rel, "rows"), set()).add((str(len(ra)), str(len(rb))))
             if BOUNDS is not None:
                 return fails
         return fails + ["%s: STRUCTURE (%d vs %d rows)" % (rel, len(ra), len(rb))]
     if iterlog:
-        counts.setdefault((rel, "rows (iterations)"), set()).add((str(len(ra)), str(len(rb))))
+        counts.setdefault((rel, "rows"), set()).add((str(len(ra)), str(len(rb))))
     nd = 0
     for x, y in zip(ra, rb):
         if len(x) != len(y) or len(x) != width:
@@ -500,9 +549,17 @@ def read_bounds(spec):
 
 def within(key, st):
     """(verdict, text) of a variable with differences under the bounds"""
-    kind, b = BOUNDS.get(key, ("rel", 0.0))
     if not math.isfinite(st.dmax):
         return False, "a token not a finite number"
+    if key not in BOUNDS:
+        if not st.beyond:
+            return True, "no line, each within one unit in the last printed place of the finer token (largest " \
+                         "difference %.3e)" % st.dmax
+        return False, "no line, %d more than one unit apart in the last printed place of the finer token or not two " \
+                      "real numbers (two real numbers at most %s units apart%s; largest difference %.3e)" \
+                      % (st.beyond, show_units(st.units), ", and some too many places apart to count" if st.far
+                         else "", st.dmax)
+    kind, b = BOUNDS[key]
     if st.dmax == 0.0:
         return True, "the same values, written differently"
     if kind == "abs":
