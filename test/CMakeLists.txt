@@ -369,10 +369,11 @@ endfunction()
 # and 281.91 s (9.05 to 12.61), through ctest alone 175.55 s (6.25 to 10.05), in a run of the whole gate tier a stop at
 # the 300 s it had (20 to 22 processes busy); on a 48-core machine, in a run of the whole tier, 276.23 s (the tier's
 # load 35.0 at its start, 34.6 at its end)
+# Receding 700 s, RecedingWave 400 s and RecedingAll 5400 s: 5 x the larger of two walls alone, rounded up to the next 100 s
 set(_PHYSICS_GATES
   Freestream:freestream:300 Conservation:conservation:300 Bc303Qrad:bc303_qrad:300 Bc303Qrad1d:bc303_qrad_1d:300
   RadiationEquilibrium:radiation_equilibrium:300 ConjugateTwoLayer:conjugate_two_layer:300
-  ConjugateReceding:conjugate_receding:300 ConjugateRecedingT2:conjugate_receding_t2:300 Receding:receding:300
+  ConjugateReceding:conjugate_receding:300 ConjugateRecedingT2:conjugate_receding_t2:300 Receding:receding:700
   ResidualConvergence:residual_convergence:1500 Pyrolysis:pyrolysis:600
   Pyrolysis103:pyrolysis_103:300 PyrolysisTwoLayer:pyrolysis_two_layer:300
   DarcySealedNosource:darcy_sealed_nosource:300 DarcyMassBalance1d:darcy_mass_balance_1d:300
@@ -386,6 +387,8 @@ set(_PHYSICS_GATES
   AblationAtc22:ablation_atc22:3000 AblationAtc23:ablation_atc23:6600 AblationCoupled307:ablation_coupled307:300
   AblationSmoothing:ablation_smoothing:300 AblationRecedingFront:ablation_receding_front:300
   PeriodicMotion:periodic_motion:300 PeriodicReceding:periodic_receding:300 PeriodicDarcy:periodic_darcy:300
+  PeriodicSharedFace:periodic_shared_face:300
+  RecedingWave:receding_wave:400 LinearDeform:linear_deform:300 SeamOrder:seam_order:900
   BenchDtLadderT1:bench_dt_ladder_t1:300 BenchDtLadderT2:bench_dt_ladder_t2:300 BenchDtLadderT3:bench_dt_ladder_t3:300
   DarcyTrbdf2Fallback:darcy_trbdf2_fallback:900 DarcyTrbdf2Groups:darcy_trbdf2_groups:300
   BenchBaumAtreyaTrbdf2:bench_baum_atreya_trbdf2:300 DarcyMassBalance1dTrbdf2:darcy_mass_balance_1d_trbdf2:300
@@ -411,8 +414,8 @@ foreach(_g IN LISTS _PHYSICS_GATES)
   list(GET _g 2 _timeout)
   fuss_add_physics_gate(${_name} ${_gate} ${_timeout})
 endforeach()
-# receding with its .slow grids N160/N320 (-a; 637 s at 1 thread)
-fuss_add_physics_gate(RecedingAll receding 3600 -a)
+# receding with its .slow grids N160/N320 (-a)
+fuss_add_physics_gate(RecedingAll receding 5400 -a)
 # the cross-thread leg of pyrolysis (energy_audit at 1 and FUSS_GATE_THREADS threads, byte for byte)
 set_tests_properties(Gate_Pyrolysis PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
 # the cross-thread leg of the tr-bdf2 fallback gate (1 and FUSS_GATE_THREADS threads, byte for byte)
@@ -420,11 +423,11 @@ set_tests_properties(Gate_DarcyTrbdf2Fallback PROPERTIES PROCESSORS ${FUSS_GATE_
 
 # The other gate scripts, 1 thread; TIMEOUT as above (local-disk walls of 2026-11-26: restart 27 s, guard demos 16 s,
 # determinism 21 s; the MPI gates on sprop2, 2026-11-27, alone and beside other tests: Gate_MPI 161-173 s, Gate_RestartMPI
-# 1.9-2.5 s, Gate_GuardDemosMPI 110-138 s (67 s on pcprop9), Gate_RuntimeIniMPI 6.5-7.5 s). Gate_MPI 1200 s and
-# Gate_GuardDemosMPI 1300 s: 5 x their walls of 2026-12-30 with the default writer, which both keep and which since
-# ORION 2.3 syncs every output file (alone 224.1 s and 174.8 s; one at a time beside other tests 233.45 s and 248.35 s),
-# rounded up to the next 100 s. The runtime-input gates take 8 x their per-run bound (300 s, 900 s on N > 1 ranks) plus
-# a margin, so that the script reports a hung run itself.
+# 1.9-2.5 s, Gate_GuardDemosMPI 110-138 s (67 s on pcprop9), Gate_RuntimeIniMPI 6.5-7.5 s). Gate_GuardDemosMPI 1300 s:
+# 5 x its walls of 2026-12-30 with the default writer, which it keeps and which since ORION 2.3 syncs every output
+# file (alone 174.8 s; one at a time beside other tests 248.35 s), rounded up to the next 100 s. Gate_MPI 1500 s, also
+# on the default writer: 5 x the larger of two walls alone, rounded up to the next 100 s. The runtime-input gates take
+# 8 x their per-run bound (300 s, 900 s on N > 1 ranks) plus a margin, so that the script reports a hung run itself.
 # ctest_requires.sh turns a missing requirement into a skip (77): Intel MPI for the
 # MPI gates, the build's own compiler (its version: gfortran reads only its own .mod files), CMakePresets.json
 set(_REQ bash ${CMAKE_CURRENT_SOURCE_DIR}/ctest_requires.sh)
@@ -478,7 +481,7 @@ set_tests_properties(Gate_Determinism PROPERTIES PROCESSORS ${FUSS_GATE_THREADS}
 # skip without it). The forms and rank counts of the records: run_mpi_gate.sh (up to 4 ranks), the restart of the
 # 4-block receding slab on 4 ranks, the guard demos on 2, the runtime input on 4, the memory gate on 1 and 8
 if (USE_MPI)
-  fuss_add_gate(Gate_MPI 1200 "gate;mpi-gate;verification"
+  fuss_add_gate(Gate_MPI 1500 "gate;mpi-gate;verification"
                 ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_mpi_gate.sh -b $<TARGET_FILE:${solver}>
                 -w ${_GATES}/Gate_MPI)
   fuss_add_gate(Gate_RestartMPI 300 "gate;mpi-gate;verification"

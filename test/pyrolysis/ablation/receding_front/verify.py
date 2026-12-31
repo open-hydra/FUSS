@@ -4,6 +4,7 @@ The receding-front exact case: a receding ablating wall (BC 306) sweeps out the 
 
     python3 verify.py FRONT TWIN_PYRO TWIN_LEGACY     # the type-1 runs (generate.py's front, twin_pyro, twin_legacy)
     python3 verify.py --t2 T2                         # the type-2 run (generate.py's t2)
+    python3 verify.py --wave D200 D400 D800 [--twin E200 E400 E800]   # the wave runs (generate.py --wave)
 
 front: a constant-property line (rho_v 280, cp 1000, k 0.4, kinetics frozen) recedes at sdot = 1/700 m/s under an
 absorbed flux q = 4e5 W/m2; the continuum steady wall T_w* = T_inf + q/(rho c sdot) = 1300 K, whatever k.
@@ -17,11 +18,13 @@ absorbed flux q = 4e5 W/m2; the continuum steady wall T_w* = T_inf + q/(rho c sd
   (G4)  M_abl = rho_v A_tot sdot t on every row (1e-13 relative); s_total of bc306-state.dat = sdot t_end (1e-13); the
         surface nodes of field.tec at x = L - s_total (1e-15 m)
   (G5)  the discrete oracle: a numpy replica of the scheme (start-of-step dt, the s/L node move of nodeshift, the
-        donor-cell remap sweeping Tw_prev at the 306 face, SSP-RK3 of the two-point conduction with T_w = T_c + q/G,
-        G = 2k/dx): FUSS's T_w at every step and T in every cell of the last field, max |diff| / 1000 <= 1e-12
-        (measured 4.3e-14 and 1.3e-13 on two builds, before and after upstream's diffusive-metric default; a bound
-        of 1.2 times the first measurement would break on a code-generation move)
-  (G6)  printed: the last profile against the continuum curve, the cell-to-cell decay against 1/(1 + Pe)
+        second-order remap -- the donor's van Leer reconstruction in the volume coordinate integrated over the swept
+        slab, Tw_prev swept at the 306 face, the wall's 2 T_w - T beyond it --, SSP-RK3 of the two-point conduction
+        with T_w = T_c + q/G, G = 2k/dx): FUSS's T_w at every step and T in every cell of the last field, max |diff|
+        / 1000 <= 1e-12 (the first-order donor-cell form measured 4.3e-14 and 1.3e-13 on two builds; the second-order
+        form is checked against an independent replica of the scheme: T_w(280) = 1300.005335887 K)
+  (G6)  printed: the last profile against the continuum curve, the cell-to-cell decay against the donor cell's
+        semi-discrete 1/(1 + Pe) (a reference: the second-order remap decays closer to the continuum)
   (twin) twin_pyro (Robin hconv 400 W/m2/K to 2300 K: T_w* 1300 K again, the pyrolysis remap) and twin_legacy (the
         same without [FUSS-Pyrolysis]: the legacy remap, which sweeps the wall state too) |err| <=
         2e-3 each; the max |T| difference of the two twins' last fields is printed. A legacy remap that sweeps the
@@ -40,6 +43,25 @@ near L = 0.1 m for a step of about 6e-5 m (2e-16 x 0.1 / 6e-5); hence 1e-12, aga
 the wrong state.
 
 The gate's selftest raises the flux by 1 % in front's INPUT (env_front.dat): (G1) and (G5) must fail, the rest pass.
+
+wave (generate.py --wave: the line at NX = 200, 400, 800 from the exact travelling wave, 7 s, one field file at the
+end). The wave T = T_inf + 1000 exp(-(x_s - x)/delta_p) with x_s = L - sdot t is exact at every time: it satisfies the
+heat equation in the receding frame, its flux at the surface is k T_x = rho c sdot 1000 K = q, which the twins' Robin
+wall brings at the wave's T_w = 1300 K (hconv 400 W/m2/K to T_edge 2300 K), and at the pinned back face it is
+exp(-100) of 1000 K away from adiabatic. Per run, x_s = the surface node of the last field
+and e = max over the cells with x_s - x_c <= 10 delta_p of |T - the exact cell average at x_s|; the velocity of the
+mesh varies along the line (sdot s/L), so e measures the remap where every cell moves at its own rate.
+  (wave)  conv_rule (../../tools/conv_rule.py) on e over the three grids, p = 2: e falls on every rung, the order on
+          the finest pair in [1.6, 2.4] (the second-order remap; the donor cell's first order fails it)
+  (twin)  with --twin (the same three grids without [FUSS-Pyrolysis], the legacy remap, under the same wall: one
+          discrete problem solved by two remaps): the same step count, and max |T - T_twin| over each last field <=
+          steps x 64 eps x 1300 K. A round-off budget, not a measurement: each step adds to each run at most 32 eps of
+          the largest temperature (the remap's two products and RK3's three stages, as linear_deform's budget), the
+          two runs' additions differ by at most twice that, and the step damps a difference rather than amplifies it
+          (a stable diffusion step; a remap whose cells sweep less than their own volume). A remap of another order on
+          one side fails it by decades.
+Printed rows: "  <NX> <e [K]> <order on the pair ending at NX, or -->", the steps of each run, conv_rule's line, then
+"Result: PASS" or "Result: FAIL". FUSS_GATE_SELFTEST=1 empties conv_rule's band.
 Python 3 + numpy.
 """
 import glob
@@ -61,6 +83,9 @@ TOL_G1, TOL_G2, TOL_G3, TOL_G4, TOL_S, TOL_X = 2.0e-3, 1.0e-12, 1.0e-12, 1.0e-13
 TOL_G5 = 1.0e-12
 TOL_TWIN = 2.0e-3
 TOL_T2A, TOL_T2B, TOL_BALM, TOL_BALE = 1.0e-12, 1.0e-12, 1.0e-12, 1.0e-12
+DELTA_P = K_COND / (RHO_V * CP) / SDOT   # 1e-3 m, the wave's decay length
+TWAVE_MAX = TINF + DT_REF                # 1300 K, the wave's largest temperature (the twins' round-off scale)
+WAVE_WINDOW = 10.0                     # e over the cells within 10 delta_p of the surface
 
 bad = []
 
@@ -147,10 +172,25 @@ def replica(nsteps, T_init, q=Q):
         vold, vnew = xo[:-1] - xo[1:], x[:-1] - x[1:]
         Eo = rc * T
         acc = Eo * vold
-        eup = Eo.copy()
-        eup[0] = rc * (twp if twp > 0 else T[0])
+        # the face at node i (i >= 1) sweeps the high-x slab d[i] of cell i, its donor, and carries the
+        # donor's van Leer reconstruction in the volume coordinate (low-x neighbour i+1, high-x neighbour i-1; the
+        # wall ghost 2 T_w - T_0 with T_0's volume beyond the 306 face, the adiabatic back wall's T_c beyond the last
+        # cell); the 306 face (node 0) sweeps the wall's T_w (Tw_prev; T_0 before any balance)
+        tw = twp if twp > 0 else T[0]
+        qm = np.concatenate((T[1:], T[-1:]))           # low-x neighbour
+        vm = np.concatenate((vold[1:], vold[-1:]))
+        qp = np.concatenate(([2.0 * tw - T[0]], T[:-1]))  # high-x neighbour
+        vp = np.concatenate((vold[:1], vold[:-1]))
+        a_ = (T - qm) / (0.5 * (vm + vold)) * vold
+        b_ = (qp - T) / (0.5 * (vold + vp)) * vold
+        with np.errstate(divide="ignore", invalid="ignore"):
+            sl = np.where(a_ * b_ > 0.0, 2.0 * a_ * b_ / (a_ + b_), 0.0)
+        sl = np.sign(sl) * np.minimum(np.abs(sl), np.minimum(2.0 * np.abs(qp - T), 2.0 * np.abs(T - qm)))
+        Tf = T + 0.5 * (1.0 - d[:-1] / vold) * sl        # the high-x face value of each cell over its swept slab
+        eup = rc * Tf
+        eup[0] = rc * tw
         acc -= eup * d[:-1]
-        acc[:-1] += Eo[1:] * d[1:-1]
+        acc[:-1] += eup[1:] * d[1:-1]
         T = (acc / vnew) / rc
         dx = vnew
         G = 2.0 * k / dx[0]
@@ -298,10 +338,62 @@ def type2(run):
              ", ".join("%.2e" % ((v - PW) / PW) for v in pc[nsteps])))
 
 
+def wave_exact_avg(xa, xb, xs):
+    """The exact cell average over [xa, xb] of T_inf + 1000 exp(-(xs - x)/delta_p)."""
+    return TINF + DT_REF * DELTA_P * (np.exp(-(xs - xb) / DELTA_P) - np.exp(-(xs - xa) / DELTA_P)) / (xb - xa)
+
+
+def wave_run(run):
+    """(nx, e, steps, t_end, T) of one wave run: e as the docstring says, from its last field and its log."""
+    z = read_field(os.path.join(run, "OUTPUT", "field.tec"))[0]
+    I, J, K = z["_dims"]
+    nx, ny = I - 1, J - 1
+    x = z["x"].reshape(K, J, I)[0, 0, :]
+    xs = x[-1]
+    T = z["T"].reshape(ny, nx)
+    ex = wave_exact_avg(x[:-1], x[1:], xs)
+    near = (xs - 0.5 * (x[:-1] + x[1:])) <= WAVE_WINDOW * DELTA_P
+    e = float(np.max(np.abs(T[:, near] - ex[near])))
+    steps = None
+    for line in open(os.path.join(run, "run.log")):
+        m = re.match(r"^\s*Iterations\s+(\d+)\s*$", line)
+        if m:
+            steps = int(m.group(1))
+    tm = re.search(r"SOLUTIONTIME\s*=\s*([-+0-9.EeDd]+)", open(os.path.join(run, "OUTPUT", "field.tec")).read())
+    return nx, e, steps, float(tm.group(1).replace("D", "E")) if tm else float("nan"), T
+
+
+def wave(runs, twins):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+    import conv_rule as cr
+    res = [wave_run(r) for r in runs]
+    print("  %-6s %-14s %s" % ("NX", "e [K]", "order"))
+    for n, r in enumerate(res):
+        o = "--" if n == 0 else "%.3f" % cr.order(res[n - 1][1], r[1], res[n - 1][0], r[0])
+        print("  %-6d %-14.6e %s" % (r[0], r[1], o))
+    print("  steps: %s" % ", ".join("N%d %s (t %.9f s)" % (r[0], r[2], r[3]) for r in res))
+    ok, text = cr.check("(wave) max|dT| [K]", [r[1] for r in res], [r[0] for r in res], 2, fmt="%.6e")
+    print("  " + text)
+    if not ok:
+        bad.append("wave")
+    if twins:
+        for r, tw in zip(res, twins):
+            t2 = wave_run(tw)
+            d = float(np.max(np.abs(r[4] - t2[4]))) if t2[4].shape == r[4].shape else float("inf")
+            tol = (r[2] or 0) * 64.0 * np.finfo(float).eps * TWAVE_MAX
+            check("twin", d <= tol and t2[0] == r[0] and t2[2] == r[2],
+                  "N%d: max |T - T_twin| over the last field %.2e K (<= %.2e K = %s steps x 64 eps x %.0f K; the "
+                  "twin's steps %s); the twin's e %.6e K" % (r[0], d, tol, r[2], TWAVE_MAX, t2[2], t2[1]))
+    print("  Result: %s" % ("FAIL" if bad else "PASS"))
+    sys.exit(1 if bad else 0)
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] == ["--t2"] and len(args) == 2:
         type2(args[1])
+    elif args[:1] == ["--wave"] and len(args) in (4, 8) and (len(args) == 4 or args[4] == "--twin"):
+        wave(args[1:4], args[5:8])
     elif len(args) == 3:
         type1(*args)
     else:

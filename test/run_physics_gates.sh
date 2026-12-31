@@ -49,14 +49,14 @@
 #                                        any equal-spacing case.
 #                 receding              -- a receding surface
 #                                        modelled as rigid translation must
-#                                        show first-order decay-length error
-#                                        against the closed form
-#                                        d_num/d = Pe/ln(1+Pe), the exact root
-#                                        of the steady 3-term recurrence for
-#                                        donor-cell upwinding on the swept
-#                                        volume. Default grids N040/N080 (see
-#                                        NOTE ON -a below); -a adds the .slow
-#                                        N160/N320.
+#                                        show the second-order decay-length error
+#                                        of the second-order remap against the decaying
+#                                        root of g_R g_D = 1 (van Leer
+#                                        reconstruction on the swept volume, RK3
+#                                        conduction; ../moving-mesh/receding/
+#                                        generate.py decay_root). Default grids
+#                                        N080/N160 (see NOTE ON -a below); -a runs
+#                                        N040..N320.
 #                 residual_convergence  -- at a FIXED 30000-
 #                                        iteration fine-grid budget, more
 #                                        coarse-grid pre-work must leave a
@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 64 names in the order
+#               case proves; CASES (-h prints it) holds the 68 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -131,7 +131,13 @@
 #                                306_static, atc21, nodeshift_inert, remap_uniform, atc22,
 #                                atc23, coupled307, smoothing, receding_front.
 #                 periodic_*  -- periodic faces (201): periodic_motion,
-#                                periodic_receding, periodic_darcy.
+#                                periodic_receding, periodic_darcy, periodic_shared_face
+#                                (the pyrolysis remap across the faces two blocks share).
+#                 receding_wave, linear_deform, seam_order -- the remap's order on a moving
+#                                mesh, series written into the work folder: the exact travelling
+#                                wave of receding_front's line (N200..N800, both remaps), a linear
+#                                profile on a prescribed deforming line, and the self-convergence
+#                                across a 101 seam that sweeps (N16..N64, type 2).
 #                 bench_dt_ladder_be -- the backward-Euler legs of the pressure step's time ladders: the
 #                                linear transient (pressure_transient N320, D/alpha 40960, dp 1 Pa), the
 #                                kinetic slab's source label, its conductance lag; vnn 0.25 .. 0.03125
@@ -186,11 +192,12 @@
 #               preset check_build_config.sh checks (default: its own default).
 #
 #               NOTE ON -a (receding). verify.py's order/decay/pointwise-error
-#               checks all pass on N040/N080 alone (order 0.881 on that pair,
-#               inside the [0.85,1.15] band -- measured 2026-09-15; N040 is
-#               2s, N080 15s at -p 1), so that pair is the default. N160/N320
-#               are the ones marked .slow in the source tree (N320 is ~20
-#               minutes per its own header) and are added by -a. GRIDS is
+#               checks run on N080/N160 by default (the coarser pair N040/N080 is
+#               pre-asymptotic: its order sits just under the top of conv_rule's
+#               [1.6, 2.4]). -a runs
+#               all four grids (N160/N320 are marked .slow in the source tree for
+#               run_regression.sh; N320 is ~20
+#               minutes per its own header). GRIDS is
 #               overridden by sedding the WORK COPY of generate.py, not by
 #               editing verify.py or by any importlib trick -- same discipline
 #               run_guard_demos.sh already uses on FUSS.sh's MASTERDIR, and it
@@ -292,7 +299,8 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        ablation_zero_blowing ablation_seb_closure ablation_306_static ablation_atc21
        ablation_nodeshift_inert ablation_remap_uniform ablation_atc22 ablation_atc23 ablation_coupled307
        ablation_smoothing ablation_receding_front
-       periodic_motion periodic_receding periodic_darcy
+       periodic_motion periodic_receding periodic_darcy periodic_shared_face
+       receding_wave linear_deform seam_order
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
        darcy_trbdf2_moving_eta darcy_trbdf2_step_jump periodic_darcy_trbdf2
@@ -312,7 +320,7 @@ while test $# -gt 0; do
       echo "usage: $0 [-p NTHREADS] [-w WORKDIR] [-c CASE] [-a] [-b FUSS_BINARY]"
       echo "  -c CASE   run only this case, one of the ${#CASES[@]}:"
       echo "${CASES[*]}" | fold -s -w 96 | sed 's/ *$//; s/^/            /'
-      echo "  -a        also run receding's .slow N160/N320 grids"
+      echo "  -a        receding on all four grids N040..N320 (default N080/N160)"
       echo "  -w WORKDIR  scratch dir for the copied cases (default: a fresh"
       echo "              dir under \$TMPDIR/fuss-physics-gates.\$\$)"
       echo "  -b FUSS_BINARY  the solver to grade (default: bin/FUSS of this tree; or FUSS_GATE_BIN)"
@@ -945,15 +953,15 @@ gate_receding () {
   local src="$ROOT/test/moving-mesh/receding" dest="$WORK/receding"
   rm -rf "$dest"
   mkdir -p "$dest"
-  cp "$src/generate.py" "$src/verify.py" "$dest/"
+  cp "$src/generate.py" "$src/verify.py" "$ROOT/test/pyrolysis/tools/conv_rule.py" "$dest/"
 
   local grids
   if [ "$ALL" -eq 1 ]; then
     grids="40 80 160 320"
     sed -i 's/^GRIDS = .*/GRIDS = [40, 80, 160, 320]/' "$dest/generate.py"
   else
-    grids="40 80"
-    sed -i 's/^GRIDS = .*/GRIDS = [40, 80]/' "$dest/generate.py"
+    grids="80 160"
+    sed -i 's/^GRIDS = .*/GRIDS = [80, 160]/' "$dest/generate.py"
   fi
 
   local n nd rc
@@ -968,17 +976,18 @@ gate_receding () {
   done
 
   python3 "$dest/verify.py" > "$dest/verify.log" 2>&1
-  local rc=$? decay_row order_row reldiff order_val
+  local rc=$? decay_row order_row reldiff order_val dtol
   # Pulled from the two per-grid TABLES, not the wrapped PASS/FAIL prose
   # (verify.py splits "convergence order N.NNN on the finest pair (first
   # order," across two print() calls, which truncates under a single grep).
-  # Decay table rows: N Pe d_measured d_predicted rel.diff pts  (6 fields).
+  # Decay table rows: N Pe d_measured d_predicted rel.diff tol  (6 fields).
   # Pointwise table rows: N max|dT| L2 order budget meas/pred at-xi/d (7).
   decay_row=$(awk '/^  [0-9]+ / && NF==6 {line=$0} END{print line}' "$dest/verify.log")
   order_row=$(awk '/^  [0-9]+ / && NF==7 {line=$0} END{print line}' "$dest/verify.log")
   reldiff=$(awk '{print $5}' <<< "$decay_row")
+  dtol=$(awk '{print $6}' <<< "$decay_row")
   order_val=$(awk '{print $4}' <<< "$order_row")
-  KEYNUM="order=${order_val:-?} (band 0.85-1.15)  finest-grid decay rel.diff=${reldiff:-?} (tol 0.02)"
+  KEYNUM="order=${order_val:-?} (band 1.6-2.4)  finest-grid decay rel.diff=${reldiff:-?} (tol ${dtol:-?})"
   return $rc
 }
 
@@ -1949,6 +1958,160 @@ gate_periodic_darcy () {
   periodic_gate ablation ablation "$TOL_PERIODIC_DARCY" "--vars T,p_pg --nodes" test/pyrolysis/ablation/periodic_receding \
     || { KEYNUM="$k1 / $KEYNUM"; return 1; }
   KEYNUM="$k1 / $KEYNUM"
+}
+
+# The pyrolysis remap across the faces two blocks share (101, 201). periodic_receding's two blocks at
+# 300 K and 600 K, frozen kinetics, quasi-steady, sdot-override, one step (shared_face/make_jump.py): the run's pair
+# audit is silent and its energy closes to 1e-12; the same deck with the TEST ONLY remap-no-reconstruction (each cell's
+# own vector through a shared face, the rule before the second-order remap) must stop at step 1 on the pair audit, whose printed sum is
+# the closed form rho_v [h_v(T_A) S_1 + h_v(T_B) S_2] of the step's own swept volumes (shared_face/verify.py)
+gate_periodic_shared_face () {
+  local dest="$WORK/periodic_shared_face" rc ro v
+  for v in halo own; do
+    stage "$ABL/periodic_receding" "$dest/$v"
+    python3 "$ABL/shared_face/make_jump.py" "$dest/$v" > "$dest/$v/make_jump.log" 2>&1 \
+      || { KEYNUM="$v: make_jump.py failed (see $dest/$v/make_jump.log)"; return 1; }
+  done
+  sed -i 's/^law = nodeshift$/law = nodeshift\nremap-no-reconstruction = true/' "$dest/own/input.ini"
+  grep -q '^remap-no-reconstruction = true$' "$dest/own/input.ini" || { KEYNUM="own: the key was not set"; return 1; }
+  solve "$dest/halo" "$NTHREADS"; rc=$?
+  [ "$rc" -eq 0 ] || { KEYNUM="halo: solver exit $rc  (see $dest/halo/run.log)"; return 1; }
+  solve "$dest/own" "$NTHREADS"; ro=$?
+  python3 "$ABL/shared_face/verify.py" "$dest/halo" "$dest/own" "$ro" > "$dest/verify.log" 2>&1; rc=$?
+  KEYNUM="closure $(grep -F -m1 '(closure)' "$dest/verify.log" | sed -E 's/.*, ([0-9.e+-]+) of .*/\1/') of |E_tot(0)| (<= 1e-12); own rule stopped, the audit's sum $(grep -F '(own)' "$dest/verify.log" | sed -n 's/.* sum \([^ ]*\) J against L_E \([^ ]*\) J.*/\1 vs L_E \2/p') J (<= 1e-4)"
+  return $rc
+}
+
+# The remap's order on a moving mesh, three series the gate writes into its work folder (no committed deck).
+#
+# receding_wave: receding_front's line (an ablating wall 306 with twin_pyro's Robin wall, law nodeshift: the mesh
+# velocity sdot s/L varies along the line) from the exact travelling wave T_inf + 1000 exp(-(x_s - x)/delta_p), 7 s,
+# N200/N400/N800, the pyrolysis remap (type 1, frozen kinetics) and the legacy remap (no [FUSS-Pyrolysis]):
+# receding_front/verify.py --wave, the max |T - exact| within 10 delta_p of the surface by conv_rule p = 2, the twins
+# within the round-off budget of each other (steps x 64 eps x 1300 K). The red control (TEST ONLY
+# remap-no-reconstruction, every slope 0) must fail.
+gate_receding_wave () {
+  local dest="$WORK/receding_wave" rc rl n v r
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  python3 "$ABL/receding_front/generate.py" --wave "$dest/gen" > "$dest/gen.log" 2>&1 \
+    || { KEYNUM="generate.py --wave failed (see $dest/gen.log)"; return 1; }
+  for v in pyro legacy; do
+    for n in 200 400 800; do
+      stage "$dest/gen/${v}_N$n" "$dest/${v}_N$n"
+      solve "$dest/${v}_N$n" "$NTHREADS"; rc=$?
+      [ "$rc" -eq 0 ] || { KEYNUM="${v}_N$n: solver exit $rc  (see $dest/${v}_N$n/run.log)"; return 1; }
+    done
+  done
+  python3 "$ABL/receding_front/verify.py" --wave "$dest/pyro_N200" "$dest/pyro_N400" "$dest/pyro_N800" \
+    --twin "$dest/legacy_N200" "$dest/legacy_N400" "$dest/legacy_N800" > "$dest/verify_pyro.log" 2>&1; rc=$?
+  python3 "$ABL/receding_front/verify.py" --wave "$dest/legacy_N200" "$dest/legacy_N400" "$dest/legacy_N800" \
+    > "$dest/verify_legacy.log" 2>&1; rl=$?
+  KEYNUM="order pyro $(sed -n 's/.*order on the finest pair \([^ ]*\) in.*/\1/p' "$dest/verify_pyro.log") legacy $(sed -n 's/.*order on the finest pair \([^ ]*\) in.*/\1/p' "$dest/verify_legacy.log") (band 1.6-2.4); twins $(grep -c '^(twin)   ok' "$dest/verify_pyro.log") of 3 within the round-off budget"
+  [ "$rc" -eq 0 ] && [ "$rl" -eq 0 ] || return 1
+
+  # the red control in the same binary: the same runs with every slope of the remap 0 (TEST ONLY
+  # remap-no-reconstruction), the donor cell's first order, which verify.py must refuse
+  local red="$WORK/receding_wave_red" nrow
+  rm -rf "$red"
+  mkdir -p "$red"
+  for v in pyro legacy; do
+    for n in 200 400 800; do
+      stage "$dest/gen/${v}_N$n" "$red/${v}_N$n"
+      sed -i 's/^law = nodeshift$/law = nodeshift\nremap-no-reconstruction = true/' "$red/${v}_N$n/input.ini"
+      grep -q '^remap-no-reconstruction = true$' "$red/${v}_N$n/input.ini" \
+        || { KEYNUM="$KEYNUM; red control ${v}_N$n: the key was not set"; return 1; }
+      solve "$red/${v}_N$n" "$NTHREADS" \
+        || { KEYNUM="$KEYNUM; red control ${v}_N$n: solver exit (see $red/${v}_N$n/run.log)"; return 1; }
+    done
+    if python3 "$ABL/receding_front/verify.py" --wave "$red/${v}_N200" "$red/${v}_N400" "$red/${v}_N800" \
+        > "$red/verify_$v.log" 2>&1; then
+      KEYNUM="$KEYNUM; the red control PASSED ($v, see $red/verify_$v.log)"
+      return 1
+    fi
+    # its FAIL counts only after the checks ran: a row of every grid, conv_rule's line, the result line
+    nrow=$(grep -cE '^  (200|400|800) +[0-9.]+e[-+][0-9]+ +(--|-?[0-9.]+|nan)$' "$red/verify_$v.log")
+    if [ "$nrow" -ne 3 ] || ! grep -qF '(wave) max|dT| [K]' "$red/verify_$v.log" \
+        || ! grep -q '^  Result: FAIL$' "$red/verify_$v.log"; then
+      KEYNUM="$KEYNUM; red control $v: verify.py stopped before its checks ($nrow of 3 rows, see $red/verify_$v.log)"
+      return 1
+    fi
+    r=$(sed -n 's/.*order on the finest pair \([^ ]*\) in.*/\1/p' "$red/verify_$v.log")
+    KEYNUM="$KEYNUM; red control $v order $r (fails, as it must)"
+  done
+  return 0
+}
+
+# linear_deform: the steady linear profile between two 302 walls on a 40-cell line whose nodes move under the law
+# prescribed with the taper (test/moving-mesh/linear_deform/generate.py), 40 s: a remap that reconstructs in the
+# volume coordinate carries it exactly, max |T - linear| <= 1e-8 K (its verify.py). The red control (TEST ONLY
+# remap-no-reconstruction) must fail.
+gate_linear_deform () {
+  local src="$ROOT/test/moving-mesh/linear_deform" dest="$WORK/linear_deform" red="$WORK/linear_deform_red" rc
+  rm -rf "$dest" "$red"
+  mkdir -p "$dest" "$red"
+  python3 "$src/generate.py" "$dest/gen" > "$dest/gen.log" 2>&1 \
+    || { KEYNUM="generate.py failed (see $dest/gen.log)"; return 1; }
+  stage "$dest/gen" "$dest/run"
+  solve "$dest/run" "$NTHREADS"; rc=$?
+  [ "$rc" -eq 0 ] || { KEYNUM="solver exit $rc  (see $dest/run/run.log)"; return 1; }
+  python3 "$src/verify.py" "$dest/run" > "$dest/verify.log" 2>&1; rc=$?
+  KEYNUM="max |T - linear| $(awk '$1 ~ /^[0-9]+$/ && NF == 3 {print $2}' "$dest/verify.log") K (<= 1e-8)"
+  [ "$rc" -eq 0 ] || return 1
+
+  # the red control in the same binary: every slope of the remap 0 (TEST ONLY remap-no-reconstruction)
+  stage "$dest/gen" "$red/run"
+  sed -i 's/^law = prescribed$/law = prescribed\nremap-no-reconstruction = true/' "$red/run/input.ini"
+  grep -q '^remap-no-reconstruction = true$' "$red/run/input.ini" || { KEYNUM="$KEYNUM; red control: the key was not set"; return 1; }
+  solve "$red/run" "$NTHREADS" || { KEYNUM="$KEYNUM; red control: solver exit (see $red/run/run.log)"; return 1; }
+  if python3 "$src/verify.py" "$red/run" > "$red/verify.log" 2>&1; then
+    KEYNUM="$KEYNUM; the red control PASSED (see $red/verify.log)"
+    return 1
+  fi
+  if ! grep -qE '^  40 +[0-9.]+e[-+][0-9]+ +1\.0e-08$' "$red/verify.log" || ! grep -q '^  Result: FAIL$' "$red/verify.log"; then
+    KEYNUM="$KEYNUM; red control: verify.py stopped before its check (see $red/verify.log)"
+    return 1
+  fi
+  KEYNUM="$KEYNUM; red control $(awk '$1 ~ /^[0-9]+$/ && NF == 3 {print $2}' "$red/verify.log") K (fails, as it must)"
+  return 0
+}
+
+# seam_order: the order of the pyrolysis remap across a 101 seam that sweeps a volume (seam_order/generate.py: two
+# blocks of N x N cells whose j lines are one curve, the seam among them, an ablating wall 306 on the high j faces at
+# one constant rate for every level; TACOT under type 2, frozen kinetics), in two legs, each judged at one time: N16
+# runs first to 0.74 s and its end time t_16 (its field.tec) is passed to N32 and N64 (generate.py --judge-at), which
+# stop at t_16 with one numbered field before it; seam_order/verify.py takes them at t_16 by interpolation in time.
+# The first leg (the permeability times generate.py's K_FACTOR: the gas flows) judges the self-convergence of p_pg and
+# T in one region of the plane at every level, N16's two cells on each side of the seam on its rows 3 .. 14 and the
+# cells under them, by conv_rule p = 2: the remap's order with the seam in it. The second leg (generate.py
+# --gas-frozen, verify.py --frozen: the gas held still, in its own folder) judges p_pg by the mean over the seam's own
+# columns on the same rows, T as the first: a defect of the seam's face values that the flowing gas relaxes
+gate_seam_order () {
+  local src="$ABL/seam_order" dest="$WORK/seam_order" rc n t16 leg d gen ver ok=0 key=""
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  for leg in flowing frozen; do
+    d="$dest"; gen=""; ver=""
+    if [ "$leg" = frozen ]; then d="$dest/frozen"; gen="--gas-frozen"; ver="--frozen"; mkdir -p "$d"; fi
+    python3 "$src/generate.py" "$d/gen-N16" 16 $gen > "$d/gen-N16.log" 2>&1 \
+      || { KEYNUM="$leg N16: generate.py failed (see $d/gen-N16.log)"; return 1; }
+    stage "$d/gen-N16" "$d/N16"
+    solve "$d/N16" "$NTHREADS"; rc=$?
+    [ "$rc" -eq 0 ] || { KEYNUM="$leg N16: solver exit $rc  (see $d/N16/run.log)"; return 1; }
+    t16=$(sed -n 's/.*SOLUTIONTIME *= *\([-+0-9.EeDd]*\).*/\1/p' "$d/N16/OUTPUT/field.tec" | head -1)
+    [ -n "$t16" ] || { KEYNUM="$leg N16: no SOLUTIONTIME in its field.tec (see $d/N16)"; return 1; }
+    for n in 32 64; do
+      python3 "$src/generate.py" "$d/gen-N$n" "$n" --judge-at "$t16" $gen > "$d/gen-N$n.log" 2>&1 \
+        || { KEYNUM="$leg N$n: generate.py failed (see $d/gen-N$n.log)"; return 1; }
+      stage "$d/gen-N$n" "$d/N$n"
+      solve "$d/N$n" "$NTHREADS"; rc=$?
+      [ "$rc" -eq 0 ] || { KEYNUM="$leg N$n: solver exit $rc  (see $d/N$n/run.log)"; return 1; }
+    done
+    python3 "$src/verify.py" $ver "$d/N16" "$d/N32" "$d/N64" > "$d/verify.log" 2>&1 || ok=1
+    key="$key${key:+; }$leg t_16 $t16 s; $(grep -E '^  (p_pg|T) +order' "$d/verify.log" | sed -E 's/^  ([^ ]+) +order ([^;]+);.*/\1 \2/' | paste -sd ',' -)$(grep -q 'not judged' "$d/verify.log" && echo '; a field not judged')$(grep -qE 'numbered field files|do not bracket' "$d/verify.log" && echo '; a level refused')"
+  done
+  KEYNUM="$key (band 1.6-2.4)"
+  return $ok
 }
 
 # A coupled face (103) under pyrolysis, standalone (no coupling: ext_flux = 0): the gas leaves through it as through an

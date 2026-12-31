@@ -30,7 +30,9 @@
 #
 #               CASE:N:verify also runs the case's own verify.py
 #               on the N-rank output, which must pass (the receding conjugate
-#               slabs: the interface fluxes of the two sides pair to 1e-12).
+#               slabs: the interface fluxes of the two sides pair to 1e-12; the
+#               receding slab in four blocks: the decay length of the remap's
+#               second order, the pointwise budget, the seams).
 #               CASE:N:trbdf2 runs both with
 #               `[FUSS-Darcy] time-scheme = tr-bdf2` inserted after the deck's one
 #               [FUSS-Darcy] header; each run must print the set-up line
@@ -55,8 +57,9 @@ while test $# -gt 0; do
 done
 # Static: three blocks on four ranks (one idle), two blocks with IRS (the R exchange) on
 # two; a moving mesh: the 2x2 and 4x1 splits on four ranks (every block connection between two
-# ranks), one moving block on two ranks (one idle); upstream's chimera-mpi (merged 2026-10-17): two blocks
-# joined by chimera faces, each donor on the other rank, and two multigrid levels, on two ranks;
+# ranks; the 4x1 receding split also against its verify.py), one moving block on two ranks (one idle);
+# upstream's chimera-mpi (merged 2026-10-17): two blocks joined by chimera faces, each donor on the other rank, and
+# two multigrid levels, on two ranks;
 # type-1 pyrolysis (single-block, guard 9) on four and on two ranks, every other rank idle through the
 # collectives -- the energy budget, the probes and the output files must not move; type 2
 # split across the ranks -- twenty blocks in a row with the kinetics (the chi, p_pg, Gamma and h_g Gamma
@@ -73,9 +76,9 @@ done
 # receding wall (its line directions from the rank of the representative), the Darcy rows across the pair; the two
 # type-2 sectors also under tr-bdf2 (the stage coefficients across the pair, exchanged once per stage, across the ranks)
 [ "${#CASES[@]}" -gt 0 ] || CASES=("test/transient/multimat_Plate:4" "test/numerics-features/conjugate_two_layer_fixed:2"
-  "test/moving-mesh/freestream_4blk:4" "test/moving-mesh/conservation_4blk:4" "test/moving-mesh/receding_4blk:4"
-  "test/moving-mesh/receding/N040:2" "test/numerics-features/chimera_fixed:2"
-  "test/numerics-features/residual_convergence/mg1:2"
+  "test/moving-mesh/freestream_4blk:4" "test/moving-mesh/conservation_4blk:4"
+  "test/moving-mesh/receding_4blk:4:verify" "test/moving-mesh/receding/N040:2"
+  "test/numerics-features/chimera_fixed:2" "test/numerics-features/residual_convergence/mg1:2"
   "test/pyrolysis/energy_audit:4" "test/pyrolysis/heated0d:2"
   "test/pyrolysis/lit/baum_atreya2007/full_N100_20blk:4" "test/pyrolysis/darcy/tensor_linear_2d_2x2:4"
   "test/pyrolysis/darcy/mass_balance_1d_2x:2"
@@ -238,7 +241,8 @@ PY
   fi
   if [ "${check:-}" = "verify" ]; then
     if python3 "$src/verify.py" "$WORK/$name.m$n" > "$WORK/$name.m$n/verify.log" 2>&1; then
-      pass "$case_rel: verify.py on the $n-rank output ($(grep -m1 -E '\(pair\)' "$WORK/$name.m$n/verify.log" | tr -s ' ' | cut -c1-110))"
+      pass "$case_rel: verify.py on the $n-rank output ($(grep -m1 -E '\(pair\)|PASS: discrete decay' \
+        "$WORK/$name.m$n/verify.log" | tr -s ' ' | cut -c1-110))"
     else
       bad "$case_rel: verify.py FAILED on the $n-rank output (see $WORK/$name.m$n/verify.log)"
     fi

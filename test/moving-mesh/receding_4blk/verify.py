@@ -17,9 +17,9 @@ Checks:
     1 only; here the slab runs through four blocks along x, and the decay fit
     window 1 <= xi/d <= 5 spans blocks 1 and 2). The row is assembled block
     after block, in order of x, each shared node taken once:
-      - DISCRETE DECAY LENGTH, fitted over 1 <= xi/d <= 5, against the closed
-        form d_num/d = Pe/ln(1+Pe) of the steady three-term recurrence:
-        relative difference <= 2 %.
+      - DISCRETE DECAY LENGTH, fitted over 1 <= xi/d <= 5, against the
+        decaying root of the second-order remap + RK3 (../receding/generate.py
+        decay_root): relative difference <= 0.25 (d_num/d - 1).
       - POINTWISE ERROR against the exact cell averages, within the predicted
         budget 1.5 (Tw - Tinf) (d_num/d - 1) / e.
     The CONVERGENCE ORDER needs the grid family N040..N320 and stays with
@@ -42,10 +42,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True     # no __pycache__ beside ../receding/generate.py
 sys.path.insert(0, os.path.join(HERE, "..", "receding"))
 from generate import (ALPHA, DECAY, LX, TINF, TW, VEL,   # noqa: E402
-                      t_exact_cell_average)
+                      decay_root, t_exact_cell_average)
 
 # Acceptance thresholds (../receding/verify.py).
-DECAY_REL_TOL = 0.02              # measured vs closed-form discrete decay rate
+DECAY_REL_FRAC = 0.25             # decay tolerance = this fraction of the scheme's own d_num/d - 1
 POINTWISE_SLACK = 1.5             # budget = SLACK * the perturbation estimate
 FIT_LO, FIT_HI = 1.0, 5.0         # fit window in units of the decay length
 
@@ -199,9 +199,10 @@ def main():
     d_num, n_fit = fit_decay(xi_c, temp)
     dx = LX / nx
     pe = VEL * dx / ALPHA
-    d_pred = DECAY * pe / math.log(1.0 + pe)
+    d_pred = decay_root(nx)
     decay_rel = abs(d_num - d_pred) / d_pred
     eps = d_pred / DECAY - 1.0
+    DECAY_REL_TOL = DECAY_REL_FRAC * eps
     budget = POINTWISE_SLACK * (TW - TINF) * eps / math.e
 
     compared, bad, worst = seam_check(zones, os.path.join(case, "INPUT", "bc.txt"))
@@ -233,10 +234,10 @@ def main():
 
     ok = True
     if decay_rel <= DECAY_REL_TOL:
-        print("  PASS: discrete decay length matches Pe/ln(1+Pe) (rel. diff %.2e <= %.2f)"
+        print("  PASS: discrete decay length matches the predicted root (rel. diff %.2e <= %.2e)"
               % (decay_rel, DECAY_REL_TOL))
     else:
-        print("  FAIL: the discrete decay length does not match the closed-form")
+        print("  FAIL: the discrete decay length does not match the predicted root")
         print("        prediction. The interior ALE/conduction balance is wrong.")
         ok = False
     if linf <= budget:

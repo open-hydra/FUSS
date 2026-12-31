@@ -5,56 +5,41 @@ Receding-surface conduction on a translating mesh.
 WHAT IS MEASURED, AND WHY IT IS PREDICTED RATHER THAN OBSERVED
 --------------------------------------------------------------
 Under rigid translation at v every cell keeps its volume, and the two faces
-normal to v sweep -A*v*dt and +A*v*dt. Because the ALE remap picks its upwind
-value on the SIGN of the swept volume, it reduces exactly to first-order upwind
-advection. The steady state in the mesh frame is therefore governed, cell by
-cell, by the balance of the two spatial operators
+normal to v sweep -A*v*dt and +A*v*dt, a fraction C = v dt / dx of the cell.
+The ALE remap carries through such a face the donor's van Leer
+reconstruction integrated over the swept slab: for a mode T_i - T_b = lam^i
+of the mesh-frame recurrence the remap multiplies it by
 
-    alpha (T[i+1] - 2 T[i] + T[i-1])  +  v dx (T[i+1] - T[i])  =  0
+    g_R = 1 + C (1 - 1/lam) (lam - (1 - C)/2 phi(lam) (lam - 1)),
+    phi(lam) = 2 lam / (1 + lam)            (van Leer's slope factor)
 
-whose characteristic equation  r^2 (alpha + v dx) - r (2 alpha + v dx) + alpha
-has the two exact roots r = 1 and r = 1 / (1 + Pe), with the mesh Peclet number
-Pe = v dx / alpha. So the DISCRETE decay length is known in closed form:
+and the RK3 conduction step by g_D = 1 + z + z^2/2 + z^3/6 with
+z = (alpha dt / dx^2) (lam - 2 + 1/lam). The steady state is the decaying root
+of g_R g_D = 1, and the DISCRETE decay length is d_num = -dx / ln(lam): known
+before any run, no fitted constant (generate.decay_root; the first-order donor-cell
+remap, phi = 0 without the RK coupling, gives Pe/ln(1+Pe)). d_num/d - 1
+is O(dx^2): the remap is second order, and so is this case.
 
-    d_num / d  =  Pe / ln(1 + Pe)  =  1 + Pe/2 - Pe^2/12 + ...
-
-That is the tolerance "derived from the discretisation order, not chosen to
-pass" -- it is computed before any run, and it says the
-error must be FIRST order in dx.
-
-Two checks are reported because they fail for different reasons:
+Three checks are reported because they fail for different reasons:
 
   * DECAY LENGTH, fitted over 1 <= xi/d <= 5. This isolates the interior
     scheme: the boundary closures change the AMPLITUDE of the exponential, not
-    its rate, so a fitted rate is insensitive to them. This is the sharp test,
-    good to a fraction of a per cent.
+    its rate. The tolerance on each grid is a quarter of the scheme's own
+    decay-length error, 0.25 (d_num/d - 1): it tells the root from the
+    continuum d and from the donor cell's root (5.6 % off at N080); the
+    table below prints each grid's difference beside its tolerance.
+  * CONVERGENCE of max|T - T_exact| over the grids run, by the convergence
+    rule of ../../pyrolysis/tools/conv_rule.py: the error
+    falls on every rung and the order on the finest pair lies in
+    [0.8 p, 1.2 p] for p = 2. FUSS_GATE_SELFTEST=1 empties the band.
+  * POINTWISE ERROR against the analytic profile. It mixes the interior order
+    with both boundary closures (the walls' own temperature crosses the wall
+    faces), so its predicted size is approximate: perturbing the
+    exponential by eps = d_num/d - 1 gives max|T - T_exact| ~= (Tw - Tinf) *
+    eps / e; the budget is 1.5 times that.
 
-    Its residual against the closed form falls at roughly Pe^1.4, not Pe^2.
-    Do not "fix" that: the prediction's own neglected term is the Runge-Kutta
-    fixed-point coupling at O(d*Pe^2), but the FIT carries slower-decaying
-    biases of its own -- the discrete unknown is a cell average rather than a
-    point value, and t_base below uses the continuum decay length where the
-    discrete one belongs. The tolerance is on the deviation, not on its order.
-  * POINTWISE ERROR against the analytic profile. This is the headline check,
-    and it is what a user would notice, but it mixes the interior order with
-    both boundary closures, so its predicted size is only approximate:
-    perturbing the exponential by eps = d_num/d - 1 gives
-    max|T - T_exact| ~= (Tw - Tinf) * eps / e.
-
-WHY FIRST ORDER AND NOT SECOND
-------------------------------
-An earlier exit criterion said "second-order spatial convergence". That was
-written before the remap existed. Donor-cell upwinding on the swept volume is
-first order by construction, and the free-stream case already shows the geometry itself is
-exact to round-off, so the order measured here is the remap's and nothing
-else's. Recovering second order needs a limited (MUSCL-type) reconstruction of
-the enthalpy on the swept face; that is deliberately NOT done in Phase 1,
-because a limiter interacts with the conservation statement the energy-conservation case pins down
-and belongs in its own change.
-
-The exact solution is compared as a CELL AVERAGE, not a centre point value.
-The difference is O(dx^2) -- second order -- and would otherwise appear as
-spurious curvature in a first-order convergence plot.
+The exact solution is compared as a CELL AVERAGE, not a centre point value
+(the difference is O(dx^2), the order measured here).
 """
 
 import math
@@ -64,12 +49,14 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "pyrolysis", "tools"))
 from generate import (ALPHA, DECAY, GRIDS, LX, TINF, TW, VEL,   # noqa: E402
-                      t_exact_cell_average)
+                      decay_root, t_exact_cell_average)
+import conv_rule as cr                                                    # noqa: E402
 
 # Acceptance thresholds.
-ORDER_LO, ORDER_HI = 0.85, 1.15   # first order, with room for the O(Pe^2) term
-DECAY_REL_TOL = 0.02              # measured vs closed-form discrete decay rate
+ORDER_P = 2                       # the remap's and the conduction's order in dx (dt = O(dx^2) at fixed vnn)
+DECAY_REL_FRAC = 0.25             # decay tolerance = this fraction of the scheme's own d_num/d - 1
 POINTWISE_SLACK = 1.5             # budget = SLACK * the perturbation estimate
 
 FIT_LO, FIT_HI = 1.0, 5.0         # fit window in units of the decay length
@@ -165,7 +152,7 @@ def analyse(nx):
 
     dx = LX / nx
     pe = VEL * dx / ALPHA
-    d_pred = DECAY * pe / math.log(1.0 + pe)
+    d_pred = decay_root(nx)
 
     return dict(nx=nx, dx=dx, pe=pe, linf=linf, l2=l2,
                 d_num=d_num, d_pred=d_pred, n_fit=n_fit,
@@ -193,69 +180,67 @@ def main():
 
     print("  DISCRETE DECAY LENGTH  -- isolates the interior scheme")
     print("  %-6s %-9s %-13s %-13s %-13s %s"
-          % ("N", "Pe", "d_measured", "d_predicted", "rel.diff", "pts"))
+          % ("N", "Pe", "d_measured", "d_predicted", "rel.diff", "tol"))
     decay_ok = True
     for r in res:
         rel = abs(r["d_num"] - r["d_pred"]) / r["d_pred"]
-        flag = "" if rel <= DECAY_REL_TOL else "   <-- OFF"
-        if rel > DECAY_REL_TOL:
+        tol = DECAY_REL_FRAC * (r["d_pred"] / DECAY - 1.0)
+        if cr.selftest():
+            tol = -1.0
+        flag = "" if rel <= tol else "   <-- OFF"
+        if rel > tol:
             decay_ok = False
-        print("  %-6d %-9.5f %-13.6e %-13.6e %-13.2e %d%s"
-              % (r["nx"], r["pe"], r["d_num"], r["d_pred"], rel, r["n_fit"], flag))
-    print("  prediction: d_num/d = Pe/ln(1+Pe), the exact root of the steady")
-    print("  three-term recurrence -- no fitted constant anywhere in it.")
+        print("  %-6d %-9.5f %-13.6e %-13.6e %-13.2e %.2e%s"
+              % (r["nx"], r["pe"], r["d_num"], r["d_pred"], rel, tol, flag))
+    print("  prediction: the decaying root of g_R g_D = 1 (van Leer remap, RK3")
+    print("  conduction) -- no fitted constant anywhere in it.")
     print()
 
     print("  POINTWISE ERROR vs the analytic profile (cell averages)")
     print("  %-6s %-12s %-12s %-8s %-12s %-10s %s"
           % ("N", "max|dT| K", "L2 K", "order", "budget K", "meas/pred", "at xi/d"))
-    order_ok = True
-    last_order = None
+    budget_ok = True
     for i, r in enumerate(res):
         eps = r["d_pred"] / DECAY - 1.0
         budget = POINTWISE_SLACK * (TW - TINF) * eps / math.e
         if i == 0:
             order_s = "  --  "
         else:
-            p = math.log(res[i - 1]["linf"] / r["linf"]) / math.log(2.0)
-            last_order = p
-            order_s = "%6.3f" % p
+            order_s = "%6.3f" % cr.order(res[i - 1]["linf"], r["linf"], res[i - 1]["nx"], r["nx"])
         within = "" if r["linf"] <= budget else "   <-- OVER"
         if r["linf"] > budget:
-            order_ok = False
+            budget_ok = False
         print("  %-6d %-12.4f %-12.4f %-8s %-12.4f %-10.3f %.2f%s"
               % (r["nx"], r["linf"], r["l2"], order_s, budget,
                  r["linf"] / (budget / POINTWISE_SLACK),
                  r["xi_max"] / DECAY, within))
     print("  budget = %.1f x (Tw-Tinf) * (d_num/d - 1) / e, the leading" % POINTWISE_SLACK)
     print("  perturbation of the exponential by the discrete decay length.")
-    print("  meas/pred is against the UNSLACKED estimate. Its residual falls as")
-    print("  O(Pe) -- the estimate drops O(eps^2) and both boundary closures.")
+    print("  meas/pred is against the UNSLACKED estimate.")
+    print()
+
+    order_ok, order_text = cr.check("(order) max|dT| [K]", [r["linf"] for r in res], [r["nx"] for r in res], ORDER_P)
+    print("  " + order_text)
     print()
 
     ok = True
     if not decay_ok:
-        print("  FAIL: the discrete decay length does not match the closed-form")
-        print("        prediction. The interior ALE/conduction balance is wrong.")
+        print("  FAIL: the discrete decay length does not match the predicted root")
+        print("        on every grid. The interior ALE/conduction balance is wrong.")
         ok = False
     else:
-        print("  PASS: discrete decay length matches Pe/ln(1+Pe) on every grid")
-
-    if last_order is None or not (ORDER_LO <= last_order <= ORDER_HI):
-        print("  FAIL: observed order %.3f is outside [%.2f, %.2f]."
-              % (last_order if last_order is not None else float("nan"),
-                 ORDER_LO, ORDER_HI))
-        print("        First order is EXPECTED here -- donor-cell upwinding on")
-        print("        the swept volume. A LOWER order means something else is")
-        print("        wrong; a higher one means this test is not measuring the")
-        print("        remap at all.")
-        ok = False
-    else:
-        print("  PASS: convergence order %.3f on the finest pair (first order,"
-              % last_order)
-        print("        as predicted for a donor-cell swept-volume flux)")
+        print("  PASS: discrete decay length matches the predicted root on every grid")
 
     if not order_ok:
+        print("  FAIL: the convergence rule (falls on every rung, order on the finest")
+        print("        pair in [%.1f, %.1f]) is not met. Second order is EXPECTED here"
+              % (cr.BAND_LO * ORDER_P, cr.BAND_HI * ORDER_P))
+        print("        (the van Leer reconstruction); an order near 1 is the donor cell's.")
+        ok = False
+    else:
+        print("  PASS: the convergence rule holds (second order)")
+
+    if not budget_ok:
         print("  FAIL: pointwise error exceeds the predicted budget")
         ok = False
     else:

@@ -34,7 +34,9 @@ Run `python3 verify.py [case_dir]` after the solve. It imports the constants and
 `OUTPUT/field.tec`, block after block in order of x, each shared node once. The decay-fit window 1 ≤ xi/d ≤ 5 spans
 blocks 1 and 2.
 
-- **Decay length.** The fitted decay length must match the closed form Pe/ln(1+Pe) to within 2 %.
+- **Decay length.** The fitted decay length must match the decaying root of the steady recurrence of the second-order
+  remap with RK3 (`../receding/generate.py` `decay_root`) to within a quarter of that root's own excess over the exact
+  decay length, d_num/d - 1. A first-order remap leaves the decay length of Pe/ln(1+Pe) and fails this check.
 - **Pointwise error.** The pointwise error against the exact cell averages must stay within 1.5 (Tw − Tinf)(d_num/d − 1)/e.
 - **Convergence order.** This needs the grid family and stays with `../receding/verify.py`.
 - **Seams.** Every 101 record pairs a face with its neighbour's. The four corner nodes of the two faces must be written
@@ -49,7 +51,7 @@ Conditions:
 | quantity | value |
 |---|---|
 | set-up block of the log | Blocks 4, Cells 320, Boundary faces 832, Connection 24, Viscous wall 168 |
-| `verify.py` | PASS, with the same numbers as unsplit N080. Decay length 1.058778e-02 m against 1.061273e-02 m predicted (rel. diff 2.35e-03, 32 fit points). max\|dT\| 21.0152 K (L2 9.1589 K) within the 33.8118 K budget. Seams: 288 coordinate pairs, 0 differ |
+| `verify.py` (its rule then: Pe/ln(1+Pe) within 2 %) | PASS, with the same numbers as unsplit N080. Decay length 1.058778e-02 m against 1.061273e-02 m predicted (rel. diff 2.35e-03, 32 fit points). max\|dT\| 21.0152 K (L2 9.1589 K) within the 33.8118 K budget. Seams: 288 coordinate pairs, 0 differ |
 | iterations, end time vs N080 | 7834 and 7834; SOLUTIONTIME identical (200.004058257940 s) |
 | T vs N080, cell by cell (`field.tec`) | max\|a−b\|/max\|a\| = 8.4e-16 (max\|a−b\| 1.0e-12 K; 168/320 cells string-equal) |
 | x, y, z vs N080, node by node (`field.tec`) | identical (840/840 node entries) |

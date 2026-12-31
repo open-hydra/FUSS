@@ -23,6 +23,15 @@ T(0) is that profile at the cell centres (it cuts the transient); 280 steps reac
                 each: the swept energy and stored gas follow the wall state (T_w, p_w) step by step
 
 Run from this directory; it rewrites the four case directories.
+
+    python3 generate.py --wave DIR
+
+writes the wave decks of the gate receding_wave into DIR (no committed deck): the same line at NX = 200, 400 and 800
+with its IC the exact travelling wave T_inf + 1000 exp(-(L - x)/delta_p) as cell averages (the steady state in
+the surface frame, exact at every time), 7 s, one field file at the end, the twins' Robin wall (a 306 face on a
+material without pyrolysis tables absorbs no q_rad): the wave's wall stays at T_inf + 1000 K = 1300 K, where
+hconv (T_edge - T_w) is front's q. Two twins per NX, pyro_N<NX> (front's [FUSS-Pyrolysis] type 1: the pyrolysis
+remap) and legacy_N<NX> (no [FUSS-Pyrolysis], a legacy properties.dat: the legacy remap).
 """
 import os
 import re
@@ -46,6 +55,7 @@ DT_IC = 1000.0                         # T_w* - T_inf = Q / (RHO_V CP SDOT)
 HCONV, TEDGE = 400.0, 2300.0           # the twins' Robin wall: (h T_edge + rho c sdot T_inf)/(h + rho c sdot) = 1300 K
 PW = 101325.0
 STEPS, STEPS_T2 = 280, 20
+WAVE_GRIDS, WAVE_T_END = (200, 400, 800), 7.0
 DEPTH = 5                              # test/pyrolysis/ablation/receding_front/<case> -> the repository root
 LINE306 = "     0.0, %s, none, %s"
 
@@ -60,7 +70,7 @@ INI = """; =====================================================================
 [FUSS-Parameters]
 newrun = true
 res-threshold = 1e-30
-time-threshold = 1e30
+time-threshold = %(t_end)s
 iter-threshold = %(steps)d
 
 [FUSS-Numerics]
@@ -76,7 +86,7 @@ law = nodeshift
 sdot-override = %(sdot)s
 
 [FUSS-IO]
-sol-diter     = 1
+sol-diter     = %(sol_diter)d
 sol-overwrite = %(overwrite)s
 sol-format    = tecplot ascii
 ini-diter     = 100000000
@@ -119,8 +129,8 @@ CASES = {
 }
 
 
-def nodes():
-    xs = [L * i / NX for i in range(NX + 1)]
+def nodes(nx=NX):
+    xs = [L * i / nx for i in range(nx + 1)]
     xs[0], xs[-1] = 0.0, L
     return xs
 
@@ -128,12 +138,20 @@ def nodes():
 def ic_profile(xs):
     """The continuum profile at the cell centres: T_inf + 1000 exp(-(L - x)/delta_p)."""
     import math
-    return [TINF + DT_IC * math.exp(-(L - 0.5 * (xs[i] + xs[i + 1])) / DELTA_P) for i in range(NX)]
+    return [TINF + DT_IC * math.exp(-(L - 0.5 * (xs[i] + xs[i + 1])) / DELTA_P) for i in range(len(xs) - 1)]
+
+
+def ic_wave(xs):
+    """The exact cell averages of the travelling wave T_inf + 1000 exp(-(x_s - x)/delta_p), the surface at x_s = L."""
+    import math
+    return [TINF + DT_IC * DELTA_P * (math.exp(-(L - xs[i + 1]) / DELTA_P) - math.exp(-(L - xs[i]) / DELTA_P))
+            / (xs[i + 1] - xs[i]) for i in range(len(xs) - 1)]
 
 
 def write_ic_profile(path, xs, temps):
     """mc.write_ic with a T per cell (the same T on every j line)."""
     ni, nj, nk = len(xs), mc.NY + 1, mc.NK + 1
+    nx = ni - 1
     lines = [' VARIABLES ="x" "y" "z" T matID',
              " ZONE  T = B1-SP, I=%d, J=%d, K=%d, DATAPACKING=BLOCK, VARLOCATION=([1-3]=NODAL,[4-5]=CELLCENTERED),"
              " SOLUTIONTIME=0.000000000000000E+000, STRANDID = 0" % (ni, nj, nk)]
@@ -146,9 +164,9 @@ def write_ic_profile(path, xs, temps):
                     lines.append(mc.fmt((xs[i], ys[j], zs[k])[axis]))
     for k in range(mc.NK):
         for j in range(mc.NY):
-            for i in range(NX):
+            for i in range(nx):
                 lines.append(mc.fmt(temps[i]))
-    lines += [mc.fmt(1.0)] * (NX * mc.NY * mc.NK)
+    lines += [mc.fmt(1.0)] * (nx * mc.NY * mc.NK)
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
 
@@ -196,8 +214,8 @@ def set_optics(path, eps, ab):
         fh.write("".join(out))
 
 
-def build(name, cfg, xs, temps):
-    case = os.path.join(HERE, name)
+def build(name, cfg, xs, temps, case=None):
+    case = case or os.path.join(HERE, name)
     if os.path.isdir(case):
         shutil.rmtree(case)
     os.makedirs(os.path.join(case, "INPUT"))
@@ -219,7 +237,8 @@ def build(name, cfg, xs, temps):
     env = "env_front.dat"
     mc.write_env_file(os.path.join(inp, env), [(0.0, PW, 0.0, 0.0, qrad, 0.0, hconv, tedge if hconv > 0 else TINF),
                                                (1.0e6, PW, 0.0, 0.0, qrad, 0.0, hconv, tedge if hconv > 0 else TINF)])
-    nrec = mc.write_bc(os.path.join(inp, "bc.txt"), NX, (301, mc.VAL_FMT % 0.0), (306, LINE306 % (repr(TINF), env)))
+    nrec = mc.write_bc(os.path.join(inp, "bc.txt"), len(xs) - 1, (301, mc.VAL_FMT % 0.0),
+                       (306, LINE306 % (repr(TINF), env)))
     with open(os.path.join(inp, "phase.txt"), "w") as fh:
         fh.write("solid phase\nTACOT 1\n")
     mc.write_properties_dat(os.path.join(inp, "properties.dat"), "TACOT", virgin, RHO_V)
@@ -228,12 +247,35 @@ def build(name, cfg, xs, temps):
             os.remove(os.path.join(inp, f))
     with open(os.path.join(case, "input.ini"), "w") as fh:
         fh.write(INI % dict(title=cfg["title"], body="\n".join(";  " + s for s in cfg["body"].split("\n")),
-                            steps=cfg["steps"], pyro=cfg["pyro"], sdot=repr(SDOT), overwrite=cfg["overwrite"]))
+                            steps=cfg["steps"], pyro=cfg["pyro"], sdot=repr(SDOT), overwrite=cfg["overwrite"],
+                            t_end=cfg.get("t_end", "1e30"), sol_diter=cfg.get("sol_diter", 1)))
     mc.write_fuss_sh(os.path.join(case, "FUSS.sh"), mc.DONOR_FUSS_SH, DEPTH)
     return nrec, nfrozen
 
 
+def wave(out):
+    """The wave decks of the gate receding_wave: out/pyro_N<NX> and out/legacy_N<NX> for NX in WAVE_GRIDS."""
+    for nx in WAVE_GRIDS:
+        xs = nodes(nx)
+        temps = ic_wave(xs)
+        for twin, pyro in (("pyro", PYRO1), ("legacy", "")):
+            cfg = dict(title="Receding front, the exact travelling wave, %d cells, %s remap" % (nx, twin),
+                       body=("front's line at %d cells, its IC the exact wave's cell averages; 7 s, one field\n"
+                             "file at the end (receding_front/generate.py --wave)." % nx),
+                       env=(HCONV, TEDGE, 0.0), pyro=pyro, steps=100000000, overwrite="true",
+                       t_end=repr(WAVE_T_END), sol_diter=100000000)
+            nrec, _ = build(twin, cfg, xs, temps, os.path.join(out, "%s_N%d" % (twin, nx)))
+            print("wave %s_N%d: %d bc records, %d cells, surface cell T(0) %.6f K" % (twin, nx, nrec, nx * mc.NY,
+                                                                                     temps[-1]))
+
+
 def main():
+    if sys.argv[1:2] == ["--wave"] and len(sys.argv) == 3:
+        wave(os.path.abspath(sys.argv[2]))
+        return
+    if len(sys.argv) != 1:
+        sys.exit("usage: generate.py            (the four committed decks)\n"
+                 "       generate.py --wave DIR  (the wave decks)")
     xs = nodes()
     temps = ic_profile(xs)
     for name, cfg in CASES.items():

@@ -93,6 +93,34 @@ def t_exact_cell_average(xa, xb):
     return TINF + (TW - TINF) * (integ / (xb - xa) - e_l) / (1.0 - e_l)
 
 
+def decay_root(nx, vnn=VNN):
+    """The discrete decay length of the second-order remap on grid nx: the decaying root lam of g_R g_D = 1 (verify.py's
+    docstring; van Leer reconstruction on the swept slab, RK3 conduction), d_num = -dx / ln(lam), with FUSS's step
+    dt = vnn / (alpha (1/dx^2 + 1/dy^2)) of this 2Dplane slab. The first-order donor cell (phi = 0, no RK
+    coupling) gives Pe/ln(1+Pe)."""
+    dx = LX / nx
+    dy = HY / NY
+    dt = vnn / (ALPHA * (1.0 / dx ** 2 + 1.0 / dy ** 2))
+    c = VEL * dt / dx
+    s = ALPHA * dt / dx ** 2
+
+    def g(lam):
+        f = lam - 0.5 * (1.0 - c) * (2.0 * lam / (1.0 + lam)) * (lam - 1.0)
+        z = s * (lam - 2.0 + 1.0 / lam)
+        return (1.0 + c * (1.0 - 1.0 / lam) * f) * (1.0 + z + z * z / 2.0 + z ** 3 / 6.0) - 1.0
+
+    lo, hi = 0.05, 1.0 - 1e-9          # bracket the decaying root (g(lo) and g(hi) differ in sign)
+    glo = g(lo)
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        gm = g(mid)
+        if (gm > 0) == (glo > 0):
+            lo, glo = mid, gm
+        else:
+            hi = mid
+    return -dx / math.log(0.5 * (lo + hi))
+
+
 def fmt(v):
     return " %.15E" % v
 
