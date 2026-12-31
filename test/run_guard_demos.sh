@@ -1115,7 +1115,9 @@ open("INPUT/properties.dat", "w").write("\n".join(p[:3] + ["I=%d, F=POINT" % cut
 bc = open("INPUT/bc.txt").read()
 assert "1.273150E+03" in bc
 open("INPUT/bc.txt", "w").write(bc.replace("1.273150E+03", "1.900000E+03"))'
-[ "$NMPI" -gt 0 ] || demo_on "$BASE" t_outside_table 1 "outside the properties table" "PY:$T_CUT"
+# the text is the stop's own (Check_And_Fix_State: "T = ... K, outside the properties table [Tmin, Tmax) K"); the notice
+# of the hot wall outside the table, printed first in this run, and the stop line hold the words but not "table ["
+[ "$NMPI" -gt 0 ] || demo_on "$BASE" t_outside_table 1 "K, outside the properties table [" "PY:$T_CUT"
 
 echo
 [ "$NMPI" -gt 1 ] && echo "$nmpi_ref demo(s) refused as a whole by an MPI guard, code 1"

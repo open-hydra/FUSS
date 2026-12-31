@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 68 names in the order
+#               case proves; CASES (-h prints it) holds the 69 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -138,6 +138,9 @@
 #                                wave of receding_front's line (N200..N800, both remaps), a linear
 #                                profile on a prescribed deforming line, and the self-convergence
 #                                across a 101 seam that sweeps (N16..N64, type 2).
+#                 remap_wall_outside -- the conduction remap at a swept wall whose temperature the
+#                                properties table cannot evaluate (a deck written into the work folder):
+#                                one NOTICE, the field uniform to round-off.
 #                 bench_dt_ladder_be -- the backward-Euler legs of the pressure step's time ladders: the
 #                                linear transient (pressure_transient N320, D/alpha 40960, dp 1 Pa), the
 #                                kinetic slab's source label, its conductance lag; vnn 0.25 .. 0.03125
@@ -300,7 +303,7 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        ablation_nodeshift_inert ablation_remap_uniform ablation_atc22 ablation_atc23 ablation_coupled307
        ablation_smoothing ablation_receding_front
        periodic_motion periodic_receding periodic_darcy periodic_shared_face
-       receding_wave linear_deform seam_order
+       receding_wave linear_deform seam_order remap_wall_outside
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
        darcy_trbdf2_moving_eta darcy_trbdf2_step_jump periodic_darcy_trbdf2
@@ -2107,6 +2110,27 @@ gate_linear_deform () {
   fi
   KEYNUM="$KEYNUM; red control $(awk '$1 ~ /^[0-9]+$/ && NF == 3 {print $2}' "$red/verify.log") K (fails, as it must)"
   return 0
+}
+
+# remap_wall_outside: the conduction remap at a swept wall whose temperature the properties table cannot evaluate
+# (test/moving-mesh/remap_wall_outside/generate.py: a uniform 1000 K line of 20 x 2 cells translating at 5 mm/s, a
+# 302 wall at 2000 K, the table's last row, on the face that sweeps; the cells at the wall conduct no heat, so only
+# the remap can change the field). Its face carries the cell's own temperature and says so once: exit 0, one NOTICE
+# line, no ERROR line, the field uniform to verify.py's round-off budget. The proven-red hook puts the wall inside
+# the table (1999.5 K): no NOTICE, and the wall cells move by about 100 K
+gate_remap_wall_outside () {
+  local src="$ROOT/test/moving-mesh/remap_wall_outside" dest="$WORK/remap_wall_outside" rc rv n tw=2000.0
+  [ "$SELFTEST" = "1" ] && tw=1999.5
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  python3 "$src/generate.py" "$dest/gen" "$tw" > "$dest/gen.log" 2>&1 \
+    || { KEYNUM="generate.py failed (see $dest/gen.log)"; return 1; }
+  stage "$dest/gen" "$dest/run"
+  solve "$dest/run" "$NTHREADS"; rc=$?
+  n=$(grep -c '^ \[NOTICE\] conduction remap: the wall of bc.txt record' "$dest/run/run.log")
+  python3 "$src/verify.py" "$dest/run" > "$dest/verify.log" 2>&1; rv=$?
+  KEYNUM="exit $rc, $n NOTICE line(s) of the wall outside the table (1 expected); max |T - 1000 K| $(awk '$1 == "deviation" {print $2, "K (<=", $3 ")"}' "$dest/verify.log")"
+  [ "$rc" -eq 0 ] && [ "$n" -eq 1 ] && ! grep -q '\[ERROR\]' "$dest/run/run.log" && [ "$rv" -eq 0 ]
 }
 
 # seam_order: the order of the pyrolysis remap across a 101 seam that sweeps a volume (seam_order/generate.py: two

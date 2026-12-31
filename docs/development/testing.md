@@ -38,7 +38,7 @@ folder.
 | `verification/convergence-order` | Observed order of accuracy on non-smooth meshes; FAS against single grid | `run.sh` |
 | `mesh-checks` | Set-up checks: thin blocks, wedges, folded cells, turned ghost layers | `run.sh`, `thin-blocks.sh` |
 | `input-io` | Input errors, runtime input, restart, decomposition maps | scripts |
-| `unit/*` | Cell volume, rounding order, table reader, the step a coupler drives stage by stage (each path in its own process, against `Explicit_Step`: `SharedStep` on the oscillating rod, `SharedStepFeatures` with pyrolysis and the ablating walls, `SharedStepRetry` a stage evaluated again before its update, `SharedStepRed` its failing cases, the order of the calls and the stage index, `SharedStepMPI` on 2 ranks), the geometry the mesh library keeps after the set-up, the sizes of the memory model's types against the compiler's, the count of an MPI message, the rows of the boundary tables a rank keeps after the partition and the stop of a rank that finds one missing (`OwnRowsLostMPI`, `OwnTableRowsLostMPI` on 3 ranks, one of them finding it: every rank stops), the exchange of entry values with a selection of receiving blocks (`EntryValuesMPI` on 3 ranks) | unit programs |
+| `unit/*` | Cell volume, rounding order, table reader, the step a coupler drives stage by stage (each path in its own process, against `Explicit_Step`: `SharedStep` on the oscillating rod, `SharedStepFeatures` with pyrolysis and the ablating walls, `SharedStepRetry` a stage evaluated again before its update, `SharedStepRed` its failing cases, the order of the calls and the stage index, `SharedStepMPI` on 2 ranks), the geometry the mesh library keeps after the set-up, the sizes of the memory model's types against the compiler's, the count of an MPI message, the rows of the boundary tables a rank keeps after the partition and the stop of a rank that finds one missing (`OwnRowsLostMPI`, `OwnTableRowsLostMPI` on 3 ranks, one of them finding it: every rank stops), the exchange of entry values with a selection of receiving blocks (`EntryValuesMPI` on 3 ranks), the columns of the per-face work arrays (one per wall or shared face) and their face maps (one per block face with a record) | unit programs |
 | `pyrolysis/kinetics_isothermal`, `adiabatic0d`, `heated0d`, `conduction` | Pyrolysis of a charring solid on a static mesh: the closed-form kinetics propagator, the 0-D decomposition ODE (adiabatic and volumetrically heated), pure conduction on the graded mesh with the kinetics stripped | `verify.py` |
 | `pyrolysis/energy_audit` | Discrete energy and solid-mass balances of the pyrolysis update, closed to round-off; the independent state sum and a vnn refinement | `verify.py` |
 | `pyrolysis/ATC1`, `ATC2-chemistryOff` | Ablation Test Cases 1 and 2 (chemistry off) on the TACOT tables, against local PATO runs | `verify.py`, `ref/` |
@@ -62,14 +62,14 @@ data in `SOLUTION/`, from which `plot.py` draws the figures of the [V&V pages](.
 `build/test/runs/`, with one thread, so the source tree is never written.
 
 ```bash
-ctest --test-dir build -L fast                        # 38 tests (39 with TecIO), about a minute
-ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 59 tests
+ctest --test-dir build -L fast                        # 39 tests (40 with TecIO), about a minute
+ctest --test-dir build -LE "needs-mpi|verification"   # what the pull-request check runs: 60 tests
 ctest --test-dir build -L verification                # ConvergenceOrder and MultigridSolution, and the gates
 ctest --test-dir build -LE gate -j 4                  # everything but the gates, a few minutes
 ctest --test-dir build -R Qvol -V                     # one test, with its output
 ```
 
-A build without MPI and TecIO registers the 59 tests of the pull-request check (38 `fast`,
+A build without MPI and TecIO registers the 60 tests of the pull-request check (39 `fast`,
 17 `validation`, 15 `smoke`, `SharedStepFeatures`, `SharedStepRed` and `SharedStepRetry`; a test can carry several labels), the 2 full verification cases and
 the [gate scripts](#gate-scripts) (`ctest --test-dir build -N -L gate` lists them).
 

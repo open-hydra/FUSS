@@ -242,6 +242,16 @@ set_tests_properties(OwnTableRowsLost PROPERTIES LABELS "fast;implementation;uni
                      PASS_REGULAR_EXPRESSION "STOP: keep_own_rows: a wall or a connection of this rank has no row"
                      FAIL_REGULAR_EXPRESSION "OwnRows: FAIL")
 
+# The columns of the remaps' per-face work arrays (RemapColumns): one per wall face of the rank, then one per shared
+# face, none for any other record; the wall temperatures hold the wall columns only; the face maps, one per block face
+# that holds a record; the conduction remap's test of a wall temperature against the properties table ([Tmin, Tmax),
+# false for a NaN)
+add_fortran_executable(remap_columns_check unit/remap_columns_check.f90)
+add_test(NAME RemapColumns COMMAND remap_columns_check)
+set_tests_properties(RemapColumns PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "RemapColumns: PASS"
+                     FAIL_REGULAR_EXPRESSION "RemapColumns: FAIL")
+
 # The exchange of entry values with a selection of receiving blocks (EntryValues): on three ranks the entries of the
 # selected blocks travel, in pairs per rank pair, a rank pair with none posts nothing, the others keep their values,
 # and a send entry gives its source face and receiving block (EntryValuesMPI, in the MPI tier); on one process nothing
@@ -407,6 +417,7 @@ set(_PHYSICS_GATES
   PeriodicMotion:periodic_motion:300 PeriodicReceding:periodic_receding:300 PeriodicDarcy:periodic_darcy:300
   PeriodicSharedFace:periodic_shared_face:300
   RecedingWave:receding_wave:400 LinearDeform:linear_deform:300 SeamOrder:seam_order:900
+  RemapWallOutside:remap_wall_outside:300
   BenchDtLadderT1:bench_dt_ladder_t1:300 BenchDtLadderT2:bench_dt_ladder_t2:300 BenchDtLadderT3:bench_dt_ladder_t3:300
   DarcyTrbdf2Fallback:darcy_trbdf2_fallback:900 DarcyTrbdf2Groups:darcy_trbdf2_groups:300
   BenchBaumAtreyaTrbdf2:bench_baum_atreya_trbdf2:300 DarcyMassBalance1dTrbdf2:darcy_mass_balance_1d_trbdf2:300
