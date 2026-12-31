@@ -20,7 +20,7 @@ make_case.py test/pyrolysis/ablation/ATC22 --kind atc2x306 --case 2.2 --tables t
 | char | consumed at the table's rate: the surface recedes 11.886 mm by 120 s |
 | output | a field file every 0.1 s (FUSS samples T, the fronts and the recession from them; no index probes) |
 
-Runtime about 10 min at `-p 1` (577 s on pcprop9, 2026-11-26); `.slow`.
+Runtime about 10 min at `-p 1` (577 s on a lab workstation, 2026-11-26); `.slow`.
 
 ## The oracle (`ref/`, see `ref/README.md`)
 

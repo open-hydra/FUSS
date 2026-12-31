@@ -40,8 +40,8 @@ converges to 1.7e-9 K):
 - the spatial non-uniformity of each run below its round-off bound (`N_steps x 3 x eps x max T`;
   measured 0).
 
-Reported, not gated: the exact type-2 minus type-1 difference (-3.914 K), and the type-1 run with
-PATO's table `hbar` instead of the case's own (-0.150 K).
+Reported, not gated: the exact type-2 minus type-1 difference (-3.914 K), and, with `PATO_DIR` set to a
+PATO installation, the type-1 run with PATO's table `hbar` instead of the case's own (-0.150 K).
 
 ## Run
 

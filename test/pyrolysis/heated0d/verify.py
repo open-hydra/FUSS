@@ -14,7 +14,7 @@ self-difference at dt 1e-4 s vs 5e-5 s is 1.7e-9 K, the RHS jumps at each of the
       [1.6, 2.4] (p = 2, tools/conv_rule.py)
   (c) the spatial non-uniformity of T and chi below the round-off bound of the run (N_steps x 3 x eps x max T)
   Reported, not gated: type2 - type1 (exact, -3.9 K at the end) and type1 with PATO's table hbar minus type1
-  (the data difference, -0.15 K) when PATO's TACOT tables are on this machine.
+  (the data difference, -0.15 K) when PATO_DIR names a PATO installation.
 
 Under gas-closure = type2 (test/pyrolysis/darcy/heated0d_type2: both 301 faces open at
 p-wall, K = 1e-7 m2, so that the pressure excursion stays at most 0.503 Pa and the fixed-p oracle applies) the

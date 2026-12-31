@@ -6,7 +6,7 @@ The file starts with the two header lines `FUSS_Lib_Bprime` reads: `// kind: equ
 The `atc2x306` cases copy it into their `INPUT/` through `test/pyrolysis/tools/make_case.py --bprime`; this file is the default.
 md5 `f38e9a36e0cfe94643d1304490e3a9f2`.
 
-## How it was made (2026-10-13, sprop2, PATO 3.1 / OpenFOAM 7, PATO's mutation++)
+## How it was made (2026-10-13, PATO 3.1 / OpenFOAM 7, PATO's mutation++)
 
 ```bash
 set +u; source /opt/anaconda3/etc/profile.d/conda.sh && conda activate pato

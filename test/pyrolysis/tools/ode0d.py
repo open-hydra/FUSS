@@ -31,7 +31,8 @@ CLI:  ode0d.py <case_dir> [--variant type1|type2|type1-tablehbar] [--dt 2e-4]  p
 import math, os, re, sys
 
 R_UNIV = 8.314471469
-PATO_TACOT = "/data10/passarani/.conda/envs/pato/src/volume_pato/pato-3.1/data/Materials/Composites/TACOT"
+PATO_TACOT = (os.path.join(os.environ["PATO_DIR"], "data", "Materials", "Composites", "TACOT")
+              if os.environ.get("PATO_DIR") else None)   # PATO_DIR: the PATO installation (type1-tablehbar)
 
 
 def read_tec(path):
@@ -225,6 +226,9 @@ class Case(object):
         """RK4 from (T0, chi = 0), steps of at most dt on one table segment and one on/off state of every reaction
         (module docstring), landing exactly on every t_eval instant; returns (T, chi) lists there. t_end is kept
         for the callers; the last t_eval instant ends the integration. self.nevents counts the shortened steps."""
+        if variant == "type1-tablehbar" and self.pTv is None:
+            raise SystemExit("ode0d: type1-tablehbar reads PATO's TACOT tables: set PATO_DIR to a PATO "
+                             "installation that holds data/Materials/Composites/TACOT")
         y = [self.T0] + [0.0] * self.nsub
         t = 0.0
         want = sorted(t_eval)

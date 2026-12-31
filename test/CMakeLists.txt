@@ -447,7 +447,7 @@ function(fuss_add_gate NAME TIMEOUT LABELS)
     "PYTHONDONTWRITEBYTECODE=1;FUSS_GATE_PRESET=${_FUSS_PRESET};FUSS_GATE_P8_THREADS=${FUSS_GATE_THREADS};FUSS_GATE_XTHREADS=${FUSS_GATE_THREADS}")
 endfunction()
 
-# Physics gates: `run_physics_gates.sh -c <gate>` per gate, 1 thread. TIMEOUT >= 5 x the walls of 2026-11-26 (pcprop9,
+# Physics gates: `run_physics_gates.sh -c <gate>` per gate, 1 thread. TIMEOUT >= 5 x the walls of 2026-11-26 (a lab workstation,
 # 1 thread, work folders on a local disk: the hand runs and this registration's first ctest run; ATC 2.2 and 2.3 on 200
 # cells: 577 s and 1288 s solver walls; pyrolysis with its 0-D and conduction ladder rungs: 109 s), at least 300 s.
 # DarcyTrbdf2Fallback 900 s: nine solver runs of the kinetic slab (the pressure-drop deck checked, then it and the
@@ -513,8 +513,8 @@ set_tests_properties(Gate_Pyrolysis PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
 set_tests_properties(Gate_DarcyTrbdf2Fallback PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
 
 # The other gate scripts, 1 thread; TIMEOUT as above (local-disk walls of 2026-11-26: restart 27 s, guard demos 16 s,
-# determinism 21 s; the MPI gates on sprop2, 2026-11-27, alone and beside other tests: Gate_MPI 161-173 s, Gate_RestartMPI
-# 1.9-2.5 s, Gate_GuardDemosMPI 110-138 s (67 s on pcprop9), Gate_RuntimeIniMPI 6.5-7.5 s). Gate_GuardDemosMPI 1300 s:
+# determinism 21 s; the MPI gates on the build server, 2026-11-27, alone and beside other tests: Gate_MPI 161-173 s, Gate_RestartMPI
+# 1.9-2.5 s, Gate_GuardDemosMPI 110-138 s (67 s on a lab workstation), Gate_RuntimeIniMPI 6.5-7.5 s). Gate_GuardDemosMPI 1300 s:
 # 5 x its walls of 2026-12-30 with the default writer, which it keeps and which since ORION 2.3 syncs every output
 # file (alone 174.8 s; one at a time beside other tests 248.35 s), rounded up to the next 100 s. Gate_MPI 1500 s, also
 # on the default writer: 5 x the larger of two walls of 2026-12-30 alone (work folders on a local disk: 293.5 s and

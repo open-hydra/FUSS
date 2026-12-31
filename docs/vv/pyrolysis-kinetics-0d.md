@@ -129,8 +129,8 @@ $[1.6, 2.4]$ the check allows for it (shaded).
 ![Error ladders of the four 0-D cases](images/pyrolysis-kinetics-0d-order.svg)
 
 Reported but not gated: the exact type-2 minus type-1 shift (adiabatic: $0.0696$ K; heated: $-3.914$ K
-at the end) is what each type-2 run must reproduce, and (for `heated0d`, when PATO's own TACOT tables
-are present) the shift from using PATO's table enthalpy instead of the case's own ($-0.150$ K).
+at the end) is what each type-2 run must reproduce, and (for `heated0d`, when the variable `PATO_DIR`
+names a PATO installation) the shift from using PATO's table enthalpy instead of the case's own ($-0.150$ K).
 
 ## Pass criteria
 

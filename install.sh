@@ -76,7 +76,7 @@ function write_presets() {
   # The mpi preset: a second tree, build-mpi/, with its own executable
   # bin/FUSS-mpi. gfortran + Intel MPI with the compiler wrapper bypassed: Intel's mpif90
   # maps gfortran 12 to no module directory and `use mpi` reads the ifx mpi.mod; the gfortran
-  # 11.1 modules load under gfortran 12 (measured 2026-10-06 and 2026-10-15 on sprop2; FUSS
+  # 11.1 modules load under gfortran 12 (measured 2026-10-06 and 2026-10-15; FUSS
   # needs `use mpi` only: include/ itself holds the ifx modules, never on the path). Written
   # only with gfortran and an Intel MPI ($I_MPI_ROOT) that ships them.
   MPI_PRESET=""

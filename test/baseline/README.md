@@ -146,7 +146,7 @@ every case here starts from its initial condition.
 
 - **2026-10-15 (latent defects): three result-moving changes, each in its own commit; one case added. 1775 rows.**
   - **How measured:** every commit's tree regressed on its own snapshot (`git archive` + the submodules, a fresh preset
-    build, `run_regression.sh -B -p 1`) on sprop2 (gfortran 12.2.1), and the rows compared commit to commit.
+    build, `run_regression.sh -B -p 1`) on the build server (gfortran 12.2.1), and the rows compared commit to commit.
     The final tree `356b190` gives this manifest (binary
     `55bb8081` in its snapshot).
   - **Inert, 0 rows:** `3a39ca0` (refusals, error stop 3 in the radiation walls, the multigrid restart time, the probe
@@ -169,7 +169,7 @@ every case here starts from its initial condition.
 - **2026-10-17 (the mpi build tree; MPI keeps the exit codes): 0 rows moved, one case added.
   1779 rows.**
   - **How measured:** a snapshot of `3495928` without the not-yet-committed split cases that follow, then a fresh preset
-    build and `run_regression.sh -B -p 1` on sprop2 (gfortran 12.2.1). All 1775 pre-existing rows are byte-identical.
+    build and `run_regression.sh -B -p 1` on the build server (gfortran 12.2.1). All 1775 pre-existing rows are byte-identical.
   - **Added, 4 rows:** `test/numerics-features/conjugate_two_layer_fixed` (`3495928`): conjugate_two_layer for a fixed
     5000 iterations, the 1-vs-2-ranks gate's case.
   - The mpi preset's `bin/FUSS-mpi` at one rank reproduces the 1775 pre-existing rows too (`run_regression.sh -m 1
@@ -178,7 +178,7 @@ every case here starts from its initial condition.
 - **2026-10-17 (a moving mesh under MPI): 8 rows moved, each attributed to `dec4a44`; 9 added. 1788
   rows.**
   - **How measured:** `git archive 8afd640` plus the submodules, a fresh preset build and `run_regression.sh -B -p 1`
-    on sprop2 (gfortran 12.2.1). 1771 rows are byte-identical.
+    on the build server (gfortran 12.2.1). 1771 rows are byte-identical.
   - **`dec4a44`, the wall output follows a moving mesh: 8 rows.** These are the wall*.tec of the 8 moving cases with a
     wall output: moving-mesh/{conjugate_receding, conjugate_receding_t2, freestream, receding/N040, receding/N080}
     and pyrolysis/ablation/{demo_base, demo_base_2blk, remap_uniform}. Their wall patches carried the setup surface.
@@ -189,7 +189,7 @@ every case here starts from its initial condition.
   - **Added, 9 rows:** `moving-mesh/{freestream_4blk, conservation_4blk, receding_4blk}` (`8afd640`).
 - **2026-10-17, upstream `chimera-mpi` (`f760829`) merged (`a46d632`, `6a6d2c4`): 809 rows moved, every one attributed to
   upstream `a24b17c`'s default `diffusive-metric = inverse-mean`; 4 added. 1792 rows.**
-  - **How measured:** a fresh preset build of `6a6d2c4` and `run_regression.sh -B -p 1` on sprop2 (gfortran 12.2.1); the
+  - **How measured:** a fresh preset build of `6a6d2c4` and `run_regression.sh -B -p 1` on the build server (gfortran 12.2.1); the
     rows other than the added case equal the manifest of the merge battery (another fresh build) byte for byte, and an
     independent fresh build of this commit's tree reproduces the manifest (`-k`: IDENTICAL).
   - **`a24b17c`, the interior face metric `[½(A_L + A_R)]^-T` by default: 809 rows of 40 cases.** The merged tree with only
@@ -204,13 +204,13 @@ every case here starts from its initial condition.
   - No reference outside the manifest is re-recorded; the physics gates moved inside their bounds (ATC 2.x by at most
     0.06 K; `graded100` against the exact series 1.101 -> 1.139 K, tolerance 1.3).
 - **2026-10-21 (the receding-front exact case, `receding_front`): 0 rows moved, 62 added. 1854 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `3d49a432`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `3d49a432`) on the build server (gfortran 12.2.1),
     on the tree of this case's commit. All 1792 rows of the previous record are byte-identical: this commit adds
     cases and gate scripts, no Fortran.
   - **Added, 62 rows:** `test/pyrolysis/ablation/receding_front/front` (6), `twin_pyro` (6), `twin_legacy` (5), `t2` (45).
 - **2026-10-23 (the legacy remap sweeps the wall state at a receding 306 face): 21 rows moved, every one
   attributed to `9c9194f`; none added. 1854 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `f722fe6f`) on sprop2 (gfortran 12.2.1), on
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `f722fe6f`) on the build server (gfortran 12.2.1), on
     a snapshot of the tree of `3d69314`. 1833 rows are byte-identical; the whole manifest equals that of a `-k` run on the
     worktree's build of the same source (binary `d010cfa8`: another path, another md5).
   - **`9c9194f`, `co_H(matID, Tw_prev)` swept through a receding 306 face on the legacy path: 21 rows, the 4 cases of the
@@ -223,7 +223,7 @@ every case here starts from its initial condition.
     alone, binary `2af22acf`) reproduces all 21 rows of the previous record.
 - **2026-10-25 (pyrolysis, Darcy and the ablating wall on N ranks): 17 rows moved, every one
   attributed to `567e25d`; 106 added. 1960 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `a98bd334`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `a98bd334`) on the build server (gfortran 12.2.1),
     on a snapshot of the tree of `e2741ab` (`src/`, `test/`, `cmake/` and `CMakeLists.txt` equal to the commit). The other
     1837 rows of the previous record are byte-identical. The `-B` manifest of `8b35c0c` (binary `c2491274`) is this one
     without `run307_4blk`'s 28 rows, and that of the earlier tip `2d6d417` equals `8b35c0c`'s: the later commits move no row.
@@ -241,7 +241,7 @@ every case here starts from its initial condition.
   - The mpi preset's binary at one rank (`-m 1 -k`) gives the same manifest.
 - **2026-11-17 (upstream `eed47c7`, the fixes of 2026-10-09, merged by `ce4eca9`): 954 rows moved, every
   one attributed by a variant that returns it to bytes; 31 added. 1991 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `7d240453`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `7d240453`) on the build server (gfortran 12.2.1),
     on a snapshot of `bc7b5b4`, compared by value with the previous record (`471c397`, 1960 rows,
     unchanged through `63c6491`). The gate battery's `-k` run (binary `a5775496`), the mpi preset's binary at one rank
     (`-m 1 -k`, `e15e8842`) and a `-k` run on a snapshot of this commit's tree (`46addca1`) give the same manifest.
@@ -258,7 +258,7 @@ every case here starts from its initial condition.
 
 - **2026-11-18 (upstream `494ebb1`: `0f3a19f` wall kernel and ghosts, the stage clock, `293c87e`/`9054521`
   probes, `10e580d` decks, ORION `5a1234c`; merged by `a6b7a12`): 1991 rows of the previous record compared, 4 added. 1995 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `238894c0`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `238894c0`) on the build server (gfortran 12.2.1),
     on a snapshot of `9b35f70`, compared by value with the previous record (`0031835`, 1991 rows). The
     gate battery's `-k` run (binary `014f3a42`) and the mpi preset's binary at one rank (`-m 1 -k`, `1ab823eb`) give the
     same manifest. Physics gates 34/34. Classes: the floor pairs and variants of the record.
@@ -283,7 +283,7 @@ every case here starts from its initial condition.
 - **2026-11-18 (upstream `237c9c2`: FAS V/W cycles, `2f714fb` the face-conductivity step, `9901941` series
   conductivity at a material jump inside a block, `3447dd9` IRS on by `irs-beta` alone, `47ca2da` `co_T` bisection;
   merged by `7b57c40`, decks stripped of `irs` by `dc6d54c`): 1995 rows of the previous record compared, 28 added. 2023 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `9c29e295`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `9c29e295`) on the build server (gfortran 12.2.1),
     on a snapshot of `d03b417`, compared by value with the previous record (`cdaf972`, 1995 rows). The
     gate battery's `-k` run (binary `a2ee9091`) and the mpi preset's binary at one rank (`-m 1 -k`, `db31a9ee`) give the
     same manifest. Physics gates 34/34; upstream's CTest 25/25 serial and 5/5 `needs-mpi`; the uninitialised-read sweep
@@ -310,7 +310,7 @@ every case here starts from its initial condition.
 - **2026-11-18 (upstream `1970d39`: FiNeR's five libraries as FUSS submodules `lib/third_party/<dep>`, ORION
   `a978930` with `6698316` 17 significant digits and `ee21aa3` the signed SOLUTIONTIME and strands, `8caf319` the steady
   restart reads `-N`; merged by `5627503`): 2023 rows of the previous record compared, none added. 2023 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `126c10ed`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `126c10ed`) on the build server (gfortran 12.2.1),
     on a snapshot of `8e8e873` (`01d06dc` adds only two test tools of the ATC2x physics gates, which no `FUSS.sh` or
     `run_regression.sh` path reads), compared with the previous record (`79ac378`, 2023 rows) by value and
     `predict15.py`. The gate battery's `-k` run (`bfd1b9d4`) and the mpi preset's binary at one rank (`-m 1 -k`,
@@ -332,7 +332,7 @@ every case here starts from its initial condition.
 - **2026-11-19 (upstream `66c8091`: input checks and `ini-error`, every stop with exit code 1, the restart
   counters in every solution file, the solution due at the last iteration, decomposition-map; merged by `f964d8d`): 2023
   rows of the previous record compared, 6 added. 2029 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `95b1c12b`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `95b1c12b`) on the build server (gfortran 12.2.1),
     on a snapshot of `bc1d395` (`ae75390` changes only `coupled307/verify_faces.py`, a physics-gate reader that no
     `FUSS.sh` or `run_regression.sh` path reads), compared with the previous record (`3887f23`, 2023 rows, the previous manifest) by
     value. The gate battery's `-k` run (`1008b48c`) and the mpi preset's binary at one rank (`-m 1 -k`,
@@ -353,7 +353,7 @@ every case here starts from its initial condition.
 - **2026-11-19 (upstream `e1282a5`: vnn on MOSE's convention, mesh type from every block, the size, sign
   and volume checks of the cells with the stop of every rank, the 3-D skew factor, linear ghost nodes; merged by
   `a8a8f4d`, ours' decks and scripts halved by `8e9510c` and `eda00da`): 2029 rows of the previous record compared, 4 added. 2033 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `1d7419ab`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `1d7419ab`) on the build server (gfortran 12.2.1),
     on a snapshot of `892c1d7` (`eda00da` changes only `test/run_guard_demos.sh`, which no `FUSS.sh` or
     `run_regression.sh` path reads), compared with the previous record (`8245e6b`, 2029 rows) by value. The
     gate battery's `-k` run (`981fdc96`) and the mpi preset's binary at one rank (`-m 1 -k`, `c8e13ba3`) give the same
@@ -377,7 +377,7 @@ every case here starts from its initial condition.
   on N ranks), `7b51fac`, `c7a4089` (the pairing gate's red control), `f8e4c5a`, `910da92` (self-test hooks), `793bbce`
   (`Lib_Stencil_Metrics.f90` without FMA contraction), `c679a33` (the smoothing seam bounds)): 2033 rows of the previous record
   compared, 1096 moved. 2033 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `0686098b`) on sprop2 (gfortran 12.2.1),
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `0686098b`) on the build server (gfortran 12.2.1),
     on a snapshot of `793bbce` (`c679a33` changes only `test/pyrolysis/ablation/smoothing/verify.py` and its README,
     which no `FUSS.sh` or `run_regression.sh` path reads), compared with the previous record (`b146e6d`, 2033 rows) by
     value. The gate battery's `-k` run (`622b1fa4`) and the mpi preset's binary at one rank (`-m 1 -k`,
@@ -446,12 +446,12 @@ every case here starts from its initial condition.
   res-threshold at or below the old absolute stop), `5652d52` (comments), `d816513` (docs),
   `56647e5` (the wall output's own solves out of the Newton-cap count)): 2033 rows of the previous record compared, 1126 moved.
   2033 rows.**
-  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `ccbe78d6`, gfortran 12.2.1) on sprop2,
+  - **How measured:** `run_regression.sh -B -p 1` (a fresh preset build, binary `ccbe78d6`, gfortran 12.2.1) on the build server,
     on one pinned core (the host was over its cores), on a snapshot of `7ff4fde`, compared with the previous record (which made no
     baseline of its own: `5529086`'s 2033 rows, which its `-k` build reproduced) by value. `5652d52`,
     `d816513` and `56647e5` came after the recording: comments, one docs paragraph and a diagnostic flag that changes
     no value (`56647e5`: the wall output's own 304/305 solves are neither counted nor reported). Identity on `56647e5`
-    measured: its fresh builds (on sprop2: FUSS `1c10ad80` for `-k`, FUSS-mpi `09d91558` for `-m 1 -k`, run on pcprop9
+    measured: its fresh builds (on the build server: FUSS `1c10ad80` for `-k`, FUSS-mpi `09d91558` for `-m 1 -k`, run on a lab workstation
     as frozen binaries) give this manifest byte for byte; they differ from the `-B` binary only by the embedded source paths.
   - **Classes** (the files are in the record's `moved/`):
 
@@ -484,7 +484,7 @@ every case here starts from its initial condition.
   `239cd60`, `c85c7bc`, `cb4702c`: periodic faces under ours' moving mesh and type-2 pyrolysis) — seven cases added; no
   pre-existing result changed. 2066 rows.** The 2033 rows of the previous record (`462a72c0`) are byte-identical, row by
   row (keys compared: 0 differ, 0 only in the old record), from a fresh preset build (`run_regression.sh -B -p 1`,
-  binary `be062db8`, gfortran 12.2.1 on pcprop4's E cores); the 33 added rows are `test/moving-mesh/periodic/translate`
+  binary `be062db8`, gfortran 12.2.1 on the efficiency cores of a second lab workstation); the 33 added rows are `test/moving-mesh/periodic/translate`
   and `prescribed` (3 each), `receding` and `receding1` (5 each), `test/pyrolysis/darcy/periodic_static` and
   `periodic_static1` (5 each) and `test/pyrolysis/ablation/periodic_receding` (7). `-m 1 -k` (FUSS-mpi at one rank)
   writes the same 2066 rows.

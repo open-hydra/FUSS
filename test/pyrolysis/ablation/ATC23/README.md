@@ -11,7 +11,7 @@ make_case.py test/pyrolysis/ablation/ATC23 --kind atc2x306 --case 2.3 --tables t
 It is ATC 2.2 (`../ATC22/README.md`) with h_r = 25 MJ/kg on the two heating rows of the env table (ATC2 v2.8; no
 shipped PATO variant exists, so `edit_pato_atc2x.py --case 2.3` makes the same edit in PATO's `BoundaryConditions`).
 The wall reaches 3207 K and the surface recedes 14.598 mm by 120 s. 200 cells (as 2.2; 100 at first). Runtime about
-21 min at `-p 1` (1288 s on pcprop9, 2026-11-26); `.slow`.
+21 min at `-p 1` (1288 s on a lab workstation, 2026-11-26); `.slow`.
 
 ## The oracle (`ref/`, see `ref/README.md`)
 

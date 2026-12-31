@@ -1,4 +1,4 @@
---- /data10/passarani/.conda/envs/pato/src/volume_pato/pato-3.1/tutorials/1D/AblationTestCase_2.x/constant/porousMat/porousMatProperties	2023-09-27 19:12:29.000000000 +0200
+--- $PATO_DIR/tutorials/1D/AblationTestCase_2.x/constant/porousMat/porousMatProperties	2023-09-27 19:12:29.000000000 +0200
 +++ constant/porousMat/porousMatProperties	2026-10-13 15:58:10.539742594 +0200
 @@ -17,7 +17,7 @@
  
@@ -9,7 +9,7 @@
  /****************************** end GENERAL ********************************/
  
  /****************************** IO *****************************************/
---- /data10/passarani/.conda/envs/pato/src/volume_pato/pato-3.1/tutorials/1D/AblationTestCase_2.x/system/porousMat/fvSolution	2023-09-27 19:12:29.000000000 +0200
+--- $PATO_DIR/tutorials/1D/AblationTestCase_2.x/system/porousMat/fvSolution	2023-09-27 19:12:29.000000000 +0200
 +++ system/porousMat/fvSolution	2026-10-13 15:58:11.231735831 +0200
 @@ -17,7 +17,7 @@
    Ta
