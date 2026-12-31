@@ -242,6 +242,16 @@ set_tests_properties(OwnTableRowsLost PROPERTIES LABELS "fast;implementation;uni
                      PASS_REGULAR_EXPRESSION "STOP: keep_own_rows: a wall or a connection of this rank has no row"
                      FAIL_REGULAR_EXPRESSION "OwnRows: FAIL")
 
+# The exchange of entry values with a selection of receiving blocks (EntryValues): on three ranks the entries of the
+# selected blocks travel, in pairs per rank pair, a rank pair with none posts nothing, the others keep their values,
+# and a send entry gives its source face and receiving block (EntryValuesMPI, in the MPI tier); on one process nothing
+# travels
+add_fortran_executable(entry_values_check unit/entry_values_check.f90)
+add_test(NAME EntryValues COMMAND entry_values_check)
+set_tests_properties(EntryValues PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "EntryValues: PASS"
+                     FAIL_REGULAR_EXPRESSION "EntryValues: FAIL")
+
 # Count of an MPI message (MessageCount): message_count multiplies the factors in 64 bits; the count is returned at
 # 2**31 - 1 and below, and the run stops with exit code 1 and the message just above it, on a negative factor and past
 # 64 bits
@@ -335,6 +345,12 @@ if (USE_MPI)
                 bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/own_rows_mpi.sh $<TARGET_FILE:own_rows_check>
                 ${_WORK}/OwnTableRowsLostMPI rows)
   set_tests_properties(OwnTableRowsLostMPI PROPERTIES PROCESSORS 3)
+  # the exchange of entry values with a selection of receiving blocks on three ranks: every rank's PASS line within the
+  # script's time limit (entry_values_mpi.sh)
+  fuss_register(EntryValuesMPI 120 "needs-mpi;implementation;unit"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/entry_values_mpi.sh $<TARGET_FILE:entry_values_check>
+                ${_WORK}/EntryValuesMPI)
+  set_tests_properties(EntryValuesMPI PROPERTIES PROCESSORS 3)
 endif()
 
 # ===========================================================================

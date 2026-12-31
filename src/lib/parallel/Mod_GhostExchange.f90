@@ -145,6 +145,9 @@ module FUSS_Mod_GhostExchange
   integer, parameter :: TAG_CHI = 7, TAG_P_PG = 8, TAG_PG = 9
   integer, parameter :: TAG_DARCY_GAM = 10, TAG_DARCY_G = 11
   integer, parameter :: TAG_NODE_GATHER = 12, TAG_NODE_PLANE = 13, TAG_FIELD_GATHER = 14
+  ! The pyrolysis remap's values of the partners' cells at the shared faces of the receding blocks (Mod_ALE_Remap,
+  ! through exchange_entry_values), one message per rank pair and step.
+  integer, parameter :: TAG_REMAP_W = 18
 
   public :: allocate_exchange_schedules, set_active_mg_level
 
@@ -171,7 +174,7 @@ module FUSS_Mod_GhostExchange
   public :: exchange_ghost_R
   public :: exchange_ghost_Tg, exchange_ghost_pg
   public :: entry_send_count, entry_recv_count, entry_send_cell, entry_recv_cell, exchange_entry_values
-  public :: TAG_DARCY_GAM, TAG_DARCY_G
+  public :: TAG_DARCY_GAM, TAG_DARCY_G, TAG_REMAP_W
   public :: exchange_ghost_chimera_post_recv, exchange_ghost_chimera_pack
   public :: exchange_ghost_chimera_post_send, exchange_ghost_chimera_wait_recv
   public :: exchange_ghost_chimera_unpack, exchange_ghost_chimera_wait_send
@@ -2137,14 +2140,18 @@ contains
     n = ghost_sched%n_recv
   end function entry_recv_count
 
-  !> The source cell of send entry e: block b (on this rank), cell (i, j, k) next to the face.
-  subroutine entry_send_cell(e, b, i, j, k)
+  !> The source cell of send entry e: block b (on this rank), cell (i, j, k) next to the face; f the face of block b it
+  !> lies on (its cells along the normal step by guide(f,:)) and rb the receiving block (on the rank the entry goes to).
+  subroutine entry_send_cell(e, b, i, j, k, f, rb)
     integer, intent(in)  :: e
     integer, intent(out) :: b, i, j, k
+    integer, intent(out), optional :: f, rb
     b = ghost_sched%send_list(e)%local_block
     i = ghost_sched%send_list(e)%src_i
     j = ghost_sched%send_list(e)%src_j
     k = ghost_sched%send_list(e)%src_k
+    if (present(f))  f  = ghost_sched%send_list(e)%src_f
+    if (present(rb)) rb = ghost_sched%send_list(e)%remote_block
   end subroutine entry_send_cell
 
   !> The source cell of recv entry e: block b (on another rank), cell (i, j, k), and the bc
@@ -2161,15 +2168,22 @@ contains
 
   !> nv values per entry: sbuf(:, e) of every send entry e travels to the
   !> rank of its receiving block, into rbuf(:, e) of the paired recv entry there. One
-  !> message per rank pair, tagged tag (TAG_DARCY_GAM, TAG_DARCY_G). The caller packs and
+  !> message per rank pair, tagged tag (TAG_DARCY_GAM, TAG_DARCY_G, TAG_REMAP_W). The caller packs and
   !> unpacks (entry_send_cell / entry_recv_cell). Master thread only (FUNNELED); every rank
-  !> that has entries calls it with the same tag.
-  subroutine exchange_entry_values(nv, sbuf, rbuf, tag)
+  !> that has entries calls it with the same tag. With want (one flag per block, the same on
+  !> every rank) only the entries whose receiving block b has want(b) travel; rbuf(:, e) of
+  !> any other entry is left as it was (exchange_entry_values_want).
+  subroutine exchange_entry_values(nv, sbuf, rbuf, tag, want)
     integer,  intent(in)    :: nv, tag
     real(R8), intent(in)    :: sbuf(nv,*)
     real(R8), intent(inout) :: rbuf(nv,*)
+    logical,  intent(in), optional :: want(:)
 
     if (mpi_size_ <= 1) return
+    if (present(want)) then
+      call exchange_entry_values_want(nv, sbuf, rbuf, tag, want)
+      return
+    end if
 #ifdef USE_MPI
     block
       use mpi
@@ -2201,6 +2215,89 @@ contains
     end block
 #endif
   end subroutine exchange_entry_values
+
+  !> exchange_entry_values for the entries whose receiving block b has want(b): the receiving block of a send entry
+  !> is its remote block, of a recv entry its local block, so the two ranks of a pair select the same records; both
+  !> keep them in the order of the entries, so the k-th selected send entry of a rank pair pairs with the k-th
+  !> selected recv entry there. Each side packs its selection into one contiguous buffer per rank pair; a rank pair
+  !> with no selected entry posts nothing on either side.
+  subroutine exchange_entry_values_want(nv, sbuf, rbuf, tag, want)
+    integer,  intent(in)    :: nv, tag
+    real(R8), intent(in)    :: sbuf(nv,*)
+    real(R8), intent(inout) :: rbuf(nv,*)
+    logical,  intent(in)    :: want(:)
+#ifdef USE_MPI
+    block
+      use mpi
+      integer :: r, e, n, ierr, nsq, nrq
+      integer, allocatable :: soff(:), scnt(:), roff(:), rcnt(:), sreq(:), rreq(:), stats(:,:)
+      real(R8), allocatable :: sp(:,:), rp(:,:)
+      allocate(soff(max(ghost_sched%n_send_ranks,1)), scnt(max(ghost_sched%n_send_ranks,1)), &
+               roff(max(ghost_sched%n_recv_ranks,1)), rcnt(max(ghost_sched%n_recv_ranks,1)))
+      n = 0
+      do r = 1, ghost_sched%n_send_ranks
+        soff(r) = n + 1
+        do e = ghost_sched%send_groups(r)%offset, ghost_sched%send_groups(r)%offset + ghost_sched%send_groups(r)%count - 1
+          if (want(ghost_sched%send_list(e)%remote_block)) n = n + 1
+        end do
+        scnt(r) = n - soff(r) + 1
+      end do
+      allocate(sp(nv, max(n,1)))
+      n = 0
+      do r = 1, ghost_sched%n_send_ranks
+        do e = ghost_sched%send_groups(r)%offset, ghost_sched%send_groups(r)%offset + ghost_sched%send_groups(r)%count - 1
+          if (.not. want(ghost_sched%send_list(e)%remote_block)) cycle
+          n = n + 1
+          sp(:, n) = sbuf(:, e)
+        end do
+      end do
+      n = 0
+      do r = 1, ghost_sched%n_recv_ranks
+        roff(r) = n + 1
+        do e = ghost_sched%recv_groups(r)%offset, ghost_sched%recv_groups(r)%offset + ghost_sched%recv_groups(r)%count - 1
+          if (want(ghost_sched%recv_list(e)%local_block)) n = n + 1
+        end do
+        rcnt(r) = n - roff(r) + 1
+      end do
+      allocate(rp(nv, max(n,1)))
+      allocate(sreq(max(ghost_sched%n_send_ranks,1)), rreq(max(ghost_sched%n_recv_ranks,1)), &
+               stats(MPI_STATUS_SIZE, max(ghost_sched%n_send_ranks, ghost_sched%n_recv_ranks, 1)))
+      nrq = 0
+      do r = 1, ghost_sched%n_recv_ranks
+        if (rcnt(r) == 0) cycle
+        nrq = nrq + 1
+        call MPI_IRECV(rp(1, roff(r)), nv * rcnt(r), MPI_DOUBLE_PRECISION, ghost_sched%recv_groups(r)%rank, &
+                       tag, MPI_COMM_WORLD, rreq(nrq), ierr)
+        call check_mpi_error(ierr)
+      end do
+      nsq = 0
+      do r = 1, ghost_sched%n_send_ranks
+        if (scnt(r) == 0) cycle
+        nsq = nsq + 1
+        call MPI_ISEND(sp(1, soff(r)), nv * scnt(r), MPI_DOUBLE_PRECISION, ghost_sched%send_groups(r)%rank, &
+                       tag, MPI_COMM_WORLD, sreq(nsq), ierr)
+        call check_mpi_error(ierr)
+      end do
+      if (nrq > 0) then
+        call MPI_WAITALL(nrq, rreq, stats, ierr)
+        call check_mpi_error(ierr)
+      end if
+      if (nsq > 0) then
+        call MPI_WAITALL(nsq, sreq, stats, ierr)
+        call check_mpi_error(ierr)
+      end if
+      n = 0
+      do r = 1, ghost_sched%n_recv_ranks
+        do e = ghost_sched%recv_groups(r)%offset, ghost_sched%recv_groups(r)%offset + ghost_sched%recv_groups(r)%count - 1
+          if (.not. want(ghost_sched%recv_list(e)%local_block)) cycle
+          n = n + 1
+          rbuf(:, e) = rp(:, n)
+        end do
+      end do
+      deallocate(soff, scnt, roff, rcnt, sp, rp, sreq, rreq, stats)
+    end block
+#endif
+  end subroutine exchange_entry_values_want
 
 
   !> Chimera donor-cell exchange, split like the T exchange so that packing
