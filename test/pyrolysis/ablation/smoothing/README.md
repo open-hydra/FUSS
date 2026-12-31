@@ -21,14 +21,14 @@ A face checkerboard would not do: the node average maps it to exactly zero.
 **The check (`verify.py`).** It reads the top-surface recession s_k = y_k(0) − y_k(20 s) at nodes k = 0..40 from each
 run's last field file. It fits nodes 3..37 (the truncated stencil excluded) to m + a cos(πk/2) + b sin(πk/2).
 
-Measured 2026-10-13:
+Measured with the second-order remap (the gate's print):
 
 | width | mean recession | period-4 amplitude |
 |---|---|---|
-| 1 | 3.489 mm | 0.378 mm (10.8 % of the mean) |
-| 5 | 3.498 mm | 0.0808 mm |
+| 1 | 3.4992 mm | 0.37543 mm (10.73 % of the mean) |
+| 5 | 3.5095 mm | 0.081208 mm |
 
-- The amplitude ratio is **4.674**: the bound is ≥ 4.5 and the theory 5. The margin covers the nonlinear SEB response
+- The amplitude ratio is **4.6231**: the bound is ≥ 4.5 and the theory 5. The margin covers the nonlinear SEB response
   and the geometry feedback over 20 s.
 - The width-5 mode is reversed, as the negative transfer says.
 

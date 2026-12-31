@@ -18,7 +18,10 @@ In this branch only; upstream `main` up to `089c0c2` (release 1.3.0) is merged i
   `[FUSS-MeshMotion] law = nodeshift`. Coupled ablating wall, BC `307`: the same balance, with the exchange values given
   by hydra.
 - Mesh motion through MORPH (the submodule `lib/MORPH`): `[FUSS-MeshMotion] law` = `static`, `prescribed`,
-  `translation` or `nodeshift`; the solution is remapped onto the moved mesh (conservative, first order).
+  `translation` or `nodeshift`; the solution is remapped onto the moved mesh (conservative, second order with a van Leer
+  slope limiter). Under pyrolysis the remap carries each block's own state through a face that two receding blocks of
+  two materials share, with a zero slope next to it, and does not conserve mass and energy across it where it sweeps;
+  a notice at set-up names the face when each of the two blocks holds one material.
 - MPI for all of the above: pyrolysis and Darcy, the ablating walls, the receding mesh.
 - The combinations refused at set-up, each with a message (pyrolysis with IRS or with more than one grid level,
   type-1 pyrolysis with periodic faces, a receding wall with multigrid, among others), are listed in

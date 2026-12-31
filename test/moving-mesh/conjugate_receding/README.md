@@ -16,10 +16,12 @@ face, the 101 interface; block 2 does not move. 200 steps (12.5 s) take the surf
 - **(pair)** At every solution output, the flux each 101 face put into the residual cancels its partner's. The flux comes
   from `[FUSS-Ablation] dump-interface-flux`, written to `OUTPUT/interface-flux.txt`. The bound is
   max |q₁ + q₂| / q_scale ≤ 1e-12, with q_scale = 2 k₁ A T_ref / dx₁ = 1000 W. Measured 2026-10-13: 8.3e-17.
-  - Why it can fail: the faces cancel only while `bcv%Mg1` holds the current metric of block 1's compressed interface cells,
-    which `Update_Mesh` rebuilds after every move.
-  - The gate's red control runs a copy with `[FUSS-MeshMotion] skip-bc-metrics-refresh = true`; it measures 8.1e-10 and
-    must fail.
+  - What it pins: both records of a face carry the opposite shares of one evaluation of the flux, so the pairing holds
+    whatever the metrics; it pins that single evaluation. That the refreshed metrics are the right ones is the restart
+    gate's job (`run_restart_gate.sh`).
+  - The gate's red control runs a copy with `[FUSS-MeshMotion] skip-bc-metrics-refresh = true`: the stale metrics must
+    move the interface flux by at least 1e-12 of q_scale, the (pair) identity's own floor, or the gate fails; they move
+    it by 8.5e-8 of q_scale (the largest change over the faces).
   - An earlier version normalised by max|q|. That is unusable early on: the interface flux is then ~3e-7 W, a difference of
     temperatures that agree to 7 digits, and even the correct run pairs only to 1e-7 of it.
 - **(moved)** The mesh really moved:

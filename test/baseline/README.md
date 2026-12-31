@@ -548,3 +548,21 @@ every case here starts from its initial condition.
   - **How measured:** `run_regression.sh -p 1` on a fresh preset build (binary `c90c0cf7`), compared with the previous
     record row by row (a fresh build of the parent commit, binary `24f56b66`, gives the previous record, 2076 rows
     identical); `-m 1 -k` (FUSS-mpi at one rank) writes the same 2076 rows.
+- **The second-order remap of the moving mesh (the conduction and the pyrolysis remaps). 2076 rows.** 712 rows changed
+  in 26 of the 83 cases, 1364 identical, none added or removed; no case's input changed.
+  - **Why:** the remap carries over each swept slab the donor cell's limited linear reconstruction instead of its
+    mean, and a face two blocks share is reconstructed from the neighbour block's cells.
+  - **The conduction remap, 56 rows:** the 15 moving cases of the legacy remap, 56 of their 58 rows. The `wall.tec` of
+    `moving-mesh/freestream` and of `freestream_4blk` stay; their field files move at round-off (4.2e-16 relative):
+    the field is uniform only to round-off, and so are its limited slopes.
+  - **The pyrolysis remap, 80 rows:** the 6 moving cases of the pyrolysis remap, 80 of their 81 rows;
+    `ablation/remap_uniform`'s `bc306-state.dat` stays. The 15 rows of `moving-mesh/conjugate_receding_t2` (8) and
+    `ablation/periodic_receding` (7) carry the neighbour block's gas histories at the shared faces: a build whose rows
+    take the cell inside the face for both layers differs from this one in all 15.
+  - **Code generation, 576 rows of 5 static cases:** `pyrolysis/heated0d` 118, `lit/zhang2010/N050` 391,
+    `adiabatic0d/T1000` 57, `energy_audit` 6, `conduction/graded100` 4. No line of their path changed; the larger
+    remap module changes what link-time optimisation inlines into their arithmetic and how it is contracted into fused
+    multiply-adds: at most 4.434e-10 relative, the largest on small values. Built with `-ffp-contract=off` on both
+    sides (link-time optimisation as in the preset), the five cases give their 627 rows byte for byte.
+  - **How measured:** `run_regression.sh -B -p 1` on a fresh preset build, compared with the previous record row by
+    row; a fresh build of the same source in another folder gives the same 2076 rows. No row moves at both remaps.

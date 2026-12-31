@@ -27,7 +27,8 @@ Runtime about 10 min at `-p 1` (577 s on pcprop9, 2026-11-26); `.slow`.
 PATO 3.1 on the shipped tutorial (`movingMesh yes`), with one edit: `edit_pato_atc2x.py --case 2.2 --max-dt 0.0005`, a
 0.5 ms maximum step instead of the tutorial's 5 ms (ATC 2.1 showed PATO's own time error at 5 ms reaching ~24 K). All its
 240109 Ta and p solves iterated (`ref/solver.health`). The shipped 5 ms run is kept in `ref/pato-dt0.005/`; first-order
-Richardson from the two puts PATO's time error at 0.14 K where FUSS and PATO differ most (1 mm, 5.2 s).
+Richardson from the two puts PATO's time error at 0.14 K where FUSS and PATO differ most (1 mm, 5.4 s). The FUSS rows of
+the table below are of the first-order remap (the gate does not print them; not re-measured).
 
 | | recession 60 s | recession 120 s | T_w(59.9 s) |
 |---|---|---|---|
@@ -56,26 +57,30 @@ FUSS is sampled on PATO's 0.1 s grid:
   across it read 56 K of sampling error into T at 12 mm, 0.13 mm under the surface at 60 s.
 
 **Tolerance: the two reference codes themselves.** Each quantity's bound is the plain spread max_t |PATO − Amaryllis| of
-that quantity, computed by the verify from `ref/` each time it runs (no stored FUSS value). On 100 cells the virgin-98 %
-front missed it (1.869e-4 m against 1.803e-4 m), so the case runs on 200 cells. Against the 0.5 ms
-oracle, binary b2b68f65, 2026-11-26:
+that quantity, computed by the verify from `ref/` each time it runs (no stored FUSS value). On 100 cells, with the
+first-order remap, the virgin-98 % front missed it (1.869e-4 m against 1.803e-4 m), so the case runs on 200 cells.
+Against the 0.5 ms oracle: the second and third columns are the gate's own print with the second-order remap (200
+cells), the fourth and fifth the references' spread, and the last column FUSS on 100 cells, measured with the
+first-order remap before the second-order remap and not re-measured:
 
-| quantity | max \|FUSS − PATO\| | at | tolerance: max \|PATO − Amaryllis\| | at | FUSS on 100 cells (same binary) |
+| quantity | max \|FUSS − PATO\| | at | tolerance: max \|PATO − Amaryllis\| | at | FUSS on 100 cells (first-order remap) |
 |---|---|---|---|---|---|
-| T, 7 depths | 14.21 K | 5.4 s, 1 mm | 62.86 K | 60.1 s, 12 mm | 6.071 K |
-| T_w | 1.967 K | 60.3 s | 98.57 K | 0.1 s | 1.445 K |
-| ṁ_g | 7.66e-4 kg/m²/s | 0.2 s | 2.54e-3 | 0.3 s | 1.45e-4 |
-| ṁ_c | 2.47e-4 kg/m²/s | 0.2 s | 4.50e-2 | 60.1 s | 1.13e-4 |
-| recession | 7.4 µm | 59.9 s | 51.9 µm | 60.1 s | 3.1 µm |
-| virgin-98 % front | 0.102 mm | 59.3 s | 0.180 mm | 59.3 s | 0.187 mm (red) |
-| char-2 % front | 32 µm | 0.2 s | 56 µm | 0.2 s | 5.9 µm |
+| T, 7 depths | 15.32 K | 5.4 s, 1 mm | 62.86 K | 60.1 s, 12 mm | 6.071 K |
+| T_w | 2.349 K | 60.3 s | 98.57 K | 0.1 s | 1.445 K |
+| ṁ_g | 7.876e-4 kg/m²/s | 0.2 s | 2.54e-3 | 0.3 s | 1.45e-4 |
+| ṁ_c | 2.218e-4 kg/m²/s | 0.2 s | 4.49e-2 | 60.1 s | 1.13e-4 |
+| recession | 13.44 µm | 59.9 s | 51.9 µm | 60.1 s | 3.1 µm |
+| virgin-98 % front | 22.83 µm | 59.3 s | 0.180 mm | 59.3 s | 0.187 mm (red) |
+| char-2 % front | 32.03 µm | 0.2 s | 56 µm | 0.2 s | 5.9 µm |
 
-The reference is a 100-cell PATO run, so the comparison is mesh-dependent on the reference side: refining FUSS from 100
-to 200 cells moves T (6.07 → 14.21 K), T_w (1.45 → 1.97 K) and ṁ_g (1.45e-4 → 7.66e-4) away from it, because part of
+The reference is a 100-cell PATO run, so the comparison is mesh-dependent on the reference side: with the first-order
+remap, refining FUSS from 100 to 200 cells moved T (6.07 → 14.21 K), T_w (1.45 → 1.97 K) and ṁ_g (1.45e-4 → 7.66e-4)
+away from it, because part of
 the 100-cell agreement is the two codes sharing the same mesh error (the N400 study below). PATO was not rerun on 200
 cells.
 
-**Where the largest T difference comes from: mesh error near the surface, in both codes.** Measured over 0–8 s with
+**Where the largest T difference comes from: mesh error near the surface, in both codes.** Measured with the
+first-order remap over 0–8 s with
 `make_case.py --ncells 400` and `edit_pato_atc2x.py --ncells 400 --end-time 8` (the PATO run is in `ref/mesh-N400/`):
 
 | depth | PATO N400 − N100 | FUSS N400 − N100 | FUSS − PATO, N100 | FUSS − PATO, N400 |
@@ -88,16 +93,18 @@ cells.
 All entries are maxima over t. At the 6.06 K point (1 mm, 5.2 s, 84 µm under the surface), PATO moves +8.2 K from N100 to
 N400 while FUSS moves +2.7 K: the two refined answers agree to 0.5 K. From 4 mm down the codes agree to 1.6 K at N400.
 
-**R2.** e_front = max_t |x98,FUSS − x98,PATO| = 0.102 mm at 59.3 s (N200). The FUSS cell holding the
-front then is 0.131 mm wide (the front cells span 0.065–0.188 mm over the run). e_front < Δx_local, so no limited (MUSCL)
-reconstruction is added (N100: 0.188 mm against 0.265 mm). On 2.3 the same holds (`../ATC23/README.md`).
+**R2.** e_front = max_t |x98,FUSS − x98,PATO| = 0.02283 mm at 59.3 s (N200, the gate's print with the second-order
+remap). The FUSS cell holding the front then is 0.1291 mm wide (the front cells span 0.06455–0.1883 mm over the run).
+e_front < Δx_local: by this criterion the front needed no limited reconstruction (N100, first-order remap: 0.188 mm
+against 0.265 mm); the remap carries one since. On 2.3 the same holds (`../ATC23/README.md`).
 
-The verify also checks:
-- (bal-m) the type-2 mass M_s + M_g + M_gas_out + M_abl + G_abl of `energy-budget.txt` holds to 1.2e-14 (bound 1e-12, a floor);
-- (bal-e) the energy E_tot + E_abl + Q_out − Q_src holds to 1.36e-10, against the run's own round-off bound
-  N_steps × N_cells × ε = 250810 × 400 × 2^-52 = 2.23e-8. This drift is per-step round-off: it grows as t^0.5 and grows
+The verify also checks (the gate's print with the second-order remap):
+- (bal-m) the type-2 mass M_s + M_g + M_gas_out + M_abl + G_abl of `energy-budget.txt` holds to 3.322e-14 (bound 1e-12, a floor);
+- (bal-e) the energy E_tot + E_abl + Q_out − Q_src holds to 6.167e-11, against the run's own round-off bound
+  N_steps × N_cells × ε = 251038 × 400 × 2^-52 = 2.230e-8. This drift is per-step round-off: it grows as t^0.5 and grows
   when the step shrinks;
-- (seb) §3.2 on all 2394 rows: |F|/max term ≤ 9.5e-9, |β − ζ/(e^ζ − 1)| ≤ 1.1e-10, B′_pg and ṁ_ch identities exact.
+- (seb) §3.2: |F|/max term ≤ 9.531e-9 on all 2394 rows, |β − ζ/(e^ζ − 1)| ≤ 1.742e-10 on the 1196 rows with chemistry
+  and blowing, B′_pg and ṁ_ch identities exact.
 
 The Amaryllis 2.2 files are the ATC organisers' reference (`ref/`); they set the tolerance together with PATO. A red must
 be planted in FUSS's output: editing either reference moves the tolerance too.

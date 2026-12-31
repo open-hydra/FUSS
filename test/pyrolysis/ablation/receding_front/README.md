@@ -25,22 +25,22 @@ and the RK's exact flux integral give `q dt = delta rho c (T_swept - T_back)` pe
 the steady state is approached, not held: at `t* = sdot^2 t/a = 14.9` the transient left is about +-1e-3 of the 1000 K
 rise, against +0.20 for a remap that sweeps the cell state.
 
-Measured 2026-10-17 (FUSS `d6b6e91`, gnu, 1 thread, 3 s for `front`; to be re-measured on the branch tip it lands on):
+Measured with the second-order remap (gnu, 1 thread):
 
 | check | value | bound |
 |---|---|---|
-| (G1) | `T_w` 1300.013189 K, +1.32e-5 | 2e-3 |
-| (G2) | 2.7e-13 | 1e-12 |
-| (G3) | 1.4e-15 | 1e-12 |
-| (G4) | 5.4e-14; `s_total` 2.3e-16; nodes 2.8e-17 m | 1e-13; 1e-13; 1e-15 m |
-| (G5) | `T_w` 4.3e-14, `T` 1.3e-13 | 1e-9 |
-| twin_pyro | -3.80e-4 | 2e-3 |
-| twin_legacy | -3.80e-4 (+9.04e-2 while the legacy remap swept the cell state); the twins' last fields agree to 1.0e-12 K | 2e-3 |
-| (T2-a), (T2-b) | 1.8e-13, 1.8e-13 | 1e-12 |
-| (bal-m), (bal-e) | 4.9e-15, 2.2e-15 | 1e-12 |
-| `p_c - p_w` at step 20 | 20.5 Pa (2.0e-4 of `p_w`) | printed |
+| (G1) | `T_w` 1300.005335887 K, +5.34e-6 | 2e-3 |
+| (G2) | 2.16e-13 | 1e-12 |
+| (G3) | 1.62e-15 | 1e-12 |
+| (G4) | 7.53e-14; `s_total` 1.05e-15; nodes 2.78e-17 m | 1e-13; 1e-13; 1e-15 m |
+| (G5) | `T_w` 4.98e-14, `T` 1.67e-13 | 1e-12 |
+| twin_pyro | -3.10e-4 | 2e-3 |
+| twin_legacy | -3.10e-4 (+9.04e-2 while the legacy remap swept the cell state); the twins' last fields agree to 7.96e-13 K | 2e-3 |
+| (T2-a), (T2-b) | 1.11e-13, 1.08e-13 | 1e-12 |
+| (bal-m), (bal-e) | 4.94e-15, 1.58e-15 | 1e-12 |
+| `p_c - p_w` at step 20 | 20.066 Pa (1.98e-4 of `p_w`) | printed |
 
-The per-step identities stop near 3e-13 because the swept volume is a difference of node positions near 0.1 m for a
+The per-step identities stop near 2e-13 because the swept volume is a difference of node positions near 0.1 m for a
 step of 6e-5 m. With the flux raised by 1 % (the gate's selftest) exactly (G1) and (G5) fail.
 
 Facts that shaped the case: step 1 of a new run sweeps the surface CELL's T (`Tw_prev` is 0 until
