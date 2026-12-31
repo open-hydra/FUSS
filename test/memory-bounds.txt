@@ -12,6 +12,9 @@ gatet2  8 other   636.2 baseline
 gate3d  1 root    351.5 baseline
 gate3d  8 root    207.0 baseline
 gate3d  8 other   202.5 baseline
+gater2  1 root    818.2 baseline
+gater2  8 root    656.4 baseline
+gater2  8 other   657.7 baseline
 gate2d  1 root    710.3 local-frees
 gate2d  8 root    576.9 local-frees
 gate2d  8 other   576.9 local-frees
@@ -21,6 +24,9 @@ gatet2  8 other   623.1 local-frees
 gate3d  1 root    351.5 local-frees
 gate3d  8 root    202.6 local-frees
 gate3d  8 other   202.5 local-frees
+gater2  1 root    808.4 local-frees
+gater2  8 root    644.6 local-frees
+gater2  8 other   644.6 local-frees
 gate2d  1 root    710.3 partition-first
 gate2d  8 root    493.5 partition-first
 gate2d  8 other   460.5 partition-first
@@ -30,6 +36,9 @@ gatet2  8 other   471.1 partition-first
 gate3d  1 root    351.5 partition-first
 gate3d  8 root    165.9 partition-first
 gate3d  8 other   135.1 partition-first
+gater2  1 root    808.4 partition-first
+gater2  8 root    546.7 partition-first
+gater2  8 other   482.5 partition-first
 gate2d  1 root    295.3 compact-null-faces
 gate2d  8 root     94.5 compact-null-faces
 gate2d  8 other    63.6 compact-null-faces
@@ -39,6 +48,9 @@ gatet2  8 other    73.0 compact-null-faces
 gate3d  1 root    351.5 compact-null-faces
 gate3d  8 root    165.9 compact-null-faces
 gate3d  8 other   135.1 compact-null-faces
+gater2  1 root    390.8 compact-null-faces
+gater2  8 root    145.2 compact-null-faces
+gater2  8 other    83.1 compact-null-faces
 gate2d  1 root    214.8 blockwise-writes
 gate2d  8 root     64.7 blockwise-writes
 gate2d  8 other    53.5 blockwise-writes
@@ -48,6 +60,9 @@ gatet2  8 other    62.9 blockwise-writes
 gate3d  1 root    277.5 blockwise-writes
 gate3d  8 root    142.0 blockwise-writes
 gate3d  8 other   125.9 blockwise-writes
+gater2  1 root    390.8 blockwise-writes
+gater2  8 root    110.3 blockwise-writes
+gater2  8 other    83.1 blockwise-writes
 gate2d  1 root    209.1 slim-records
 gate2d  8 root     59.0 slim-records
 gate2d  8 other    47.8 slim-records
@@ -57,6 +72,9 @@ gatet2  8 other    57.4 slim-records
 gate3d  1 root    212.1 slim-records
 gate3d  8 root     76.6 slim-records
 gate3d  8 other    60.4 slim-records
+gater2  1 root    385.4 slim-records
+gater2  8 root    104.9 slim-records
+gater2  8 other    77.7 slim-records
 gate2d  1 root    209.1 own-values
 gate2d  8 root     58.3 own-values
 gate2d  8 other    47.1 own-values
@@ -66,6 +84,9 @@ gatet2  8 other    56.7 own-values
 gate3d  1 root    212.1 own-values
 gate3d  8 root     68.0 own-values
 gate3d  8 other    51.9 own-values
+gater2  1 root    385.4 own-values
+gater2  8 root    104.1 own-values
+gater2  8 other    77.0 own-values
 gate2d  1 root    209.1 own-rows
 gate2d  8 root     57.7 own-rows
 gate2d  8 other    46.5 own-rows
@@ -75,3 +96,6 @@ gatet2  8 other    55.8 own-rows
 gate3d  1 root    212.1 own-rows
 gate3d  8 root     60.8 own-rows
 gate3d  8 other    44.7 own-rows
+gater2  1 root    385.4 own-rows
+gater2  8 root    103.4 own-rows
+gater2  8 other    76.2 own-rows

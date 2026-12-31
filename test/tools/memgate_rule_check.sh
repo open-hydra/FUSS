@@ -85,7 +85,8 @@ INPUT = {
 assert [p[0] for p in PREDICT] == list(INPUT), "every scenario predicted and given its inputs, in one order"
 
 F0, WIDTH, TSTEP, U, PAGE = 20.0, 0.05, 0.02, 4.0, 4.0 / 1024.0    # MiB
-CASES, TWIN = ("gate2d", "gatet2", "gate3d"), {"gate2d": "tw2d", "gatet2": "twt2", "gate3d": "tw3d"}
+CASES = ("gate2d", "gatet2", "gate3d", "gater2")
+TWIN = {"gate2d": "tw2d", "gatet2": "twt2", "gate3d": "tw3d", "gater2": "twr2"}
 model, nmm = {}, {}
 for l in open(os.path.join(W, "legs.model")):
     c, n, cl, s, v, g = l.split()
@@ -169,11 +170,11 @@ verdict = [m.group(1) for l in L for m in [re.match(r"^  SELFTEST (PASS|FAIL)", 
 got = dict(rc=int(rc[-1].split()[1]) if rc else None, fail=sorted(k for k, v in legs.items() if v[0] == "FAIL"),
            more=sum(1 for l in L if l.startswith("  more     : ")), again=sum(1 for l in L if l.startswith("  again    : ")))
 why = []
-if len(legs) != 9: why.append("%d leg lines, not 9" % len(legs))
+if len(legs) != 12: why.append("%d leg lines, not 12" % len(legs))
 for k in ("rc", "more", "again"):
     if got[k] != e[k]: why.append("%s %s, predicted %s" % (k, got[k], e[k]))
 if got["fail"] != sorted(e["fail"]): why.append("failing legs %s, predicted %s" % (got["fail"], sorted(e["fail"])))
-c = e["counts"]; pat = r"^  case runs repeated: (\d+) of 9 legs \(runs added: (\d+) above the band, (\d+) for a run not judged\); twin runs made again: (\d+)$"
+c = e["counts"]; pat = r"^  case runs repeated: (\d+) of 12 legs \(runs added: (\d+) above the band, (\d+) for a run not judged\); twin runs made again: (\d+)$"
 cl = [tuple(int(x) for x in m.groups()) for l in L for m in [re.match(pat, l)] if m]
 if len(cl) != 1 or any(w >= 0 and g != w for g, w in zip(cl[0], c)): why.append("counts %s, predicted %s" % (cl, tuple(c)))
 if "selftest" in e and verdict != [e["selftest"]]: why.append("selftest %s, predicted %s" % (verdict, e["selftest"]))

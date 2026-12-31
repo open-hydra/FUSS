@@ -491,7 +491,7 @@ if (USE_MPI)
                 ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_runtime_ini_gate.sh -b $<TARGET_FILE:${solver}>
                 -w ${_GATES}/Gate_RuntimeIniMPI -m 4)
   # the peak memory of every rank against the array model (test/tools/memmodel.py, test/memory-bounds.txt):
-  # three generated cases and their floor twins at 1 and 8 ranks, then their 8-rank outputs against the 1-rank ones
+  # four generated cases and their floor twins at 1 and 8 ranks, then their 8-rank outputs against the 1-rank ones
   fuss_add_gate(Gate_Memory 1800 "gate;mpi-gate;verification"
                 ${_REQ} impi -- bash ${CMAKE_CURRENT_SOURCE_DIR}/run_memory_gate.sh -b $<TARGET_FILE:${solver}>
                 -w ${_GATES}/Gate_Memory -M ${MORPH_PATH})

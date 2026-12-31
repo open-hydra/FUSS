@@ -11,7 +11,10 @@ compiled (FUSS_MORPH_TREE, which run_memory_gate.sh -M sets and the test Gate_Me
 when unset), the sources the test TypeSizes parses; the
 ghost layers of every block array are gc of src/lib/base/Global_m.f90. Plain reals 8 B, integers and logicals 4 B.
 
-The model REPLAYS the set-up and the first output of one rank as an event list (alloc / touch / free) and counts the
+The model REPLAYS the set-up and the first output of one rank (on the receding case gater2 also the two steps before
+that output, sol-diter = 2: the remap's and the mesh update's arrays, the face metrics' cell centres; and the step
+after it, whose mesh update comes on top of what the output leaves: root's output arrays of every block) as an event
+list (alloc / touch / free) and counts the
 bytes the rank holds written at each event (live); its bound is their peak, the private resident peak above the floor
 of binary + MPI, with glibc's allocator set as the gate runs it (MALLOC_MMAP_THRESHOLD_ = MALLOC_TRIM_THRESHOLD_ =
 65536):
@@ -47,7 +50,11 @@ for T, 4 for Tg and gc per component of each exchanged field in the halo, per su
 gate cases at 8 ranks up to 0.66 MiB of lists and 1.54 MiB in all, on gate3d, derived from this model's partition),
 the face metrics a rank allocates, and never writes, for a chimera donor of another rank (Mod_Allocate_Data
 Allocate_Remote_Block; no gate case has a chimera face), O(nb) and O(1) arrays, ORION's line buffers, Fortran
-temporaries, MPI's own buffers (in the floor, measured by the gate on a twin of each case).
+temporaries, MPI's own buffers (in the floor, measured by the gate on a twin of each case); on the receding
+case, the receding surface's node list and windows (Mod_Recession.f90 smap, win, fc_set), the 306 records' wall
+tables, the laws' records, the node-plane exchange and the 306 state's gathers (arrays of the 306 surface's nodes
+and faces, or of the blocks), and the mesh update's small work arrays (the face-metric refresh's connection maps
+and masks, the nodal rates).
 
 Classes: rank 0 ('root') and the largest other rank ('other', the max over ranks 1..N-1).
 States of the code (in the order of the work that makes each rank hold only what it needs; each holds the reductions
@@ -201,6 +208,7 @@ def grid_case(name, NI, NJ, NK, nbi, nbj, flags):
             n = {1: nj * nk, 2: nj * nk, 3: ni * nk, 4: ni * nk, 5: ni * nj, 6: ni * nj}[f]
             if f in nbrs: t = 101
             elif f in (5, 6) and NK == 1: t = 0
+            elif f == 4 and "receding" in flags: t = 306   # the top face ablates, its blocks recede
             else: t = wall
             fr.append((f, n, t))
         B["faces"] = fr
@@ -210,7 +218,7 @@ def grid_case(name, NI, NJ, NK, nbi, nbj, flags):
 IC_HEAD = ' VARIABLES ="x" "y" "z" T matID'
 IC_ZONE = (' ZONE  T = B%d-SP, I=%d, J=%d, K=%d, DATAPACKING=BLOCK, VARLOCATION=([1-3]=NODAL,[4-5]=CELLCENTERED), '
            'SOLUTIONTIME=0.000000000000000E+000, STRANDID = 0')
-WALL_LINE = {301: 17, 303: 71}       # characters of a wall record's value line (gen_memory_case.py, wline)
+WALL_LINE = {301: 17, 303: 71, 306: 33}   # characters of a wall record's value line (gen_memory_case.py, wline, w306)
 
 def file_sizes(case):
     """bytes of the split case's INPUT/ic.tec (one value per line, ' %.15E': 23 B with its line feed, 24 B with a
@@ -233,6 +241,8 @@ CASES = {   # the gate's cases and their floor twins (run_memory_gate.sh: gen_me
     "tw2d":   grid_case("tw2d", 16, 16, 1, 4, 4, []),
     "twt2":   grid_case("twt2", 16, 16, 1, 4, 4, ["pyro", "darcy"]),
     "tw3d":   grid_case("tw3d", 16, 16, 16, 4, 4, []),
+    "gater2": grid_case("gater2", 400, 400, 1, 4, 4, ["pyro", "darcy", "receding"]),   # gatet2, receding
+    "twr2":   grid_case("twr2", 16, 16, 1, 4, 4, ["pyro", "darcy", "receding"]),
 }
 NSUB = 0     # the type-2 cases take tensor_linear_2d's pyrolysis.dat: nPyroReac[1] = nPyroReac[2] = 0
 
@@ -286,6 +296,7 @@ def replay(case, N, rank, state, detail=False):
     local = {B["b"] for B in blocks if own[B["b"]] == rank}
     is_root = rank == 0
     pyro, darcy = "pyro" in fl, "darcy" in fl
+    moving = "receding" in fl                # law = nodeshift, the 306 face's blocks recede
     tr = darcy and "tr" in fl
     nchi = NSUB if pyro else 0; ndar = (7 if tr else 4) if darcy else 0
     allrec = [(B["b"], f, n, t) for B in blocks for (f, n, t) in B["faces"]]
@@ -365,6 +376,11 @@ def replay(case, N, rank, state, detail=False):
             if not full:
                 if has(state, "partition-before-arrays") and darcy and b in rnb:
                     A(("gam_pg.box", b), 8 * 9 * source_box(B, local))
+                if moving:   # Allocate_Remote_Block: node_disp of every remote block, zeroed; a 306 owner keeps
+                    # its face metrics over the box of its 306 faces (Keep_306_Dir_Boxes), zeroed
+                    A(("node_disp", b), VEC * c["Nn"])
+                    for (f, n, t) in B["faces"]:
+                        if t == 306: A(("dirbox306", b, f), FMET * n)
                 continue
             if rx: A(("rx", b), 8 * nv * c["C"])
             arrays(B, b, c)
@@ -376,6 +392,8 @@ def replay(case, N, rank, state, detail=False):
             A(("dir%d" % d, b), FMET * c["F%d" % d], touch=False)   # written by MORPH's copy-back on local blocks only
         for v in ("T", "TO", "R", "matID", "qvol"): A((v, b), 8 * c["G"])
         A(("dtlocal", b), 8 * c["C"])
+        if moving:   # Allocate_Block: the previous volumes, the swept volumes, the nodes' displacement, zeroed
+            A(("vol_old.f", b), 8 * c["G"]); A(("dV_swept.f", b), 8 * 6 * c["C"]); A(("node_disp", b), VEC * c["Nn"])
         if pyro:
             for v in ("rho_s", "k_s", "cp_s", "mdot_pg"): A((v, b), 8 * c["C"])
             for v in ("chi",): A((v, b), 8 * nchi * c["G"])
@@ -418,11 +436,21 @@ def replay(case, N, rank, state, detail=False):
             H.nalloc += nchig
             A(("chig",), CHIG_TOTAL(nchig), cls="ALL")
 
+    def recession():
+        # Setup_Recession (Mod_Recession.f90, law = nodeshift; after Setup_BC): every block's boundary nodes, sorted
+        # by their coordinates (bx, bid, perm), freed at its return
+        if not moving: return
+        H.phase = "recession"
+        nbn = sum((d[0] + 1) * (d[1] + 1) * (d[2] + 1) - max(d[0] - 1, 0) * max(d[1] - 1, 0) * max(d[2] - 1, 0)
+                  for d in (B["dim"] for B in blocks))     # n_boundary_nodes
+        A(("rec.bx",), 8 * 3 * nbn); A(("rec.bid",), 4 * 4 * nbn); A(("rec.perm",), 4 * nbn)
+        for k in ("bx", "bid", "perm"): H.free(("rec." + k,))
+
     # the order of the set-up: before partition-first the arrays of every block, then the boundary conditions; from
     # partition-first on the nodes, the boundary conditions and the partition, then the arrays (Wrap_Setup.f90).
     # Check_IC_Values, Check_State: no allocation
     if has(state, "partition-before-arrays"):
-        geometry(); bc()
+        geometry(); bc(); recession()
         # own-values (keep_own_values, right after the partition): the rows of the records the rank works on, those
         # of its blocks and the connections whose source block is its own, copied to a table of their own; the table
         # of every record freed. With every record the rank's own (one rank) nothing moves
@@ -447,7 +475,7 @@ def replay(case, N, rank, state, detail=False):
             for k in ("bcw", "bcc", "bcpg", "bcaif", "chig"): H.free((k,))
         data()
     else:
-        data(); bc()
+        data(); bc(); recession()
     # 4. partition, schedules (small), build_local_bc_index (Mod_GhostExchange.f90)
     H.phase = "partition"
     A(("local_bc_idx",), 4 * n_local); A(("local_bf_idx",), 4 * n_local)
@@ -477,12 +505,13 @@ def replay(case, N, rank, state, detail=False):
     for b in sorted(local):
         B = [x for x in blocks if x["b"] == b][0]; c = counts(B["dim"])
         A(("pack", b), MVEC * c["Nn"])   # pack_nodes, Adapter_Morph.f90
-        g = ("geom", b) if not has(state, "static-bundle-free") else ("geom", 0)
+        g = ("geom", b) if (moving or not has(state, "static-bundle-free")) else ("geom", 0)
         A(g + ("vol",), 8 * c["Gm"]); A(g + ("vol_old",), 8 * c["Gm"]); A(g + ("M",), MTENS * c["Gm"])
         A(g + ("dl",), MVEC * c["Gm"]); A(g + ("dV",), 8 * 6 * c["C"])           # dV_swept(6, i, j, k)
         for d in (1, 2, 3): A(g + ("dir%d" % d,), MFACE * c["F%d" % d])
         for d in (1, 2, 3): H.touch(("dir%d" % d, b))                 # the copy-back writes the block's dir
-        if has(state, "static-bundle-free"):  # blockwise-writes: freed after the copy-back (static mesh)
+        if has(state, "static-bundle-free") and not moving:  # blockwise-writes: freed after the copy-back
+            # (a static mesh; a moving one keeps it: Morph_Update rewrites it every step)
             for k in ("vol", "vol_old", "M", "dl", "dV", "dir1", "dir2", "dir3"): H.free(g + (k,))
         H.free(("pack", b))       # node, a local of Adapter_Block_Metrics: freed at its return, after the bundle
     for B in blocks:                                                 # xc of every block on every rank
@@ -501,7 +530,7 @@ def replay(case, N, rank, state, detail=False):
         if b in local: continue
         for v in ("TO", "R", "dtlocal", "qvol", "rho_s", "k_s", "cp_s", "mdot_pg", "chi", "chiO", "dchi", "p_pg", "p_pgO",
                   "u_pg", "p_new", "eta_pg", "eta_prev", "eta_st", "eta_stO", "pi_pg", "T_prev", "T", "matID",
-                  "p_prev", "eta_st_prev", "dt_prev"):
+                  "p_prev", "eta_st_prev", "dt_prev", "vol_old.f", "dV_swept.f"):   # (+ a moving mesh's history)
             H.free((v, b))
         if darcy and b in rnb and has(state, "bounding-boxes") and not has(state, "partition-before-arrays"):  # the box copied out, the whole freed
             A(("gam_pg.box", b), 8 * 9 * source_box(B, local))
@@ -531,6 +560,40 @@ def replay(case, N, rank, state, detail=False):
                 A(("IOwall.mesh", B["b"], f), 8 * 3 * nn); A(("IOwall.vars", B["b"], f), 8 * onwall * nc)
     # 9. first solution write (root fills IOfield vars; the gathers to root of Mod_GhostExchange.f90 keep remote T,
     #    matID, qvol with ghosts) and the wall write (IO_Wall.f90 Extract_Properties_From_BC, kept copies)
+    # 8b. a moving mesh with pyrolysis: the steps before that write (sol-diter = 2), each Update_Mesh and the
+    #    pyrolysis remap: the remap's work arrays, kept for the run (Mod_ALE_Remap.f90), each receding block's
+    #    nodal shift (Adapter_Morph.f90 law_shift_, kept), and Update_Mesh's packed nodes and their copy, one
+    #    block at a time, freed at its return
+    def mesh_update_nodes(B):
+        # Update_Mesh's packed nodes of a local block and their copy (Adapter_Morph.f90), freed at its return
+        c = counts(B["dim"])
+        A(("upd.node",), MVEC * c["Nn"]); A(("upd.node_old",), MVEC * c["Nn"])
+        H.free(("upd.node",)); H.free(("upd.node_old",))
+    def face_metric_centres():
+        # then Update_Mesh refreshes the face metrics (Lib_Stencil_Metrics.f90 Setup_Face_Metrics): the cell centres
+        # xc of every block on every rank, written whole, freed at its return
+        for B in blocks:
+            c = counts(B["dim"]); A(("xc.step", B["b"]), 24 * c["Gm"])
+        for B in blocks: H.free(("xc.step", B["b"]))
+    if moving and pyro:
+        H.phase = "step"
+        rb = [B for B in blocks if B["b"] in local] if has(state, "remap-arrays-local") else list(blocks)
+        rb306 = [B for B in rb if any(t == 306 for (_, _, t) in B["faces"])]
+        cmax = max([counts(B["dim"])["C"] for B in rb] or [0])   # the largest block (of this rank)
+        nq = 5 + NSUB + (2 if tr else 0)         # QM - 1 + nsub, + 2 under tr-bdf2 (Remap_Pyrolysis_ALE)
+        n306 = sum(n for (_, _, n, t) in allrec if t == 306)
+        A(("remap.qo",), 8 * nq * cmax); A(("remap.qn",), 8 * nq * cmax); A(("remap.moved",), 4 * cmax)
+        A(("remap.qwall",), 8 * nq * max(n306, 1))           # one column per 306 record of the mesh
+        for B in rb306: A(("remap.map306", B["b"]), 4 * counts(B["dim"])["C"])   # a block with 306 faces
+        A(("remap.ord306",), 4 * max(nstored, 1))
+        for B in blocks:
+            if B["b"] not in local: continue
+            ni_, nj_, nk_ = B["dim"]
+            for (f, n, t) in B["faces"]:            # the shifted face's nodes (law_shift_(b)%disp)
+                if t == 306: A(("law_shift", B["b"]), MVEC * {1: (nj_ + 1) * (nk_ + 1), 2: (ni_ + 1) * (nk_ + 1),
+                                                            3: (ni_ + 1) * (nj_ + 1)}[(f + 1) // 2])
+            mesh_update_nodes(B)
+        face_metric_centres()
     H.phase = "output"
     # blockwise-writes (IO_Solution.f90 Write_vtk_tec, block by block): the arrays of one block travel in turn, in this
     # order -- T, matID, qvol, then the rows by code (Field_List_m output rows with managed and output, in list order;
@@ -547,6 +610,7 @@ def replay(case, N, rank, state, detail=False):
         for b in sorted(local):
             c = counts([x for x in blocks if x["b"] == b][0]["dim"])
             for (v, nc, gh) in seq: A(("sbuf", b, v), 8 * max(nc * c["C"], 1)); H.free(("sbuf", b, v))
+            if moving: A(("nodebuf", b), 24 * c["Nn"]); H.free(("nodebuf", b))   # gather_node_to_root's send
     if is_root:
         for B in blocks:
             b = B["b"]; c = counts(B["dim"])
@@ -554,6 +618,8 @@ def replay(case, N, rank, state, detail=False):
             # + p_pgO, eta_stO by code and the three tr-bdf2 rows under the key): cells x components, ghosts where noted
             rows_C = 0 if not darcy else (2 + 3 + 3) + (5 if tr else 0)  # rho_s mdot_pg; u_pg(3); eta_prev eta_st T_prev
             rows_G = 0 if not darcy else 2                                  # p_pg, TO with ghosts
+            if moving and b not in local:   # gather_node_to_root (Write_vtk_tec): the block's current nodes
+                A(("nodebuf", b), 24 * c["Nn"]); H.free(("nodebuf", b))
             if has(state, "blockwise-output") and b not in local:
                 # root: per array the receive buffer, then root's copy of the array (T, matID, qvol not zeroed and
                 # written on their cells only, the rows zeroed by Field_Allocate), the buffer freed; once the
@@ -582,6 +648,15 @@ def replay(case, N, rank, state, detail=False):
     for B in blocks:
         H.free(("kept.T", B["b"])); H.free(("kept.matID", B["b"]))
     H.free(("kept_Tg",)); H.free(("kept_matIDg",)); H.free(("wall_buf",))
+    # 10. a moving mesh with pyrolysis: the step after the first output (sol-diter = 2: the third of the gate's four
+    #    steps), its mesh update's transients of 8b again, on what the output leaves (root: the output arrays of every
+    #    block, written by it and kept); the remap's arrays and the nodal shifts are 8b's, kept. A static mesh has no
+    #    mesh update (Update_Mesh returns at once), so its replay ends at the output
+    if moving and pyro:
+        H.phase = "step-after-output"
+        for B in blocks:
+            if B["b"] in local: mesh_update_nodes(B)
+        face_metric_centres()
     return H, terms
 
 def source_box(B, local):
@@ -623,8 +698,8 @@ def run(case, N, state):
     other = max((out[r] for r in range(1, N)), key=lambda h: h.peak_lo) if N > 1 else None
     return root, other
 
-GATE_CASES = ["gate2d", "gatet2", "gate3d"]
-TWINS = ["tw2d", "twt2", "tw3d"]
+GATE_CASES = ["gate2d", "gatet2", "gate3d", "gater2"]
+TWINS = ["tw2d", "twt2", "tw3d", "twr2"]
 
 def named_state(opt):
     """the code state named after OPT on the command line when it lies between two states (STATE+ITEM+...)"""

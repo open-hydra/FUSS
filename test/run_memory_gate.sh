@@ -9,8 +9,10 @@
 #               Cases (generated in WORKDIR by test/tools/gen_memory_case.py,
 #               split 4 x 4 by test/tools/split_blocks.py): gate2d (legacy
 #               400 x 400 x 1), gatet2 (type-2 pyrolysis 400 x 400 x 1), gate3d
-#               (legacy 64 x 64 x 64), and their floor twins tw2d, twt2, tw3d
-#               (16 x 16 x 1, 16 x 16 x 1, 16 x 16 x 16: the same keys, tables
+#               (legacy 64 x 64 x 64), gater2 (gatet2 with its top face an
+#               ablating wall 306 whose blocks recede), and their floor twins
+#               tw2d, twt2, tw3d, twr2 (16 x 16 x 1, 16 x 16 x 1, 16 x 16 x 16,
+#               16 x 16 x 1: the same keys, tables
 #               and block count, a few MiB of arrays that the model computes).
 #               The files must have the sizes memmodel.py --files computes (the
 #               model counts the buffer of their reads). Each case runs once at 1
@@ -174,7 +176,7 @@
 #               and with more than one run each rank's bracket per run (its
 #               folder named) and the minima graded; the gate's last lines count
 #               the legs graded on more than one case run ("case runs repeated:
-#               k of 9 legs", 0 when none), the runs added by reason and the
+#               k of 12 legs", 0 when none), the runs added by reason and the
 #               twin runs made again: a rising count says the noise changed.
 #               What the rule cannot see: a real growth present in some runs
 #               only (an allocation on a timing-dependent path), graded away by
@@ -319,9 +321,10 @@ echo
 
 # --- the cases: generated, split 4 x 4 ----------------------------------------
 declare -A SPEC=([gate2d]="legacy 400 400 1" [gatet2]="type2 400 400 1" [gate3d]="legacy 64 64 64"
-                 [tw2d]="legacy 16 16 1" [twt2]="type2 16 16 1" [tw3d]="legacy 16 16 16")
-CASES=(gate2d gatet2 gate3d)
-TWINS=(tw2d twt2 tw3d)
+                 [tw2d]="legacy 16 16 1" [twt2]="type2 16 16 1" [tw3d]="legacy 16 16 16"
+                 [gater2]="receding 400 400 1" [twr2]="receding 16 16 1")
+CASES=(gate2d gatet2 gate3d gater2)
+TWINS=(tw2d twt2 tw3d twr2)
 fail=0
 run_one() {  # run_one <case> <N> <tag>: one run of the case under memwrap, its files in runs/<case>.m<N>.<tag>/mem
   local c=$1 n=$2 t=$3 d="$WORK/runs/$1.m$2.$3" rc k=1 m=1 s
@@ -408,7 +411,8 @@ ORDER = sys.argv[6].split()                          # the model's states, in or
 for x in sorted({binstate, target} - {""}):         # a state between two (this tree's): after its state
     if "+" in x: ORDER.insert(ORDER.index(x.split("+")[0]) + 1, x)
 MiB, U, PAGE = 1024.0, 4.0, 4.0 / 1024.0            # KiB -> MiB; U in MiB; a 4 KiB page in MiB
-CASES, TWIN = ("gate2d", "gatet2", "gate3d"), {"gate2d": "tw2d", "gatet2": "twt2", "gate3d": "tw3d"}
+CASES = ("gate2d", "gatet2", "gate3d", "gater2")
+TWIN = {"gate2d": "tw2d", "gatet2": "twt2", "gate3d": "tw3d", "gater2": "twr2"}
 JUDGE = 0.25                                         # a bracket wider than JUDGE x tol is not judged
 SCAP = U / 4                                         # a twin whose three runs spread more cannot give the floor
 
@@ -746,7 +750,7 @@ fi
 
 # --- byte identity: the 8-rank outputs against the 1-rank outputs -------------------------------------
 if bash "$ROOT/test/run_mpi_gate.sh" -b "$EXE" -w "$WORK/bytes" -c "$WORK/cases/gate2d:8" -c "$WORK/cases/gatet2:8" \
-     -c "$WORK/cases/gate3d:8" > "$WORK/bytes.log" 2>&1; then
+     -c "$WORK/cases/gate3d:8" -c "$WORK/cases/gater2:8" > "$WORK/bytes.log" 2>&1; then
   grep -E "PASS|FAIL" "$WORK/bytes.log" | grep -v "MPI tags"
 else
   grep -E "PASS|FAIL" "$WORK/bytes.log" | grep -v "MPI tags"
