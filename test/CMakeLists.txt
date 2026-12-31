@@ -369,7 +369,9 @@ endfunction()
 # and 281.91 s (9.05 to 12.61), through ctest alone 175.55 s (6.25 to 10.05), in a run of the whole gate tier a stop at
 # the 300 s it had (20 to 22 processes busy); on a 48-core machine, in a run of the whole tier, 276.23 s (the tier's
 # load 35.0 at its start, 34.6 at its end)
-# Receding 700 s, RecedingWave 400 s and RecedingAll 5400 s: 5 x the larger of two walls alone, rounded up to the next 100 s
+# Receding 700 s, RecedingWave 400 s and RecedingAll 5400 s: 5 x the larger of two walls of 2026-12-30, rounded up
+# to the next 100 s (one gate at a time, 1 thread, work folders on a local disk; with the sync of the default writer,
+# then without it): Receding 133.5 s and 132.6 s, RecedingWave 76.5 s and 75.2 s, RecedingAll 1055.9 s and 1064.8 s
 set(_PHYSICS_GATES
   Freestream:freestream:300 Conservation:conservation:300 Bc303Qrad:bc303_qrad:300 Bc303Qrad1d:bc303_qrad_1d:300
   RadiationEquilibrium:radiation_equilibrium:300 ConjugateTwoLayer:conjugate_two_layer:300
@@ -414,7 +416,7 @@ foreach(_g IN LISTS _PHYSICS_GATES)
   list(GET _g 2 _timeout)
   fuss_add_physics_gate(${_name} ${_gate} ${_timeout})
 endforeach()
-# receding with its .slow grids N160/N320 (-a)
+# receding with its .slow grids N160/N320 (-a; 1055.9 s and 1064.8 s alone, 1 thread)
 fuss_add_physics_gate(RecedingAll receding 5400 -a)
 # the cross-thread leg of pyrolysis (energy_audit at 1 and FUSS_GATE_THREADS threads, byte for byte)
 set_tests_properties(Gate_Pyrolysis PROPERTIES PROCESSORS ${FUSS_GATE_THREADS})
@@ -426,7 +428,8 @@ set_tests_properties(Gate_DarcyTrbdf2Fallback PROPERTIES PROCESSORS ${FUSS_GATE_
 # 1.9-2.5 s, Gate_GuardDemosMPI 110-138 s (67 s on pcprop9), Gate_RuntimeIniMPI 6.5-7.5 s). Gate_GuardDemosMPI 1300 s:
 # 5 x its walls of 2026-12-30 with the default writer, which it keeps and which since ORION 2.3 syncs every output
 # file (alone 174.8 s; one at a time beside other tests 248.35 s), rounded up to the next 100 s. Gate_MPI 1500 s, also
-# on the default writer: 5 x the larger of two walls alone, rounded up to the next 100 s. The runtime-input gates take
+# on the default writer: 5 x the larger of two walls of 2026-12-30 alone (work folders on a local disk: 293.5 s and
+# 239.6 s), rounded up to the next 100 s. The runtime-input gates take
 # 8 x their per-run bound (300 s, 900 s on N > 1 ranks) plus a margin, so that the script reports a hung run itself.
 # ctest_requires.sh turns a missing requirement into a skip (77): Intel MPI for the
 # MPI gates, the build's own compiler (its version: gfortran reads only its own .mod files), CMakePresets.json

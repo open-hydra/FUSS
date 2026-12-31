@@ -251,16 +251,32 @@ contains
     use FUSS_Mod_GhostExchange, only: exchange_node_planes
     use FUSS_Mod_Periodic_Checks, only: Check_Periodic_Faces
     use FUSS_Lib_Stencil_Metrics, only: Setup_Face_Metrics
+    use FUSS_Global_m,       only: gc
+    use FUSS_Parameters_m,   only: guide
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     real(R8),               intent(in)    :: t, dt
     ! Local
-    integer  :: b, ci, cj, ck, si, sj, sk
+    integer  :: b, ci, cj, ck, si, sj, sk, ii, ib, g, Im, Jm, Km, Fm
     logical  :: ok, nodeshift
     real(R8) :: gcl_rel, sweep_ratio
     character(len=256) :: message
 
     if ( .not. obj_mesh_motion%enabled ) return
+
+    ! The start geometry's ghost volumes at the shared faces (101; a periodic face 201 is one) of this rank's blocks:
+    ! the connection metrics left them in the ghost cells of vol, for the geometry the mesh is leaving, and refresh vol
+    ! after the move (below); the remap reads them in the ghost cells of vol_old, which nothing else writes.
+    do ii = 1, domain%n_local_bc
+      ib = domain%local_bc_idx(ii)
+      if ( domain%bc(ib)%type /= 101 ) cycle
+      b  = domain%bc(ib)%b
+      Im = domain%bc(ib)%i ; Jm = domain%bc(ib)%j ; Km = domain%bc(ib)%k ; Fm = domain%bc(ib)%f
+      do g = 1, gc
+        domain%blk(b)%vol_old(Im - guide(Fm,1)*g, Jm - guide(Fm,2)*g, Km - guide(Fm,3)*g) = &
+          domain%blk(b)%vol(Im - guide(Fm,1)*g, Jm - guide(Fm,2)*g, Km - guide(Fm,3)*g)
+      enddo
+    enddo
 
     ! Surface recession: one displacement per surface
     ! node, over every block that shares it, BEFORE any per-block law.

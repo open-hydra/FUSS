@@ -203,6 +203,7 @@ module FUSS_Config_Types_m
     real(R8)            :: gcl_tol      ! max acceptable relative GCL residual
     logical             :: taper        ! taper motion to zero on the block boundary
     logical             :: skip_bc_metrics_refresh = .false.  ! TEST ONLY: keep the ghost metrics of the first step
+    logical             :: remap_no_reconstruction = .false.  ! TEST ONLY: the remap's slopes 0 (first order)
     ! Useful variables
     logical             :: enabled      ! .true. unless law == 'static'
   end type mesh_motion_t

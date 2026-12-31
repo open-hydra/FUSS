@@ -988,7 +988,40 @@ gate_receding () {
   dtol=$(awk '{print $6}' <<< "$decay_row")
   order_val=$(awk '{print $4}' <<< "$order_row")
   KEYNUM="order=${order_val:-?} (band 1.6-2.4)  finest-grid decay rel.diff=${reldiff:-?} (tol ${dtol:-?})"
-  return $rc
+  [ "$rc" -eq 0 ] || return $rc
+
+  # the red control in the same binary -- the same grids with every slope of the remap 0 (TEST ONLY
+  # remap-no-reconstruction): the donor cell's first order, which verify.py must refuse
+  local red="$WORK/receding_red"
+  rm -rf "$red"
+  mkdir -p "$red"
+  cp "$dest/generate.py" "$dest/verify.py" "$dest/conv_rule.py" "$red/"
+  for n in $grids; do
+    nd=$(printf 'N%03d' "$n")
+    stage "$src/$nd" "$red/$nd"
+    sed -i 's/^law = translation$/law = translation\nremap-no-reconstruction = true/' "$red/$nd/input.ini"
+    grep -q '^remap-no-reconstruction = true$' "$red/$nd/input.ini" \
+      || { KEYNUM="$KEYNUM; red control $nd: the key was not set"; return 1; }
+    solve "$red/$nd" "$NTHREADS" || { KEYNUM="$KEYNUM; red control $nd: solver exit (see $red/$nd/run.log)"; return 1; }
+  done
+  if python3 "$red/verify.py" > "$red/verify.log" 2>&1; then
+    KEYNUM="$KEYNUM; the red control PASSED (see $red/verify.log)"
+    return 1
+  fi
+  # its FAIL counts only after the checks ran: a decay row of every grid, the order line, the result line
+  local nrow=0 ngrid=0
+  for n in $grids; do
+    ngrid=$((ngrid + 1))
+    grep -qE "^  $n +[0-9]+\.[0-9]+ +[0-9.]+e[-+][0-9]+ +[0-9.]+e[-+][0-9]+ +[0-9.]+e[-+][0-9]+ +[0-9.]+e[-+][0-9]+" \
+      "$red/verify.log" && nrow=$((nrow + 1))
+  done
+  if [ "$nrow" -ne "$ngrid" ] || ! grep -qF '(order) max|dT| [K]' "$red/verify.log" \
+      || ! grep -q '^  Result: FAIL$' "$red/verify.log"; then
+    KEYNUM="$KEYNUM; red control: verify.py stopped before its checks ($nrow of $ngrid decay rows, see $red/verify.log)"
+    return 1
+  fi
+  KEYNUM="$KEYNUM; red control order=$(awk '/^  [0-9]+ / && NF==7 {line=$0} END{print line}' "$red/verify.log" | awk '{print $4}') (fails, as it must)"
+  return 0
 }
 
 # ---------------------------------------------------------------------------

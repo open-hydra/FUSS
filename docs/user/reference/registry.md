@@ -81,6 +81,7 @@
 | gcl-tolerance | 1.0e-10 | > 0 |  no | Max relative discrete-GCL residual before the run is stopped |
 | taper-to-boundary | .false. | logical |  no | Taper prescribed motion to zero on the block boundary |
 | skip-bc-metrics-refresh | .false. | logical |  no | TEST ONLY: do not rebuild the ghost-cell and face metrics after the mesh moves |
+| remap-no-reconstruction | .false. | logical |  no | TEST ONLY: the red control of the order and shared-face gates; leave it false |
 
 ## FUSS-Pyrolysis
 

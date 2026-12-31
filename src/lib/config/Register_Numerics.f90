@@ -133,6 +133,14 @@ contains
     call reg%add( trim(section), 'skip-bc-metrics-refresh', obj_mesh_motion%skip_bc_metrics_refresh, '.false.', &
                   'TEST ONLY: do not rebuild the ghost-cell and face metrics after the mesh moves', 'logical', .false. )
 
+    ! TEST ONLY red control of the second-order remap: every slope of the reconstruction 0, so a
+    ! swept volume carries its donor's mean (first order; the boundary faces keep the wall's own state), and
+    ! in the pyrolysis remap each cell's own vector through a face shared by two blocks (the first-order
+    ! remap's rule, which the pair audit refuses where such a face sweeps a volume)
+    call reg%add( trim(section), 'remap-no-reconstruction', obj_mesh_motion%remap_no_reconstruction, '.false.', &
+                  'TEST ONLY: the red control of the order and shared-face gates; leave it false', &
+                  'logical', .false. )
+
   end subroutine Register_Mesh_Motion
 
 

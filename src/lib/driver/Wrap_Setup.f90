@@ -748,9 +748,9 @@ contains
 
       if ( trim(obj_time_scheme%integration_variables) /= 'cons' ) then
         write(*,'(A)') ' [ERROR] mesh motion requires integration-variables = cons.'
-        write(*,'(A)') '         The primitive path integrates T with a rho*cp coefficient and'
-        write(*,'(A)') '         carries no ALE swept-volume term, so it would silently ignore'
-        write(*,'(A)') '         the volume change instead of conserving energy across it.'
+        write(*,'(A)') '         The primitive path integrates T with a rho*cp coefficient, so it'
+        write(*,'(A)') '         conserves the energy only where rho*cp is constant; the moving mesh'
+        write(*,'(A)') '         (its once-per-step remap and conservation gates) is built on cons.'
         bad = .true.
       endif
 

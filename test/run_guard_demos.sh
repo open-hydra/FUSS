@@ -186,7 +186,7 @@ demo multigrid  1 "not compatible with multigrid" \
 levels = 2
 level1-iter = 3
 level2-iter = 3"
-demo primitive  1 "requires integration-variables = cons"           "integration-variables=prim"
+demo primitive  1 "conserves the energy only where rho*cp is constant" "integration-variables=prim"
 demo steady     1 "requires a time-accurate run"                    "time-accurate=false"
 demo restart    1 "cannot be restarted"                             "law=prescribed" "newrun=false"
 
