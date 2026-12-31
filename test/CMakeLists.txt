@@ -252,6 +252,52 @@ set_tests_properties(RemapColumns PROPERTIES LABELS "fast;implementation;unit" T
                      PASS_REGULAR_EXPRESSION "RemapColumns: PASS"
                      FAIL_REGULAR_EXPRESSION "RemapColumns: FAIL")
 
+# The rows of a neighbour block's gas histories the pyrolysis remap keeps at the shared faces (RemapRows): one per
+# shared face of a receding block of the rank, each face its own row, none in a run whose mesh does not move, without
+# the pressure model, or of one block without a shared face; and its per-face work arrays: a column per wall face, per
+# wall or shared face
+add_fortran_executable(remap_rows_check unit/remap_rows_check.f90)
+add_test(NAME RemapRows COMMAND remap_rows_check)
+set_tests_properties(RemapRows PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "RemapRows: PASS"
+                     FAIL_REGULAR_EXPRESSION "RemapRows: FAIL")
+
+# The block audit of the pyrolysis remap (RemapAudit), on hand-made states of one block whose cell receives through a
+# shared face: a block without reactive solid and stored gas that receives both passes (its tolerance holds what
+# crossed the face), a block with content passes; the energies with a temperature in the table under both gas
+# closures, and the recovery of a cell inside it; the wall temperatures at which a material has a state.
+# RemapAuditStop, RemapAuditStopZero, RemapAuditNaN: an imbalance of the block with content, of the block without, and
+# a NaN stop the run (on three ranks, one of them finding it: RemapAuditStopMPI, in the MPI tier); RemapRecoverStop: the
+# recovery of a cell whose energy lies above the table stops it. Each of the three passes on the stop together with the
+# audit's own line of sums, whose printed values are the closed form of what crossed the face: the energy QF(1) dV =
+# 1.3650E-01 in the block with content, the reactive solid (QF(6) + QF(7)) dV = 4.2354E-07 in the block without (a NaN
+# on its left with the NaN), in either order of the two lines; a line of another quantity fails it
+add_fortran_executable(remap_audit_check unit/remap_audit_check.f90)
+set(_audit_stop "STOP: pyrolysis remap: a block failed its conservation audit")
+set(_audit_sums_e "V_old = +1\\.3650E-01, sum of boundary sweeps = +1\\.3650E-01")
+set(_audit_sums_m "V_old = +4\\.2354E-07, sum of boundary sweeps = +4\\.2354E-07")
+set(_audit_sums_n "V_old = +NaN, sum of boundary sweeps = +4\\.2354E-07")
+add_test(NAME RemapAudit COMMAND remap_audit_check)
+set_tests_properties(RemapAudit PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "RemapAudit: PASS"
+                     FAIL_REGULAR_EXPRESSION "RemapAudit: FAIL")
+add_test(NAME RemapAuditStop COMMAND remap_audit_check imbalance)
+set_tests_properties(RemapAuditStop PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "${_audit_sums_e}.*${_audit_stop};${_audit_stop}.*${_audit_sums_e}"
+                     FAIL_REGULAR_EXPRESSION "RemapAudit: FAIL;the reactive solid remapped;the gas remapped")
+add_test(NAME RemapAuditStopZero COMMAND remap_audit_check imbalance0)
+set_tests_properties(RemapAuditStopZero PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "${_audit_sums_m}.*${_audit_stop};${_audit_stop}.*${_audit_sums_m}"
+                     FAIL_REGULAR_EXPRESSION "RemapAudit: FAIL;the energy remapped;the gas remapped")
+add_test(NAME RemapAuditNaN COMMAND remap_audit_check nan)
+set_tests_properties(RemapAuditNaN PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "${_audit_sums_n}.*${_audit_stop};${_audit_stop}.*${_audit_sums_n}"
+                     FAIL_REGULAR_EXPRESSION "RemapAudit: FAIL;the energy remapped;the gas remapped")
+add_test(NAME RemapRecoverStop COMMAND remap_audit_check recover)
+set_tests_properties(RemapRecoverStop PROPERTIES LABELS "fast;implementation;unit" TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "the remapped energy of block 1, cell .1, 1, 1. has no temperature in its table"
+                     FAIL_REGULAR_EXPRESSION "RemapAudit: FAIL")
+
 # The exchange of entry values with a selection of receiving blocks (EntryValues): on three ranks the entries of the
 # selected blocks travel, in pairs per rank pair, a rank pair with none posts nothing, the others keep their values,
 # and a send entry gives its source face and receiving block (EntryValuesMPI, in the MPI tier); on one process nothing
@@ -361,6 +407,13 @@ if (USE_MPI)
                 bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/entry_values_mpi.sh $<TARGET_FILE:entry_values_check>
                 ${_WORK}/EntryValuesMPI)
   set_tests_properties(EntryValuesMPI PROPERTIES PROCESSORS 3)
+  # the stop of RemapAuditStop on three ranks, rank 1 alone finding a block that does not balance, through the audit
+  # and through the stop given each rank's verdict: every rank stops, with exit code 1 and its STOP line, within the
+  # script's time limit (remap_audit_mpi.sh)
+  fuss_register(RemapAuditStopMPI 120 "needs-mpi;implementation;unit"
+                bash ${CMAKE_CURRENT_SOURCE_DIR}/unit/remap_audit_mpi.sh $<TARGET_FILE:remap_audit_check>
+                ${_WORK}/RemapAuditStopMPI)
+  set_tests_properties(RemapAuditStopMPI PROPERTIES PROCESSORS 3)
 endif()
 
 # ===========================================================================
@@ -414,8 +467,9 @@ set(_PHYSICS_GATES
   AblationNodeshiftInert:ablation_nodeshift_inert:300 AblationRemapUniform:ablation_remap_uniform:300
   AblationAtc22:ablation_atc22:3000 AblationAtc23:ablation_atc23:6600 AblationCoupled307:ablation_coupled307:300
   AblationSmoothing:ablation_smoothing:300 AblationRecedingFront:ablation_receding_front:300
+  AblationWallOutside:ablation_wall_outside:300
   PeriodicMotion:periodic_motion:300 PeriodicReceding:periodic_receding:300 PeriodicDarcy:periodic_darcy:300
-  PeriodicSharedFace:periodic_shared_face:300
+  PeriodicSharedFace:periodic_shared_face:300 MaterialFace:material_face:300
   RecedingWave:receding_wave:400 LinearDeform:linear_deform:300 SeamOrder:seam_order:900
   RemapWallOutside:remap_wall_outside:300
   BenchDtLadderT1:bench_dt_ladder_t1:300 BenchDtLadderT2:bench_dt_ladder_t2:300 BenchDtLadderT3:bench_dt_ladder_t3:300

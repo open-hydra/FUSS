@@ -583,9 +583,26 @@ def replay(case, N, rank, state, detail=False):
         nq = 5 + NSUB + (2 if tr else 0)         # QM - 1 + nsub, + 2 under tr-bdf2 (Remap_Pyrolysis_ALE)
         n306 = sum(n for (_, _, n, t) in allrec if t == 306)
         A(("remap.qo",), 8 * nq * cmax); A(("remap.qn",), 8 * nq * cmax); A(("remap.moved",), 4 * cmax)
-        A(("remap.qwall",), 8 * nq * max(n306, 1))           # one column per 306 record of the mesh
-        for B in rb306: A(("remap.map306", B["b"]), 4 * counts(B["dim"])["C"])   # a block with 306 faces
-        A(("remap.ord306",), 4 * max(nstored, 1))
+        nw = (7 if tr else 5) + NSUB             # the wall vector under type 2 (Remap_Pyrolysis_ALE)
+        # the per-face work arrays (Remap_Columns_Setup): a column per wall face (301-307) of the rank (qwall, wwall,
+        # twall), per wall or shared face (101) of the rank (qface); none for the other records
+        nwall_ = sum(n for (b, _, n, t) in allrec if b in local and 301 <= t <= 307)
+        nconn_ = sum(n for (b, _, n, t) in allrec if b in local and t == 101)
+        for k, m, c in (("qwall", nq, nwall_), ("wwall", nw, nwall_), ("qface", 3, nwall_ + nconn_), ("twall", 1, nwall_)):
+            A(("remap." + k,), 8 * m * max(c, 1))
+        A(("remap.lrec",), 4 * max(nstored, 1))
+        for B in rb:                             # bmap: an index array for each face of the block that holds records
+            fr = [n for (f, n, t) in B["faces"] if t != 0 or not has(state, "null-faces-apart")]
+            A(("remap.bmap", B["b"]), 4 * sum(fr))     # (none for the null faces, kept apart: the k faces of a 2-D block)
+        # the rows of the partner's gas histories at the shared faces of the rank's receding blocks (Remap_Rows_Setup:
+        # 8 nh gc B a row, nh = 3, 5 under tr-bdf2, gc = 2) and their map over the rows of the rank's connections table
+        # (4 B a row), only where such a face exists. Not listed: the partners' values on their way between ranks,
+        # 8 gc nw B per entry, freed within the step
+        recb = {B["b"] for B in blocks if any(t == 306 for (_, _, t) in B["faces"])}
+        nrow_ = sum(n for (b, _, n, t) in allrec if b in local and b in recb and t == 101)
+        if nrow_:
+            ntab = (nconn_ + nbsx) if has(state, "rows-by-rank") else n101
+            A(("remap.hrow",), 8 * (5 if tr else 3) * 2 * nrow_); A(("remap.crow",), 4 * ntab)
         for B in blocks:
             if B["b"] not in local: continue
             ni_, nj_, nk_ = B["dim"]

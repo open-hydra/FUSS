@@ -82,7 +82,7 @@
 #               The groups added since -- append a new one here and to CASES, do
 #               NOT start a second gate script: one physics gate for every group,
 #               not one per phase. Each gate_<name> function below says what its
-#               case proves; CASES (-h prints it) holds the 69 names in the order
+#               case proves; CASES (-h prints it) holds the 71 names in the order
 #               they run:
 #                 radiation_equilibrium, conjugate_receding, conjugate_receding_t2
 #                             -- see their gate_ functions.
@@ -129,10 +129,14 @@
 #                 ablation_*  -- the ablating walls 306/307, cases under
 #                                test/pyrolysis/ablation/: zero_blowing, seb_closure,
 #                                306_static, atc21, nodeshift_inert, remap_uniform, atc22,
-#                                atc23, coupled307, smoothing, receding_front.
+#                                atc23, coupled307, smoothing, receding_front, wall_outside
+#                                (receding_front/front with a wall above its tables).
 #                 periodic_*  -- periodic faces (201): periodic_motion,
 #                                periodic_receding, periodic_darcy, periodic_shared_face
 #                                (the pyrolysis remap across the faces two blocks share).
+#                 material_face -- the pyrolysis remap across a face two receding blocks of
+#                                two materials share (a deck written into the work folder): each
+#                                side carries its own state; one NOTICE, chi kept, the energy closure.
 #                 receding_wave, linear_deform, seam_order -- the remap's order on a moving
 #                                mesh, series written into the work folder: the exact travelling
 #                                wave of receding_front's line (N200..N800, both remaps), a linear
@@ -301,8 +305,8 @@ CASES=(freestream conservation bc303_qrad bc303_qrad_1d radiation_equilibrium co
        bench_pressure_transient bench_transpiration bench_sharp_front bench_baum_atreya bench_zhang2010
        ablation_zero_blowing ablation_seb_closure ablation_306_static ablation_atc21
        ablation_nodeshift_inert ablation_remap_uniform ablation_atc22 ablation_atc23 ablation_coupled307
-       ablation_smoothing ablation_receding_front
-       periodic_motion periodic_receding periodic_darcy periodic_shared_face
+       ablation_smoothing ablation_receding_front ablation_wall_outside
+       periodic_motion periodic_receding periodic_darcy periodic_shared_face material_face
        receding_wave linear_deform seam_order remap_wall_outside
        bench_dt_ladder_be bench_dt_ladder_t1 bench_dt_ladder_t2 bench_dt_ladder_t3 darcy_trbdf2_fallback
        darcy_trbdf2_groups bench_baum_atreya_trbdf2 darcy_mass_balance_1d_trbdf2 darcy_trbdf2_moving_pw
@@ -1909,6 +1913,25 @@ gate_ablation_receding_front () {
   [ "$rc" -eq 0 ] && [ "$r2" -eq 0 ]
 }
 
+# The pyrolysis remap at a wall whose temperature lies outside its material's tables: receding_front/front (one block,
+# type 1; solid tables 256-4000 K, gas table 200-3975 K, so the Newton bracket is 257-3974 K) with its back face
+# (block 1, face 1, a closed wall) made a 302 at 3984 K, the bracket's top + 10 K, for two steps. The stage reads no
+# table at a closed wall's temperature and goes on; the remap's face carries the cell's own state and says so once:
+# one NOTICE line, exit 0, no ERROR line. The wall is the pinned face, which never sweeps under nodeshift: the gate
+# pins the notice and a clean end, not the value the fallback carries (it enters only the wall cell's slope)
+gate_ablation_wall_outside () {
+  local dest="$WORK/ablation_wall_outside" rc n
+  stage "$ABL/receding_front/front" "$dest"
+  python3 "$TOOLS/set_face_bc.py" "$dest/INPUT/bc.txt" 1 1 302 "     3.984000E+03," > /dev/null \
+    || { KEYNUM="set_face_bc.py failed"; return 1; }
+  sed -i 's/^iter-threshold = 280$/iter-threshold = 2/' "$dest/input.ini"
+  grep -q '^iter-threshold = 2$' "$dest/input.ini" || { KEYNUM="the step count was not set"; return 1; }
+  solve "$dest" "$NTHREADS"; rc=$?
+  n=$(grep -c '^ \[NOTICE\] pyrolysis remap: the wall of bc.txt record' "$dest/run.log")
+  KEYNUM="exit $rc, $n NOTICE line(s) of the wall outside the tables (1 expected)"
+  [ "$rc" -eq 0 ] && [ "$n" -eq 1 ] && ! grep -q '\[ERROR\]' "$dest/run.log"
+}
+
 # R5's type-2 variant -- pyrolysis across an unequal-spacing 101 interface; the two sides
 # of every connection face carry opposite conduction, gas mass and gas enthalpy flows
 gate_conjugate_receding_t2 () {
@@ -2015,6 +2038,24 @@ gate_periodic_shared_face () {
   solve "$dest/own" "$NTHREADS"; ro=$?
   python3 "$ABL/shared_face/verify.py" "$dest/halo" "$dest/own" "$ro" > "$dest/verify.log" 2>&1; rc=$?
   KEYNUM="closure $(grep -F -m1 '(closure)' "$dest/verify.log" | sed -E 's/.*, ([0-9.e+-]+) of .*/\1/') of |E_tot(0)| (<= 1e-12); own rule stopped, the audit's sum $(grep -F '(own)' "$dest/verify.log" | sed -n 's/.* sum \([^ ]*\) J against L_E \([^ ]*\) J.*/\1 vs L_E \2/p') J (<= 1e-4)"
+  return $rc
+}
+
+# The pyrolysis remap across a face two receding blocks of two materials share (101, 201). periodic_receding with a
+# second material TACOT2 (a copy of TACOT) in block 2, block 1 at 300 K, block 2 at 450 K next to the shared faces and
+# 600 K inside, frozen kinetics, quasi-steady, sdot-override, one step (material_face/generate.py). Each side of such a
+# face carries its own state and the cell next to it has a zero slope along the face normal: one NOTICE of the face,
+# chi 0 in every cell to the remap's derived round-off, and the step-1 energy closure equal to the energy the two
+# sides create, rho_v [h_v(T_1) S_1 + h_v(T_2) S_2] of the step's own swept volumes (material_face/verify.py)
+gate_material_face () {
+  local dest="$WORK/material_face" rc
+  stage "$ABL/periodic_receding" "$dest"
+  python3 "$ABL/material_face/generate.py" "$dest" > "$dest/generate.log" 2>&1 \
+    || { KEYNUM="generate.py failed (see $dest/generate.log)"; return 1; }
+  solve "$dest" "$NTHREADS"; rc=$?
+  [ "$rc" -eq 0 ] || { KEYNUM="solver exit $rc  (see $dest/run.log)"; return 1; }
+  python3 "$ABL/material_face/verify.py" "$dest" > "$dest/verify.log" 2>&1; rc=$?
+  KEYNUM="$(grep -F -m1 '(chi)' "$dest/verify.log" | sed -E 's/.*max \|chi\| ([^ ]+) at .*TOL_CHI ([^ ]+) = .*/chi \1 (<= \2)/'); $(grep -F -m1 '(closure)' "$dest/verify.log" | sed -E 's/.*\|R - L_E\| ([^ ]+) J \(<= ([^ ]+) J\).*/closure \1 J (<= \2 J)/'); $(grep -F -m1 '(notice)' "$dest/verify.log" | sed -E 's/^\(notice\) +[A-Za-z]+ +([0-9]+) NOTICE.*/\1 notice/')"
   return $rc
 }
 

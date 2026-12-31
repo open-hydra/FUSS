@@ -1178,8 +1178,8 @@ contains
       type(FUSS_domain_type), intent(in) :: domain
       logical, intent(out) :: has_error
       logical :: bad
-      integer :: i, b, f, n306
-      integer, allocatable :: face_of(:)
+      integer :: i, j, b, f, n306, bs
+      integer, allocatable :: face_of(:), mat_of(:)
       real(R8) :: m0
 
       bad = .false.
@@ -1247,6 +1247,47 @@ contains
           endif
         end associate
       enddo
+
+      ! Under pyrolysis, two receding blocks that share a face (101; a periodic 201 is read as one) and hold two
+      ! materials: the remap takes such a face as any other block face (Mod_ALE_Remap, Material_Face), each block's
+      ! sweep of it carrying the block's own state, so the remap carries nothing through it from one block to the
+      ! other and does not conserve mass and energy across it where it sweeps a volume (conduction and the gas flow
+      ! still pass through it). One notice per pair of blocks, at its first record in bc.txt order (a record whose
+      ! pair an earlier 101 record joins prints nothing). A block's material: root's IOfield (as above), for a
+      ! receding block whose matID is finite, one value and a material. Without pyrolysis the material count is 0:
+      ! every block keeps 0 and the loop cycles before any lookup. A face whose partner does not recede sweeps
+      ! nothing (its nodes are the partner's, which do not move) and gets no notice
+      if ( .not. bad ) then
+        allocate( mat_of(domain%nb) )
+        mat_of = 0
+        do b = 1, domain%nb
+          if ( face_of(b) == 0 ) cycle
+          associate ( vars => simulation%IOfield(1)%block(b)%vars, dm => domain%blk(b)%dim )
+            if ( any( Not_Finite( vars(2:3,1:dm(1),1:dm(2),1:dm(3)) ) ) ) cycle
+            m0 = vars(2,1,1,1)
+            if ( any( vars(2,1:dm(1),1:dm(2),1:dm(3)) /= m0 ) ) cycle
+            if ( m0 == anint(m0) .and. m0 >= 1.0d0 .and. m0 <= real(obj_pyrolysis%nmat, R8) ) mat_of(b) = nint( m0 )
+          end associate
+        enddo
+        do i = 1, domain%nbound
+          if ( domain%bc(i)%type /= 101 ) cycle
+          b  = min( domain%bc(i)%b, domain%bc(i)%bs )
+          bs = max( domain%bc(i)%b, domain%bc(i)%bs )
+          if ( mat_of(b) == 0 .or. mat_of(bs) == 0 .or. mat_of(b) == mat_of(bs) ) cycle
+          do j = 1, i - 1                                     ! an earlier record of the same two blocks
+            if ( domain%bc(j)%type == 101 .and. min( domain%bc(j)%b, domain%bc(j)%bs ) == b .and. &
+                 max( domain%bc(j)%b, domain%bc(j)%bs ) == bs ) exit
+          enddo
+          if ( j < i ) cycle                                  ! j = i when the scan found none
+          write(*,'(A,I0,A,I0,A,I0,A,A,A,A,A)') ' [NOTICE] blocks ', b, ' and ', bs, &
+            ' recede (law = nodeshift) and share a face (bc.txt record ', domain%bc(i)%rec, &
+            ') between two materials (', trim(obj_pyrolysis%mat(mat_of(b))%name), ', ', &
+            trim(obj_pyrolysis%mat(mat_of(bs))%name), '): the remap carries nothing through that face from one '// &
+            'block to the other, each block''s sweep of it carries the block''s own state, so the remap does not '// &
+            'conserve mass and energy across it where it sweeps a volume.'
+        enddo
+        deallocate( mat_of )
+      endif
 
       has_error = bad
 

@@ -306,7 +306,7 @@ contains
     if ( obj_mesh_motion%enabled ) then
       if ( obj_pyrolysis%enabled ) then
         ! the pyrolysis state (law = nodeshift): energy,
-        ! sub-phase masses and the type-2 gas state, no ghost read
+        ! sub-phase masses and the type-2 gas state; the ghosts across the faces two blocks share are its own fill
         call Remap_Pyrolysis_ALE ( domain(level) )
       else
         call Fill_Ghost_Cell ( domain(level) )

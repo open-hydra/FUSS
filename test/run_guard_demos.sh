@@ -38,6 +38,8 @@ BASE_PYRO="$ROOT/test/pyrolysis/energy_audit"
 BASE_ABL="$ROOT/test/pyrolysis/ablation/demo_base"
 BASE_ABL_PYRO="$ROOT/test/pyrolysis/ablation/demo_base_pyro"
 BASE_ABL_2BLK="$ROOT/test/pyrolysis/ablation/demo_base_2blk"
+BASE_ABL_PREC="$ROOT/test/pyrolysis/ablation/periodic_receding"   # two blocks side by side, both receding (type 2)
+BASE_R5_T2="$ROOT/test/moving-mesh/conjugate_receding_t2"         # two blocks, block 2 does not recede (type 2)
 BASE_DARCY_2BLK="$ROOT/test/pyrolysis/darcy/mass_balance_1d_2x"   # two blocks of 200 cells, type 2, no ablating face
 BASE_R5="$ROOT/test/moving-mesh/conjugate_receding"
 BASE_PER="$ROOT/test/moving-mesh/periodic"       # the periodic decks (generate.py)
@@ -695,6 +697,60 @@ demo_on "$BASE_ABL" abl_multimat       1 "holds more than one material" \
 # runs after the checks of bc.txt, which leave such a block to it), not the rule of one material
 demo_on "$BASE_ABL" abl_receding_matid_nan 1 "holds a value that is not finite (NaN or infinity): matID of block 1" \
     "PY:${IC_LAST/VALUE/NaN}"
+# A face two receding blocks of two materials share (101; a periodic 201 is read as one) under pyrolysis: the remap
+# carries each side's own state through it, and the set-up says so once per pair of blocks (a NOTICE naming the
+# blocks, the first record and the two materials). ABL_MAT2: a second material TACOT2, a copy of TACOT in every table,
+# pyrolysis.dat and phase.txt, made the material of block 2. periodic_receding: both blocks recede and share their 101
+# face and a periodic pair: one notice. conjugate_receding_t2: block 2 does not recede: no notice (the remap still takes
+# the face as one between two materials, with a zero slope next to it). periodic_receding as committed, one material:
+# no notice.
+# demo_notice BASE NAME COUNT TEXT EDITS...: the run ends (exit 0, no ERROR line) and prints TEXT on COUNT lines
+demo_notice () {
+  local base=$1 name=$2 count=$3 text=$4; shift 4
+  local d="$WORK/$name" rc n
+  demo_copy "$base" "$d"
+  demo_edits "$d" "$@"
+  ( cd "$d" && $SOLVE ) > "$d/run.log" 2>&1
+  rc=$?
+  if [ "$rc" -ne 0 ] && mpi_refused "$d/run.log" "$rc"; then refused "$name -> exit 1, $MPI_REF_TEXT"; return; fi
+  if [ "$rc" -ne 0 ] || grep -q '\[ERROR\]' "$d/run.log"; then
+    bad "$name: the run does not end (exit $rc, see $d/run.log)"
+    return
+  fi
+  n=$(grep -cF "$text" "$d/run.log")
+  if [ "$n" -ne "$count" ]; then
+    bad "$name: $n line(s) \"$text\", expected $count"
+    return
+  fi
+  pass "$name -> exit 0, $n line(s) \"$text\""
+}
+ABL_MAT2="import re
+B = 2
+for f in ('virgin.dat', 'char.dat', 'gas.dat', 'properties.dat'):
+    L = open('INPUT/' + f).read().rstrip('\n').split('\n')
+    z = [i for i, l in enumerate(L) if l.startswith('ZONE')]
+    add = []
+    for a, e in zip(z, z[1:] + [len(L)]):
+        rows = [r for r in L[a + 2:e] if r.strip()]
+        add += [L[a].replace('TACOT', 'TACOT2'), re.sub(r'I=[0-9]+', 'I=%d' % len(rows), L[a + 1])] + rows
+    open('INPUT/' + f, 'w').write('\n'.join(L + add) + '\n')
+s = open('INPUT/pyrolysis.dat').read()
+open('INPUT/pyrolysis.dat', 'a').write(s[s.index('material TACOT'):].replace('material TACOT', 'material TACOT2', 1))
+open('INPUT/phase.txt', 'a').write('TACOT2 1\n')
+L = open('INPUT/ic.tec').read().rstrip('\n').split('\n')
+names = L[0].split('=', 1)[1].replace(chr(34), ' ').split()
+z = [i for i, l in enumerate(L) if l.lstrip().startswith('ZONE')]
+I, J, K = (int(v) for v in re.search(r'I=([0-9]+), J=([0-9]+), K=([0-9]+)', L[z[B - 1]]).groups())
+nn, nc = I * J * K, (I - 1) * (J - 1) * max(K - 1, 1)
+s0 = z[B - 1] + 1 + 3 * nn + (names.index('matID') - 3) * nc
+L[s0:s0 + nc] = [' 2.000000000000000E+00'] * nc
+open('INPUT/ic.tec', 'w').write('\n'.join(L) + '\n')"
+demo_notice "$BASE_ABL_PREC" abl_material_face_notice 1 "between two materials (TACOT, TACOT2): the remap carries nothing" \
+    "SEC:FUSS-Parameters:iter-threshold=2" "PY:$ABL_MAT2"
+demo_notice "$BASE_R5_T2" abl_material_face_fixed_partner 0 "between two materials" \
+    "SEC:FUSS-Parameters:iter-threshold=2" "PY:$ABL_MAT2"
+demo_notice "$BASE_ABL_PREC" abl_material_face_one_material 0 "between two materials" \
+    "SEC:FUSS-Parameters:iter-threshold=2"
 # A matID that the material tables cannot index (not a material, or not finite): the checks of the initial field refuse
 # it before the Darcy and pyrolysis state of the cells indexes the tables with it (which used to crash the run), in the
 # ablating face's cell of the pressure-model deck and in an interior cell of block 2 of a two-block pressure-model deck.
