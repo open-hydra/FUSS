@@ -983,17 +983,17 @@ gate_receding () {
   done
 
   python3 "$dest/verify.py" > "$dest/verify.log" 2>&1
-  local rc=$? decay_row order_row reldiff order_val dtol
-  # Pulled from the two per-grid TABLES, not the wrapped PASS/FAIL prose
-  # (verify.py splits "convergence order N.NNN on the finest pair (first
-  # order," across two print() calls, which truncates under a single grep).
-  # Decay table rows: N Pe d_measured d_predicted rel.diff tol  (6 fields).
-  # Pointwise table rows: N max|dT| L2 order budget meas/pred at-xi/d (7).
-  decay_row=$(awk '/^  [0-9]+ / && NF==6 {line=$0} END{print line}' "$dest/verify.log")
-  order_row=$(awk '/^  [0-9]+ / && NF==7 {line=$0} END{print line}' "$dest/verify.log")
+  local rc=$? decay_row reldiff dtol order_val
+  # The finest grid's values, whether its rows carry verify.py's flag or not (a row ends in "<-- OFF" outside its
+  # tolerance, in "<-- OVER" over its budget): the order on the finest pair from the convergence rule's line, the one
+  # verify.py judges (the main deck's and the red control's alike); rel.diff and tol from the last row of the decay
+  # table (N Pe d_measured d_predicted rel.diff tol), the rows between its heading and the pointwise table's.
+  local order_sed='s/^  (order) max|dT| \[K\] .* order on the finest pair \([^ ]*\) in \[.*/\1/p'
+  decay_row=$(awk '/^  DISCRETE DECAY LENGTH/ {t=1} /^  POINTWISE ERROR/ {t=0} t && /^  [0-9]+ / {line=$0}
+                   END {print line}' "$dest/verify.log")
   reldiff=$(awk '{print $5}' <<< "$decay_row")
   dtol=$(awk '{print $6}' <<< "$decay_row")
-  order_val=$(awk '{print $4}' <<< "$order_row")
+  order_val=$(sed -n "$order_sed" "$dest/verify.log")
   KEYNUM="order=${order_val:-?} (band 1.6-2.4)  finest-grid decay rel.diff=${reldiff:-?} (tol ${dtol:-?})"
   [ "$rc" -eq 0 ] || return $rc
 
@@ -1027,7 +1027,11 @@ gate_receding () {
     KEYNUM="$KEYNUM; red control: verify.py stopped before its checks ($nrow of $ngrid decay rows, see $red/verify.log)"
     return 1
   fi
-  KEYNUM="$KEYNUM; red control order=$(awk '/^  [0-9]+ / && NF==7 {line=$0} END{print line}' "$red/verify.log" | awk '{print $4}') (fails, as it must)"
+  # its order read as the main deck's (every row of a red control carries the flag)
+  local red_order
+  red_order=$(sed -n "$order_sed" "$red/verify.log")
+  [ -n "$red_order" ] || { KEYNUM="$KEYNUM; red control: no order on the finest pair (see $red/verify.log)"; return 1; }
+  KEYNUM="$KEYNUM; red control order=$red_order (fails, as it must)"
   return 0
 }
 
