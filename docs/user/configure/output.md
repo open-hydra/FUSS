@@ -35,6 +35,13 @@ An output that cannot be written (disk full, quota, permission) leaves the previ
 
 The restart state of the ablating walls, `OUTPUT/bc306-state.dat`, rewritten at every output, follows the same rule (`bc306-state.part.dat` while it is written): with `true` or `nosync` a write that does not end leaves the previous state for a restart. A state file that cannot be opened or renamed stops the run with `[ERROR] ablating wall: ...`.
 
+### When the disk is full
+
+- **A solution that cannot be written** is a warning and the run goes on: the solution is still in memory, and the next output may find space. The third solution output in a row that is not written stops the run with exit code 1, every MPI rank together. The solution files written at one iteration are one output; the walls and the diagnostic do not count, and the output at the end of a run stops nothing.
+- **A row of `residual-history.dat` or a probe file that cannot be written** is lost with a warning, and the run goes on. The file keeps whole rows only. FUSS prints how many rows were lost when it writes the next one, and at the end of the run.
+
+With ORION 2.3.0 and gfortran, a text Tecplot or a vtk file cut by a full disk can pass for a whole one: it is then neither a warning nor counted. A run built with ifx stops when the file that takes its standard output is on the full disk.
+
 A program that runs FUSS, such as hydra, gives the value that a run takes when `[FUSS-IO]` does not hold `atomic-output` (`FUSS_atomic_default`, `true` when FUSS runs alone).
 
 ## Formats

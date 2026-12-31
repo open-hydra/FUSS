@@ -155,6 +155,14 @@ fuss_register(AtomicOutput 300 "fast;implementation"
 # true and nosync through the temporary name, false in place, the same bytes whatever the value
 fuss_add_script(AtomicAblationState input-io/atomic-ablation-state.sh 300 "fast;implementation")
 
+# A full disk (input-io/full-disk.sh): the third solution in a row not written stops the run; a row of the residual history or of
+# a probe that cannot be written is lost whole, and the file goes on when there is space (the driver unit/rows_check.f90)
+add_fortran_executable(rows_check unit/rows_check.f90)
+target_sources(rows_check PRIVATE unit/file_limit.c)
+fuss_register(FullDisk 300 "fast;implementation"
+              bash ${CMAKE_CURRENT_SOURCE_DIR}/input-io/full-disk.sh $<TARGET_FILE:${solver}> ${_WORK}/FullDisk
+              $<TARGET_FILE:rows_check>)
+
 # ===========================================================================
 #  Unit programs
 # ===========================================================================

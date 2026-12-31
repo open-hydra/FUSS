@@ -8,9 +8,24 @@ input or a build.
 
 ## [Unreleased]
 
+### Changed
+
+- A run that cannot write its solution three times in a row (disk full, quota, permission) stops, every MPI rank together,
+  with exit code 1 and the message `3 solution outputs in a row were not written`: it went on to its end, and could compute
+  for days and save nothing. One or two failed outputs are a warning, as before, and one that is written starts the count
+  again. The solution files written at one iteration are one output; the walls and the diagnostic do not count. See
+  [Output](docs/user/configure/output.md#when-the-disk-is-full).
+
+### Fixed
+
+- A row of `residual-history.dat` or a probe file that cannot be written (disk full, quota) is lost with a
+  warning, the file keeps whole rows only and the run goes on; the number of the rows lost is printed when a row is written
+  again and at the end. Built with ifx the run stopped; built with gfortran nothing was said, and the file could be left with
+  NUL characters in place of rows.
+
 ### Pyrolysis, ablating walls and mesh motion (branch `worktree-porous-pyrolysis`)
 
-In this branch only; upstream `main` up to `089c0c2` (release 1.3.0) is merged in.
+In this branch only; upstream `main` up to `100f673` (release 1.3.0 and the full-disk change after it) is merged in.
 
 - Pyrolysing porous materials, `[FUSS-Pyrolysis]`: `gas-closure = type1` (quasi-steady one-dimensional outflow of the
   pyrolysis gas) or `type2` (Darcy pressure, `[FUSS-Darcy]`).
