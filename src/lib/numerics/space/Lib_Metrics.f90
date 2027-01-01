@@ -1,3 +1,13 @@
+!>@brief Mesh type, ghost-cell metrics and the set-up checks of the cells.
+!>
+!> FUSS takes the geometry of its interior cells (volume, metric tensor, cell lengths, face normals and areas) from MORPH
+!> (lib/MORPH, through Adapter_Morph), which also gives the swept volumes of a moving mesh: vol, vol_old and
+!> dV_swept from one kernel, so that the discrete GCL closes to round-off. This module serves the rest:
+!> Check_Mesh_Type (ndir, delthe from every block), the ghost-cell metrics (BC_*_Metrics), and the size, sign and volume
+!> checks of Compute_Metric_Tensor, which Mod_Metrics runs on the interior cells at set-up into scratch (the values MORPH
+!> computed are kept). Its volume (the integral of det J) and MORPH's are the same expression, which MORPH evaluates on
+!> the nodes relative to the first one as this routine does; MORPH stores it times the block's orientation sign, this
+!> routine as |v|.
 module FUSS_Lib_Metrics
   use iso_fortran_env, only: I4 => int32, R8 => real64
   use FUSS_Base_Types_m
@@ -480,7 +490,7 @@ contains
 
     ! Degenerate cell: |det| against the product of the lengths of the rows of A, its bound (Hadamard's inequality:
     ! equal for an orthogonal cell, whatever its stretching). A ghost cell of the first layer behind a chimera face must
-    ! also keep the sign and the size of det of the first cell, to 1e-12 (a block may be left-handed: Compute_Norm_Area
+    ! also keep the sign and the size of det of the first cell, to 1e-12 (a block may be left-handed: MORPH
     ! takes the orientation of the normals from its first cell): a row of A that rounding leaves tiny but still in its
     ! direction passes the first test, not this one. A mesh error, or ghost cells extrapolated from a wall-thin first cell
     ! whose coordinates were read back in single precision.
@@ -574,7 +584,7 @@ contains
   !> its edges along the face are extrapolated too, and turn a layer over where they change sharply across the first
   !> cell (on a plane 2-D mesh, growing 3 times or more turns the first layer, 5/3 times the second). Behind a chimera
   !> face (chimera true) the first layer must keep the sign and the size of the first cell (Compute_Metric_Tensor
-  !> stops otherwise): its metric is the ghost metric of the flux of chimera faces (BC_Connection takes bc % Mg(1)), the
+  !> stops otherwise): its metric is the ghost metric of the flux of chimera faces (BC_Connection takes bcv % Mg1), the
   !> one flux that reads the metric of an extrapolated ghost cell. Behind the other faces no flux reads it (the walls take
   !> the metric of the cell, symmetry copies it, a connection takes the cell across): only a zero size stops there. The
   !> first layer is centred at 2 x_f - x_1 (x_f the mean of the nodes of the face, x_1 that of the cell): the position of

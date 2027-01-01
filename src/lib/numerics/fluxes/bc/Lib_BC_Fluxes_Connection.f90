@@ -28,7 +28,7 @@ contains
   !> Flux of a face between blocks or with a chimera boundary from the two-sided balance of the temperature at the
   !> face (Tint) with the cell metric and the ghost metric Mg: the form of 102 for every metric, and of 101 with
   !> diffusive-metric = mean (the inverse-mean form of the former metric). Flux along the normal of growing index.
-  subroutine Connection_Face_Flux_Tint ( Im, Jm, Km, Fm, Blk, Mg, Tg, matIDg, Flux )
+  subroutine Connection_Face_Flux_Tint ( Im, Jm, Km, Fm, Blk, Mg, Tg, matIDg, Flux, kappa_pair )
     use FUSS_Lib_Solid
     use FUSS_Lib_Diffusive
     implicit none
@@ -37,6 +37,9 @@ contains
     real(R8), intent(in)         :: Tg(6), matIDg
     type(FUSS_block_type), intent(in) :: Blk
     real(R8), intent(out)        :: Flux
+    !> pyrolysis: the conductivities of the two sides, k_s(T, chi) -- this cell's from the cache,
+    !> the neighbour's from Solid_State at the ghost state (Connection_Fluxes); absent = co_Kappa of both
+    real(R8), intent(in), optional :: kappa_pair(2)
     ! Local
     integer :: Dir, Face_im, Face_jm, Face_km, modfm2
     real(R8) :: T_loc, T_con, T_ip_loc, T_im_loc, T_jp_loc, T_jm_loc, T_kp_loc, T_km_loc
@@ -70,8 +73,13 @@ contains
     
     T_con = Tg(1)
 
-    call co_Kappa( Blk % matID(Im,Jm,Km), T_loc, kappa_loc )
-    call co_Kappa( matIDg, T_con, kappa_con )
+    if ( present(kappa_pair) ) then
+      kappa_loc = kappa_pair(1)
+      kappa_con = kappa_pair(2)
+    else
+      call co_Kappa( Blk % matID(Im,Jm,Km), T_loc, kappa_loc )
+      call co_Kappa( matIDg, T_con, kappa_con )
+    endif
           
     ! Tint computations
     select case ( Fm )
@@ -135,14 +143,16 @@ contains
   !> in Tg(3:6), the metric of Lib_Stencil_Metrics (blk%bm(Fm)%cM) and the conductivity of the interior faces
   !> (Diffusive_Flux): k at the mean temperature for one material, the two half cells in series between two. The
   !> chimera faces (102) keep BC_Connection. Flux: heat through the face along the normal of growing index.
-  subroutine Connection_Face_Flux ( Im, Jm, Km, Fm, Blk, bc, Flux )
+  subroutine Connection_Face_Flux ( Im, Jm, Km, Fm, Blk, bv, Flux, kappa_pair )
     use FUSS_Lib_Solid
     use FUSS_Lib_Diffusive
     implicit none
     integer, intent(in) :: Im, Jm, Km, Fm
     type(FUSS_block_type), intent(in) :: Blk
-    type(FUSS_bc_type), intent(in)    :: bc
+    type(bc_val_type), intent(in)     :: bv     ! the record's row of the values (domain%bcv)
     real(R8), intent(out) :: Flux
+    !> pyrolysis: k_s of this cell and of the neighbour at the ghost state (Connection_Fluxes); absent = co_Kappa
+    real(R8), intent(in), optional :: kappa_pair(2)
     ! Local
     integer  :: Dir, Face_im, Face_jm, Face_km, aa, bb, cc, t, q, tb(2), e(3,3), c(3), tf(2)
     real(R8) :: T_loc, T_con, T1, T2, Normal(3), Area, Gradient(3), kappa, dloc, dgh
@@ -160,7 +170,7 @@ contains
     c = [Im, Jm, Km]
 
     T_loc = Blk % T (Im,Jm,Km)
-    T_con = bc % Tg(1)
+    T_con = bv % Tg(1)
 
     ! One gradient: across the face, then the mean of the central differences of the two cells along each tangential
     ! direction (the neighbours of the other block are the cells of its side, Tg(3:6))
@@ -175,7 +185,7 @@ contains
       t = tb(q)
       if ( t == 3 .and. ndir == 2 ) cycle
       dloc = Blk % T (Im+e(1,t),Jm+e(2,t),Km+e(3,t)) - Blk % T (Im-e(1,t),Jm-e(2,t),Km-e(3,t))
-      dgh  = bc % Tg(2*q+2) - bc % Tg(2*q+1)
+      dgh  = bv % Tg(2*q+2) - bv % Tg(2*q+1)
       if ( mod(Fm,2) == 0 ) then
         Gradient(t) = 0.25d0 * ( dloc + dgh )
       else
@@ -185,18 +195,23 @@ contains
     tf = Face_Tangential ( Fm, Im, Jm, Km )
     Gradient = matmul ( Gradient, Blk % bm(Fm) % cM(:,:,tf(1),tf(2)) )
 
-    ! Conductivity as at an interior face (lower cell first)
-    if ( Blk % matID(Im,Jm,Km) == bc % matIDg ) then
+    ! Conductivity as at an interior face (lower cell first); with pyrolysis the two k_s: their
+    ! mean for one material, as the interior faces take it, the two half cells in series for two
+    if ( present(kappa_pair) .and. Blk % matID(Im,Jm,Km) == bv % matIDg ) then
+      kappa = 0.5d0 * ( kappa_pair(1) + kappa_pair(2) )
+    else if ( Blk % matID(Im,Jm,Km) == bv % matIDg ) then
       call co_Kappa( Blk % matID(Im,Jm,Km), 0.5d0 * ( T1 + T2 ), kappa )
     else
       Mi_loc = Inverse3 ( Blk % M(Im,Jm,Km) % c )
-      Mi_con = Inverse3 ( bc % Mg(1) % c )
+      Mi_con = Inverse3 ( bv % Mg1 % c )
       h_loc = dot_product ( Mi_loc(:,aa), Normal )
       h_con = dot_product ( Mi_con(:,aa), Normal )
-      if ( mod(Fm,2) == 0 ) then
-        kappa = Series_Kappa ( Blk % matID(Im,Jm,Km), T_loc, h_loc, bc % matIDg, T_con, h_con )
+      if ( present(kappa_pair) ) then
+        kappa = Series_k ( kappa_pair(1), h_loc, kappa_pair(2), h_con )
+      else if ( mod(Fm,2) == 0 ) then
+        kappa = Series_Kappa ( Blk % matID(Im,Jm,Km), T_loc, h_loc, bv % matIDg, T_con, h_con )
       else
-        kappa = Series_Kappa ( bc % matIDg, T_con, h_con, Blk % matID(Im,Jm,Km), T_loc, h_loc )
+        kappa = Series_Kappa ( bv % matIDg, T_con, h_con, Blk % matID(Im,Jm,Km), T_loc, h_loc )
       end if
     end if
 
@@ -254,22 +269,24 @@ contains
         end if
       end if
       if ( p == 0 ) then
-        write(msg,'(A,I0,A)') 'Connection record ', i, ': no connection record at the cell and face it points at'
+        write(msg,'(A,I0,A)') 'Connection record ', domain % bc(i)%rec, ': no connection record at the cell and face it points at'
         call mpi_abort_all ( trim(msg) )
       end if
       if ( p == i ) then
-        write(msg,'(A,I0,A)') 'Connection record ', i, ' points at its own cell and face'
+        write(msg,'(A,I0,A)') 'Connection record ', domain % bc(i)%rec, ' points at its own cell and face'
         call mpi_abort_all ( trim(msg) )
       end if
       if ( domain % bc(p) % type /= 101 .or. domain % bc(p) % bs /= domain % bc(i) % b .or. &
            domain % bc(p) % fs /= domain % bc(i) % f .or. domain % bc(p) % is /= domain % bc(i) % i .or. &
            domain % bc(p) % js /= domain % bc(i) % j .or. domain % bc(p) % ks /= domain % bc(i) % k ) then
-        write(msg,'(A,I0,A,I0,A)') 'Connection records ', i, ' and ', p, ' do not point at each other'
+        write(msg,'(A,I0,A,I0,A)') 'Connection records ', domain % bc(i)%rec, &
+          ' and ', domain % bc(p)%rec, ' do not point at each other'
         call mpi_abort_all ( trim(msg) )
       end if
       ! A periodic face (201) is periodic from both sides: its partner record is a 201 too
       if ( ( domain % bc(i) % per /= 0 ) .neqv. ( domain % bc(p) % per /= 0 ) ) then
-        write(msg,'(A,I0,A,I0,A)') 'Connection records ', i, ' and ', p, ': one is periodic (201), the other is not (101)'
+        write(msg,'(A,I0,A,I0,A)') 'Connection records ', domain % bc(i)%rec, &
+          ' and ', domain % bc(p)%rec, ': one is periodic (201), the other is not (101)'
         call mpi_abort_all ( trim(msg) )
       end if
       domain % bc(i) % partner = p
@@ -325,38 +342,54 @@ contains
   end subroutine Pair_Connections
 
 
-  !> The owner of a connection face computes its flux once and keeps the share of its cell in bc%Fc (heat into the
+  !> The owner of a connection face computes its flux once and keeps the share of its cell in bcv%Fc (heat into the
   !> cell, to be added to the residual by BC_Fluxes) and gives the opposite share to the record of the other cell.
   !> Called by Fluxes, from inside the parallel region: an orphaned loop over the owner records of the rank. The
   !> partner on another rank gets its share by exchange_connection_flux.
   subroutine Connection_Fluxes ( domain )
     use FUSS_Mod_MPI, only: mpi_size_
     use FUSS_Mod_GhostExchange, only: exchange_connection_flux
-    use FUSS_Config_Types_m, only: obj_space_scheme
+    use FUSS_Config_Types_m, only: obj_space_scheme, obj_pyrolysis
+    use FUSS_Lib_Pyrolysis, only: Solid_State
     implicit none
     type(FUSS_domain_type), intent(inout) :: domain
     ! Local
-    integer  :: ii, i, p, Bm
-    real(R8) :: Flux, s
+    integer  :: ii, i, p, v, Bm
+    real(R8) :: Flux, s, kp(2), rho_s, cp_s, tau, eps_pg
 
-    !$omp do schedule (dynamic, 64) private(ii, i, p, Bm, Flux, s)
+    !$omp do schedule (dynamic, 64) private(ii, i, p, v, Bm, Flux, s, kp, rho_s, cp_s, tau, eps_pg)
     do ii = 1, domain % n_local_bc
       i = domain % local_bc_idx(ii)
       if ( domain % bc(i) % type /= 101 ) cycle
       if ( .not. domain % bc(i) % owner ) cycle
       Bm = domain % bc(i) % b
       p  = domain % bc(i) % partner
-      if ( obj_space_scheme % stencil_metric ) then
+      v  = domain % bc(i) % val
+      if ( obj_pyrolysis % enabled ) then
+        ! k_s(T, chi) on both sides: this cell's from the cache, the neighbour's from Solid_State at
+        ! the ghost state Tg(1), chig (Fill_Ghost_Cell, Fill_Ghost_chi: both run before Fluxes)
+        kp(1) = domain % blk(Bm) % k_s ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k )
+        call Solid_State ( nint(domain % bcv(v) % matIDg), domain % bcv(v) % Tg(1), domain % bcc(domain % bc(i) % aux) % chig, &
+                           rho_s, cp_s, kp(2), tau, eps_pg )
+        if ( obj_space_scheme % stencil_metric ) then
+          call Connection_Face_Flux ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k, domain % bc(i) % f, &
+                                      domain % blk(Bm), domain % bcv(v), Flux, kappa_pair = kp )
+        else
+          call Connection_Face_Flux_Tint ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k, domain % bc(i) % f, &
+                                           domain % blk(Bm), domain % bcv(v) % Mg1, domain % bcv(v) % Tg, &
+                                           domain % bcv(v) % matIDg, Flux, kappa_pair = kp )
+        end if
+      else if ( obj_space_scheme % stencil_metric ) then
         call Connection_Face_Flux ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k, domain % bc(i) % f, &
-                                    domain % blk(Bm), domain % bc(i), Flux )
+                                    domain % blk(Bm), domain % bcv(v), Flux )
       else
         call Connection_Face_Flux_Tint ( domain % bc(i) % i, domain % bc(i) % j, domain % bc(i) % k, domain % bc(i) % f, &
-                                         domain % blk(Bm), domain % bc(i) % Mg(1), domain % bc(i) % Tg, &
-                                         domain % bc(i) % matIDg, Flux )
+                                         domain % blk(Bm), domain % bcv(v) % Mg1, domain % bcv(v) % Tg, &
+                                         domain % bcv(v) % matIDg, Flux )
       end if
       s = 1 - 2 * mod(domain % bc(i) % f, 2)     ! +1: the cell is on the low side of the face
-      domain % bc(i) % Fc = - s * Flux
-      domain % bc(p) % Fc = + s * Flux
+      domain % bcv(v) % Fc = - s * Flux
+      domain % bcv(domain % bc(p) % val) % Fc = + s * Flux
     enddo
 
     ! Faces whose other cell is on another rank (MPI calls from the primary thread)

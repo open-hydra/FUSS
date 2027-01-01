@@ -1,0 +1,7 @@
+{
+ "note": "Expected order 1 of the mass-based front error (a cell-by-cell front is first order by design) and of the L2 T error, time averages over t >= 5 s (the T error follows the front; argued), on the ladder N050/N100/N200. Run: bench_sharp_front.",
+ "order": {
+  "e": 1,
+  "exf": 1
+ }
+}

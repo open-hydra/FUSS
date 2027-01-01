@@ -45,6 +45,8 @@ periodic
 - Two columns, time (s) and value. An optional first line containing `periodic` repeats the table with period $t_\text{last} - t_\text{first}$.
 - Blank lines are skipped, also at the end of the file. Error messages give the line number in the file.
 - Linear interpolation; before the first time the first value, after the last time the last value. Steady runs (`time-accurate = false`) run at time −1 and get the first value.
+- Each Runge–Kutta stage reads the table at its own time (`t^n + c_k Δt`: RK3 `0, 1, ½`), so time-dependent boundary data keep the order of the scheme; the wall output reports the value at the output time.
+- A steady run (`time-accurate = false`, and hydra not time-accurate) stays at time −1: each table gives its value there for the whole run (its first value; a `periodic` table its value at −1 within the period), and set-up prints a `[WARNING]` line saying so.
 - The file is opened relative to the directory FUSS runs in; the name is the whole data line (up to 256 characters, a trailing comma dropped), so it may point into a subdirectory, e.g. `tables/Tw.dat`. A missing, empty or non-increasing table stops the run with a message.
 
 ---

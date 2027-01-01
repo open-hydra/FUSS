@@ -73,4 +73,7 @@ field:
 
 The face metrics are stored at set-up: 18 values per cell in 2-D, 27 in 3-D.
 
+The pressure and gas-enthalpy fluxes of the type-2 gas closure do not use this key: they always take
+$M_f = \tfrac12(M_L + M_R)$ (see [Pyrolysis-Gas Fluxes](pyrolysis-gas-fluxes.md)).
+
 ---

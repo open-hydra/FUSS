@@ -57,17 +57,18 @@ with $C$ the tangential (cross-diffusion) term. 302 prescribes $T_w$; 301, 303, 
 
 ```mermaid
 flowchart TD
-    A["1. Advanced_Types_m.f90<br/>parameters in FUSS_bc_type"] --> B["2. IO_BC.f90<br/>Check_BC and Read_BCfile"]
+    A["1. Advanced_Types_m.f90<br/>parameters in bc_wall_type"] --> B["2. IO_BC.f90<br/>Check_BC and Read_BCfile"]
     B --> C["3. Lib_BC_Fluxes_Wall.f90<br/>case in Wall_Temperature"]
     C --> D["4. Mod_BC_Fluxes.f90 · Lib_Ghost.f90 · IO_Wall.f90<br/>extend the range 301:305"]
     D --> E["5. Test case<br/>test/ + test/CMakeLists.txt"]
     E --> F["6. Documentation"]
 ```
 
-1. **Data.** Add the model's parameters to `FUSS_bc_type` in `src/lib/base/Advanced_Types_m.f90`, with default 0.
+1. **Data.** Add the model's parameters to `bc_wall_type` in `src/lib/base/Advanced_Types_m.f90`, with default 0: the values of a wall are a row of the table `domain%bcw`, beside the records (see [Code Structure](structure.md#data-structures)).
 2. **Parsing**, `src/lib/io/IO_BC.f90`:
-    - `Check_BC`: add the code to the types followed by one data line (`case(101,301,302,303,304,305,103)`).
-    - `Read_BCfile`: add a `case` that reads the data line into the new fields, increments `nwall` and sets `obj_io_bc%viscous_flag(b,f)`; the flag puts the face in the wall output.
+    - `Check_BC`: add the code to the types followed by one data line (`case(101,201,301,302,303,304,305,306,307,103)`).
+    - `Table_Of`: add the code to the walls' range (`case (301:305)`), so that its records are counted and given a row of `domain%bcw`.
+    - `Read_BCfile`: add a `case` that reads the data line into the new fields of the record's row (`bcw(r)`), increments `nwall` and sets `obj_io_bc%viscous_flag(b,f)`; the flag puts the face in the wall output.
 3. **Model**, `Wall_Temperature`: add a `case`. A flux of the form above only needs `q`, `h`, `es` ($\varepsilon\sigma$) and `Tref`; the Newton loop then returns `Tw` and `q_in`. Any other model must return `Tw` and `q_in` consistent with $q_\text{in} = G\,(T_w - T) + C$.
 4. **Dispatch**: extend the range `301:305` where the wall routine is selected:
     - `BC_Fluxes` in `src/lib/numerics/fluxes/bc/Mod_BC_Fluxes.f90` (`BC_Wall`: residual $-A\,q_\text{in}$);

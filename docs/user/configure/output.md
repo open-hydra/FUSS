@@ -31,7 +31,9 @@ With `true`, a reader, a copy taken during the write, a run stopped during it (a
 
 A vtk output takes in turn two sets of block files, `vtk/fieldBlock1.vts`, ... and `vtk/fieldBlock1.b.vts`, ...: each output writes the set that `field.vtm` does not list, puts the new `field.vtm` in the place of the old one, and deletes the block files that only the old one listed. A viewer that holds the old `.vtm` open loses its block files: reload it. With `false` the set that `field.vtm` lists is written over.
 
-An output that cannot be written (disk full, quota, permission) leaves the previous file and prints `[WARNING] <file> was not written (status <n>): disk full, quota or permission?`, `<file>` the file the output writes (`OUTPUT/field.tec`, `OUTPUT/wall.vtm`, ...); the run goes on. A run stopped during a write leaves its temporary file, which no reader takes for an output: FUSS deletes the temporary files of its outputs (the names `field*`, `wall*` and `diagnostic*` of `OUTPUT/`, after the phase prefix, with `.part` before their extension) at the start and at the normal end of every run.
+An output that cannot be written (disk full, quota, permission) leaves the previous file and prints `[WARNING] <file> was not written (status <n>): disk full, quota or permission?`, `<file>` the file the output writes (`OUTPUT/field.tec`, `OUTPUT/wall.vtm`, ...); the run goes on. A run stopped during a write leaves its temporary file, which no reader takes for an output: FUSS deletes the temporary files of its outputs (the names `field*`, `wall*`, `diagnostic*` and `bc306-state*` of `OUTPUT/`, after the phase prefix, with `.part` before their extension) at the start and at the normal end of every run.
+
+The restart state of the ablating walls, `OUTPUT/bc306-state.dat`, rewritten at every output, follows the same rule (`bc306-state.part.dat` while it is written): with `true` or `nosync` a write that does not end leaves the previous state for a restart. A state file that cannot be opened or renamed stops the run with `[ERROR] ablating wall: ...`.
 
 ### When the disk is full
 
@@ -49,7 +51,7 @@ A program that runs FUSS, such as hydra, gives the value that a run takes when `
 | Value | Files |
 |-------|-------|
 | `tecplot ascii` | Tecplot ASCII, `.tec` (default) |
-| `tecplot binary` | Tecplot binary, `.szplt` (needs TecIO) |
+| `tecplot binary` | Tecplot binary, `.szplt` (needs TecIO: refused at setup, for `sol-format` and `ic-format`, when FUSS is built with `USE_TECIO = false`) |
 | `vtk ascii` | VTK ASCII: `field.vtm`, block files under `OUTPUT/vtk/` |
 | `vtk binary` | VTK base64, same layout |
 | `vtk raw` | VTK raw appended binary, same layout |
@@ -90,7 +92,7 @@ dtime = 1.0e-1
 |-----|---------|
 | `index-position` | `block i j k` of the probe cell |
 | `position` | `x y z`, used when `index-position` is not given: the probe takes the cell with the nearest centre |
-| `variables` | Recorded variables: only `T`; another name stops the run at set-up |
+| `variables` | Recorded variables: `T`, and `p_pg` (the gas pressure) under the type-2 gas closure; another name stops the run at set-up |
 | `dtime` | Write at the multiples of `dtime` seconds of simulated time (at most once per step, from the first multiple after the start or restart time) |
 | `diter` | Write every `diter` iterations |
 
@@ -99,5 +101,6 @@ Each probe writes `OUTPUT/<name>.txt` (`OUTPUT/p1.txt` above): one line per reco
 - A new run replaces the probe files. A restart appends to them, creates any that are missing, and first drops the rows written after the solution it restarts from.
 - The time-based rows fall on the multiples of `dtime`, so a restarted run writes the rows of the uninterrupted one.
 - Every row is flushed when written: a killed run keeps every row it wrote. The same holds for `residual-history.dat`.
+- A probe name has at most 16 characters: a longer one is refused at setup, as is any string value longer than the variable that holds it.
 
 ---

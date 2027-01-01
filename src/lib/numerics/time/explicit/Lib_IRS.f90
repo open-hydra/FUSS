@@ -189,6 +189,18 @@ contains
       end select
     enddo
 
+    ! The null faces of the local blocks (domain%nul, type 0): zero gradient, as the case default above
+    !$omp do private ( ii, i, bm, im, jm, km, fm )
+    do ii = 1, domain % n_local_nul
+      i  = domain % local_nul_idx(ii)
+      bm = domain % nul(i) % b
+      im = domain % nul(i) % i
+      jm = domain % nul(i) % j
+      km = domain % nul(i) % k
+      fm = domain % nul(i) % f
+      domain % blk(bm) % r (im - guide(fm,1), jm - guide(fm,2), km - guide(fm,3)) = domain % blk(bm) % r (im,jm,km)
+    enddo
+
   end subroutine Ghost_Residual_Extrapolation
 
 end module FUSS_Lib_IRS

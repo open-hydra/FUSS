@@ -1,7 +1,8 @@
 #!/bin/bash
 # ExitCodes: every error that stops the run ends it with exit code 1, a message that names the file, the line or the key,
-# and no solution written. Base cases: temperature_Plate (60 x 40, steady, wall temperatures), oscillating_Rod (probes),
-# residual_convergence/nominal (two blocks).
+# and no solution written; and the lines of bc.txt that are no error (blank lines) change nothing. Base cases:
+# temperature_Plate (60 x 40, steady, wall temperatures), oscillating_Rod (probes), residual_convergence/nominal (two
+# blocks), chimera.
 #   usage: exit-codes.sh <FUSS binary> <work folder>
 BIN=$(readlink -f "$1"); WORK=$(readlink -m "$2"); source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -13,16 +14,34 @@ go() { run "$WORK/$1"; expect_stop "$1" "$WORK/$1" "$2"; }
 # control
 plate control; run "$WORK/control"; expect_ok control "$WORK/control"
 
-# bc.txt: a record line that is not six integers; a property line that is short; a property line with a null value; a file with fewer records
-plate bc-record;  sed -i '3s/.*/ 1 x 2 1 1 302/' "$WORK/bc-record/INPUT/bc.txt"; go bc-record 'bc.txt.*(line 3|record|Boundary conditions number)'
+# bc.txt: a record line that is not six integers; a property line that is short; a property line with a null value; a file with
+# fewer records (the last two null faces missing), with one more (the last null face twice), and so with a line after it that is no record
+plate bc-record;  sed -i '3s/.*/ 1 x 2 1 1 302/' "$WORK/bc-record/INPUT/bc.txt"; go bc-record 'bc.txt line 3 \(record 2\): the line is not block, i, j, k, face and type'
 plate bc-short;   sed -i '1s/302/303/; 2s/.*/ 750.0, 0.0,/' "$WORK/bc-short/INPUT/bc.txt"; go bc-short 'bc.txt line 2 \(record 1, type 303\).*short'
 plate bc-null;    sed -i '1s/302/303/; 2s/.*/ 750.0,, 273.15,/' "$WORK/bc-null/INPUT/bc.txt"; go bc-null 'bc.txt line 2 \(record 1, type 303\).*qrad is empty'
 plate bc-text;    sed -i '1s/302/303/; 2s/.*/ 750.0, 0.0, abc,/' "$WORK/bc-text/INPUT/bc.txt"; go bc-text 'bc.txt line 2 \(record 1, type 303\)'
-plate bc-count;  head -n -2 "$WORK/bc-count/INPUT/bc.txt" > "$WORK/bc-count/INPUT/bc.new"; mv "$WORK/bc-count/INPUT/bc.new" "$WORK/bc-count/INPUT/bc.txt"; go bc-count 'Boundary conditions number'
+plate bc-count;  head -n -2 "$WORK/bc-count/INPUT/bc.txt" > "$WORK/bc-count/INPUT/bc.new"; mv "$WORK/bc-count/INPUT/bc.new" "$WORK/bc-count/INPUT/bc.txt"
+go bc-count 'Boundary conditions number \(4998 *\) is different than the one of the initial conditions \(5000 *\)'
+plate bc-count-more; sed -i '$p' "$WORK/bc-count-more/INPUT/bc.txt"
+go bc-count-more 'Boundary conditions number \(5001 *\) is different than the one of the initial conditions \(5000 *\)'
+plate bc-count-more-cut; sed -i -e '$p' -e '$a end of the faces' "$WORK/bc-count-more-cut/INPUT/bc.txt"
+go bc-count-more-cut 'Boundary conditions number \(5001 *\) is different than the one of the initial conditions \(5000 *\)'
 plate bc-missing; rm "$WORK/bc-missing/INPUT/bc.txt"; go bc-missing 'Boundary condition file not found'
-# a code that FUSS does not know is read without a data line: its data line is read as the next record, and the stop names it
-# (the stop is the line of record 2 under ifx, the record count under gfortran, whose list-directed read of the count fails first)
-plate bc-code;    sed -i '1s/302$/399/' "$WORK/bc-code/INPUT/bc.txt"; go bc-code 'record 1 has code 399, not one of'
+# a code that FUSS does not know is read without a data line: its data line is read as the next record, and the stop, at
+# that line, names the code (the reading that counts the records leaves a line it cannot read to the one that stores them)
+plate bc-code;    sed -i '1s/302$/399/' "$WORK/bc-code/INPUT/bc.txt"
+go bc-code 'bc.txt line 2 \(record 2\): the line is not block, i, j, k, face and type.*record 1 has code 399, not one of'
+# such a code before a line that reads as a record (nominal, record 11: the partner line of the connection, nine integers,
+# is counted as one more record): the count of the records names the code too
+nominal bc-code-count; sed -i '21s/101$/199/' "$WORK/bc-code-count/INPUT/bc.txt"
+go bc-code-count 'Boundary conditions number \(4441 *\) is different than the one of the initial conditions \(4440 *\); record 11 has code 199, not one of'
+# a header line that leaves one of its six values empty would keep for it what the record before held: a cell index
+# between two commas (plate, record 2); the code after a slash, which ends a list-directed read (nominal, record 11, a
+# connection: its partner line, nine integers, reads as a header, and the count of the records would come out one too many)
+plate bc-record-empty; sed -i '3s/.*/ 1,,2 1 1 302/' "$WORK/bc-record-empty/INPUT/bc.txt"
+go bc-record-empty 'bc.txt line 3 \(record 2\): the line is not block, i, j, k, face and type'
+nominal bc-record-slash; sed -i '21s|.*| 1 100 1 1 2 /|' "$WORK/bc-record-slash/INPUT/bc.txt"
+go bc-record-slash 'bc.txt line 21 \(record 11\): the line is not block, i, j, k, face and type'
 
 # bc.txt: a block number, a face or a cell index outside the block, in the record itself (nominal, 2 blocks of 100 x 10 x 1 cells:
 # line 21 is the header of record 11, a connection of block 1 face 2, line 22 its partner), in the partner of a connection (101),
@@ -51,6 +70,79 @@ chim bc-donor-index;  sed -i '23s/^ *2 *1 *1 /       2       1      99 /' "$WORK
 go bc-donor-index 'bc.txt line 23 \(record 11, type 102\): donor 1, cell index jD of block 2 = 99 is outside the admissible range 1 to 7'
 chim bc-donor-late;   sed -i '24s/^ *2 *2 *1 /       2     101       1 /' "$WORK/bc-donor-late/INPUT/bc.txt"
 go bc-donor-late 'bc.txt line 24 \(record 11, type 102\): donor 2, cell index iD of block 2 = 101 is outside the admissible range 1 to 100'
+
+# bc.txt that ends inside a record: after the header of a wall (plate, record 1), after the header of a chimera face and
+# among its donor lines (chimera deck: line 25 is the header of record 12, line 26 its numbers of donors, 2 and 2). The
+# stop names the last line and the record: the reading that counts the records leaves it to the one that stores them.
+plate bc-cut-wall;       sed -i '2,$d'  "$WORK/bc-cut-wall/INPUT/bc.txt"
+go bc-cut-wall        'bc.txt ends at line 1, before the end of record 1 *$'
+chim bc-cut-donor-count; sed -i '26,$d' "$WORK/bc-cut-donor-count/INPUT/bc.txt"
+go bc-cut-donor-count 'bc.txt ends at line 25, before the end of record 12 *$'
+chim bc-cut-donors;      sed -i '29,$d' "$WORK/bc-cut-donors/INPUT/bc.txt"
+go bc-cut-donors      'bc.txt ends at line 28, before the end of record 12 *$'
+
+# bc.txt: a blank line is not a line of a record, wherever it stands: before the data line of a wall (302), the partner
+# line of a connection (101), the first donor line of a chimera face (102), the run is the one of the file without it,
+# byte for byte; so is the run of a file with a line after its last record that is no record. The file is read twice
+# by one rule of lines (the records and the null faces counted, then stored): when the count took a blank line for a
+# data line, the array of the null faces came out one face short.
+same() {  # same <name> <base> <control> <sed script>: the base case with its bc.txt edited, against the control
+  local n
+  $2 "$1"; sed -i "$4" "$WORK/$1/INPUT/bc.txt"; run "$WORK/$1"
+  n=$(ndiff "$WORK/$3" "$WORK/$1")
+  if [[ $(code "$WORK/$1") == 0 && $n == 0 ]]; then case_result "$1" 0 "exit 0, the files of $3"
+  else case_result "$1" 1 "exit $(code "$WORK/$1"), $n files differ from those of $3 ($WORK/$1/run.log)"; fi
+}
+same bc-blank-wall  plate   control           '1G'
+same bc-blank-conn  nominal bc-range-ctl      '21G'
+same bc-blank-donor chim    bc-range-chim-ctl '22G'
+same bc-tail        plate   control           '$a end of the faces'
+
+# bc.txt: records out of the order of the blocks, then of the faces 1 to 6, which the loops over the records of a block or
+# of a face of a block take as the segments of their counts: the first record of block 2 put first (nominal, lines 2241
+# and 2242: a connection of block 2 face 1), the first record of face 2 put first (plate, lines 81 and 82: a wall). The
+# stop is at the reading, at the record that comes after a later block or face. The null faces are kept apart and may
+# stand anywhere: one of face 5 (plate, line 401) moved to the end of the file, after those of face 6, runs as the file in
+# order, byte for byte
+front() {  # front <bc.txt> <first line> <last line>: those lines put at the top of the file
+  { sed -n "$2,$3p" "$1"; sed "$2,$3d" "$1"; } > "$1.new" && mv "$1.new" "$1"
+}
+nominal bc-order-block; front "$WORK/bc-order-block/INPUT/bc.txt" 2241 2242
+go bc-order-block 'bc.txt line 3 \(record 2, type 302\): block 1, face 1 comes after block 2, face 1 \(record 1\)'
+plate bc-order-face; front "$WORK/bc-order-face/INPUT/bc.txt" 81 82
+go bc-order-face 'bc.txt line 3 \(record 2, type 302\): block 1, face 1 comes after block 1, face 2 \(record 1\)'
+same bc-order-null  plate   control           '401{h;d};$G'
+
+# bc.txt that changes between its two readings: a named pipe that feed_twice.py serves, the plate's file (200 walls, then
+# 4800 null faces) to the reading that counts, then the same file with its first null face turned into a symmetry face
+# (record 201, line 401), or with its first wall turned into a null face (4801 of them: the last one is record 5000, line
+# 5199), to the reading that stores. The record that the count did not foresee stops the run before it is stored: its
+# place is past the end of its array. So does a row of a table beside the records: the plate's first wall counted as
+# a coupled wall (103, a record without a table), then read as the wall it is, makes the last wall (record 200, line
+# 399) one row more than the 199 counted for the walls' table.
+changed() {  # changed <name> <the second file's lines> <regex> [<the first file's lines>]: python expressions of the plate's lines, L
+  local w="$WORK/$1" pid
+  plate "$1"; mv "$w/INPUT/bc.txt" "$w/bc.plate"
+  python3 -c "import sys; L = open(sys.argv[1]).read().split('\n'); open(sys.argv[2], 'w').write('\n'.join(${4:-L})); open(sys.argv[3], 'w').write('\n'.join($2))" "$w/bc.plate" "$w/bc.first" "$w/bc.second"
+  mkfifo "$w/INPUT/bc.txt"
+  ( cd "$w" && exec "$BIN" > run.log 2>&1 ) & pid=$!
+  python3 "$HERE/feed_twice.py" "$w/INPUT/bc.txt" $pid "$w/bc.first" "$w/bc.second" > "$w/feed.log" 2>&1 || kill $pid 2>/dev/null
+  wait $pid; echo $? > "$w/exit.code"
+  expect_stop "$1" "$w" "$3"
+}
+if [[ -d /proc/self/fd ]]; then
+  changed bc-changed-record "L[:400] + [L[400][:-1] + '300'] + L[401:]" \
+    'bc.txt line 401 \(record 201\): one record more than the 200 of a type other than 0 counted .* the file changed'
+  changed bc-changed-null   "[L[0][:-3] + '  0'] + L[2:]" \
+    'bc.txt line 5199 \(record 5000\): one null face \(type 0\) more than the 4800 counted .* the file changed'
+  changed bc-changed-row    "L" \
+    'bc.txt line 399 \(record 200\): one record more than the 199 of the types 301 to 305 counted .* the file changed' \
+    "[L[0][:-3] + '103'] + L[1:]"
+else
+  echo "CASE bc-changed-record SKIP no /proc on this system: the pipe cannot be served"
+  echo "CASE bc-changed-null SKIP no /proc on this system: the pipe cannot be served"
+  echo "CASE bc-changed-row SKIP no /proc on this system: the pipe cannot be served"
+fi
 
 # time tables of a wall temperature (302): decreasing times, a missing file, an empty file, a row that is not a number
 tt() {  # tt <name> <file content or -> <regex>

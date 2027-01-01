@@ -62,9 +62,18 @@ temperature wall.
 The [Skewed Plate](../../../vv/2D-steady-state-skewed-plate.md) checks the wall model with walls 302, 303,
 301 and 305 on a sheared mesh.
 
+### Ablating walls (306, 307)
+
+The conduction of an ablating wall is the same kernel, $q_\text{in} = G\,(T_w - T_P) + C$, with $T_w$
+the root of the surface energy balance of [Ablating Wall](../../ablation.md#surface-energy-balance). The
+ghost cells are filled with the $T_w$ of the last converged balance; the flux evaluation then solves
+the balance again at the stage's state and puts $A_f\,q_\text{in}$ into the residual.
+
 ## Coupling with hydra (103, 104)
 
 The face flux is set by the hydra fluid solver; FUSS adds it to the residual unchanged. The ghost
-cells are mirrored as for symmetry.
+cells are mirrored as for symmetry. Under pyrolysis a 103 face is accepted (104 is refused): its ghost
+cells mirror the reaction state too, and the pyrolysis gas that leaves through it leaves at the cell
+temperature and is not passed to the fluid solver ([Pyrolysis](../../pyrolysis.md)).
 
 ---

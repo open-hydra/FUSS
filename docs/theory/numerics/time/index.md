@@ -53,6 +53,13 @@ Every cell advances with the global minimum time step. The run goes on to `time-
 `iter-threshold`), writing snapshots every `sol-dtime` or `sol-diter`. `res-threshold` does not end
 it. Use this mode for every transient problem.
 
+The residual is still printed and written to `residual-history.dat` every `res-diter` iterations: the
+Euclidean norm over all cells of the change of one iteration, $r = \sqrt{\sum (T - T^{\mathrm{old}})^2
++ \sum \sum_r (\chi_r - \chi_r^{\mathrm{old}})^2 + \sum \left((p - p^{\mathrm{old}})/p_{\mathrm{ref}}\right)^2}$,
+where the reaction advancements `chi_r` count with pyrolysis and the gas pressure with the type-2 gas
+closure ($p_{\mathrm{ref}}$ = `[FUSS-Darcy] p-ref`, default 101325 Pa); without them it is the
+temperature change alone.
+
 ### Steady mode (`time-accurate = false`)
 
 Each cell uses its own **local** time step. This pseudo-time marching reaches steady state much
